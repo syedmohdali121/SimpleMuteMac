@@ -52,7 +52,7 @@ final class ShortcutRecorder {
         self.actions = actions
         self.currentShortcut = current
 
-        let panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 380, height: 540),
+        let panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 380, height: 660),
                             styleMask: [.titled, .closable],
                             backing: .buffered,
                             defer: false)
@@ -141,10 +141,29 @@ final class ShortcutRecorder {
         reportButtons.orientation = .horizontal
         reportButtons.spacing = 8
 
+        // The menu bar icon is gone whenever nothing is listening, so the things the
+        // menu used to be the only way to reach have to be reachable from here too.
+        let launchCheckbox = NSButton(checkboxWithTitle: "Launch at Login", target: self,
+                                      action: #selector(toggleLaunchAtLogin(_:)))
+        launchCheckbox.state = LaunchAtLogin.isEnabled ? .on : .off
+
+        let visibilityHint = NSTextField(wrappingLabelWithString:
+            "The menu bar icon only appears while an app is using the microphone. "
+            + "Open SimpleMuteMac again from Spotlight to come back here.")
+        visibilityHint.font = .systemFont(ofSize: 11)
+        visibilityHint.textColor = .secondaryLabelColor
+        visibilityHint.alignment = .center
+        visibilityHint.preferredMaxLayoutWidth = 320
+
+        let quitButton = NSButton(title: "Quit SimpleMuteMac", target: NSApp,
+                                  action: #selector(NSApplication.terminate(_:)))
+        quitButton.bezelStyle = .rounded
+
         let stack = NSStackView(views: [title, promptLabel, hint, resetButton,
                                         rule(), holdCheckbox, holdHint,
                                         rule(), forceButton, forceHint,
-                                        rule(), reportTitle, reportHint, logPath, reportButtons])
+                                        rule(), reportTitle, reportHint, logPath, reportButtons,
+                                        rule(), launchCheckbox, visibilityHint, quitButton])
         stack.orientation = .vertical
         stack.spacing = 10
         stack.setCustomSpacing(20, after: resetButton)
@@ -157,6 +176,10 @@ final class ShortcutRecorder {
         stack.setCustomSpacing(16, after: stack.views[10])
         stack.setCustomSpacing(6, after: reportTitle)
         stack.setCustomSpacing(6, after: reportHint)
+        stack.setCustomSpacing(20, after: reportButtons)
+        stack.setCustomSpacing(16, after: stack.views[15])
+        stack.setCustomSpacing(6, after: launchCheckbox)
+        stack.setCustomSpacing(12, after: visibilityHint)
         stack.edgeInsets = NSEdgeInsets(top: 20, left: 20, bottom: 16, right: 20)
         stack.translatesAutoresizingMaskIntoConstraints = false
 
@@ -169,6 +192,7 @@ final class ShortcutRecorder {
             stack.views[4].widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -40),
             stack.views[7].widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -40),
             stack.views[10].widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -40),
+            stack.views[15].widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -40),
         ])
         panel.contentView = content
         window = panel
@@ -259,6 +283,15 @@ final class ShortcutRecorder {
 
     @objc private func toggleHoldToTalk(_ sender: NSButton) {
         actions?.setHoldToTalk(sender.state == .on)
+    }
+
+    @objc private func toggleLaunchAtLogin(_ sender: NSButton) {
+        guard let message = LaunchAtLogin.set(sender.state == .on) else { return }
+        sender.state = LaunchAtLogin.isEnabled ? .on : .off
+        let alert = NSAlert()
+        alert.messageText = "Could not update login item"
+        alert.informativeText = message
+        alert.runModal()
     }
 
     /// Says so afterwards. The whole point of the button is a microphone that is silent

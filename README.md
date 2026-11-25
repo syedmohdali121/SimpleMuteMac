@@ -64,17 +64,19 @@ Accessibility API is the remaining way to keep that indicator in sync.
   button when a call starts and matches the microphone to it. It keeps reading it for as
   long as the call has the microphone open: mute or unmute inside Teams — its button, its
   own shortcut, a headset Teams listens to — and the microphone follows, instead of Teams
-  showing you live over a microphone that is still muted. When the call ends it gives
-  back what it borrowed, because a mute borrowed from Teams should not outlive the
-  meeting — a mute you made yourself still does. Nothing to switch on: it needs no
+  showing you live over a microphone that is still muted. Nothing to switch on: it needs no
   setting and does nothing at all without Teams or without Accessibility
+- **A mute never outlives the call** — about five seconds after the last app stops using the
+  microphone, the mute is cleared, whoever set it. The next app to open the microphone
+  starts from its own setting (Teams' "join muted", for example). If a microphone the call
+  used is still silent afterwards — muted, or its input level at zero, before SimpleMuteMac
+  touched it — the icon stays up, and a tap of the shortcut unmutes every device
 - **Works with all apps** — Zoom, Meet, Slack, Discord, FaceTime, and more
 - **Audio feedback** — four sound styles (Click, Soft, Marimba, Chime) or off; falling tone
   for mute, rising for unmute. Hover over each option to preview the sound live
-- **Menu bar icon** — four states in one glyph at one size: green while a microphone is
-  open, red while something is listening to a muted one, and monochrome once nothing is
-  listening — still slashed if the mute is on, so a mute left over from a meeting is
-  stated rather than shouted
+- **Hidden until it matters** — the menu bar icon appears only while an app has the
+  microphone open: green while live, red while muted. With nothing listening it is gone,
+  unless something is still muted, which it keeps on screen as a slashed monochrome mic
 - **Safe** — restores all microphones on quit, on crash signals, and on next launch
 - **Lightweight** — 0% CPU when idle: nothing is polled while no app has the microphone
   open, and during a call the only regular work is a glance at the Teams button twice a
@@ -105,13 +107,17 @@ Accessibility API is the remaining way to keep that indicator in sync.
 
 ## Menu bar icon
 
-The icon shows the real state of your microphone:
+The icon appears only while an app is using your microphone, and shows its real state:
 
 | Icon | Meaning |
 |---|---|
-| Plain mic | Nothing is listening |
+| *(no icon)* | Nothing is listening |
 | Green mic | An app has your microphone open |
 | Red crossed mic | Muted |
+| Monochrome crossed mic | Muted with nothing listening — the next app to open the mic will hear silence |
+
+To reach **Settings** while the icon is hidden, open SimpleMuteMac again from Spotlight,
+Launchpad or Finder. Launching it by hand opens Settings too; launching at login does not.
 
 Click the icon. The menu holds the mute itself and the two things worth changing between
 calls; everything set once and then left alone lives in **Settings…**
@@ -129,6 +135,8 @@ calls; everything set once and then left alone lives in **Settings…**
 | **Shortcut** | Any key combination, with a live modifier preview and a reset to default |
 | **Hold to Talk** | Tap to toggle; hold the shortcut to change the mic only while the key is down |
 | **Force Unmute All Devices** | Clears the mute on every input device, whatever put it there — the escape hatch for a microphone that is silent with nothing in macOS to explain it |
+| **Launch at Login** | Start with macOS (also in the menu) |
+| **Quit SimpleMuteMac** | The way out while the menu bar icon is hidden |
 
 ## FAQ
 
@@ -217,7 +225,7 @@ goes missing always ends with the microphone back where it started, never left o
 SimpleMuteMac follows. While a call has the microphone open it reads the Teams Mute button
 twice a second, so clicking it, using Teams' own shortcut or pressing a headset button
 that Teams listens to moves SimpleMuteMac's mute too, with the same tone the shortcut plays.
-What it borrowed from Teams is given back when the call ends. The other direction works
+When the call ends the mute is cleared, so the next call starts from Teams' own setting. The other direction works
 as before: the shortcut presses the Teams button, and presses it again if Teams does not
 follow. Behind another app — a full-screen remote desktop, say — Teams can show a press
 over a second late, so there it gets two seconds before it is pressed again; any sooner, and the

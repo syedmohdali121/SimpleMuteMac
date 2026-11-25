@@ -116,11 +116,54 @@ final class AudioController: AudioBackend {
     /// The listeners below already tell us exactly when it changes.
     private(set) var isInputActive = false
     private var capturingDevices: Set<UInt32> = []
+    /// Every device that captured since the session was last closed.
+    private var sessionDevices: Set<UInt32> = []
+    /// Devices the last closed session used that were still silent when it closed.
+    private var leftoverDevices: Set<UInt32> = []
+
+    /// Fires when a device's mute property changes, from anywhere.
+    var onMuteChange: (() -> Void)?
+
+    /// Asks the HAL again rather than trusting the cache, for a decision that must not
+    /// act ahead of a listener callback still queued behind it. The device list is
+    /// reloaded too: a headset that just appeared is muted along with the rest before
+    /// anything decides the call is over.
+    func recheckInputActivity() -> Bool {
+        let was = isInputActive
+        reconcileDevices()
+        if isInputActive != was { onInputActivityChange?() }
+        return isInputActive
+    }
+
+    /// Closes the session and names the devices it used that are still silent — muted,
+    /// or with their input level at zero — whoever did it. A device the session never
+    /// touched is not asked about, so a microphone the user keeps muted on purpose does
+    /// not count.
+    @discardableResult
+    func closeSession() -> [String] {
+        leftoverDevices = sessionDevices.filter { isSilent($0) }
+        sessionDevices = capturingDevices
+        return names(leftoverDevices)
+    }
+
+    /// Whether a device the last session used is still silent now. Read from the
+    /// hardware each time, so a device unplugged or unmuted elsewhere stops counting.
+    var hasLeftoverMute: Bool {
+        leftoverDevices.formIntersection(order)
+        return leftoverDevices.contains { isSilent($0) }
+    }
+
+    private func isSilent(_ id: UInt32) -> Bool {
+        if Self.readMute(id) == true { return true }
+        if let level = volume(of: id), level <= 0.0001 { return true }
+        return false
+    }
 
     private func refreshInputActivity() {
         let previous = capturingDevices
         capturingDevices = Set(order.filter { isRunning($0) })
         isInputActive = !capturingDevices.isEmpty
+        sessionDevices.formUnion(capturingDevices)
         let started = capturingDevices.subtracting(previous)
         let stopped = previous.subtracting(capturingDevices)
         if !started.isEmpty || !stopped.isEmpty {
@@ -457,15 +500,19 @@ final class AudioController: AudioBackend {
             AudioObjectID(kAudioObjectSystemObject), &address, DispatchQueue.main
         ) { [weak self] _, _ in
             guard let self else { return }
-            self.refreshCache()
-            Log.write("device list changed: \(self.order.compactMap { self.cache[$0]?.name })")
-            // A device plugged in while muted must be muted too, or it hands back a
-            // live microphone the user believes is off.
-            self.engine.adoptNewDevices()
-            self.refreshActivityListeners()
-            self.refreshInputActivity()
+            self.reconcileDevices()
             self.onInputActivityChange?()
         }
+    }
+
+    private func reconcileDevices() {
+        refreshCache()
+        Log.write("device list: \(order.compactMap { cache[$0]?.name })")
+        // A device plugged in while muted must be muted too, or it hands back a
+        // live microphone the user believes is off.
+        engine.adoptNewDevices()
+        refreshActivityListeners()
+        refreshInputActivity()
     }
 
     private func refreshActivityListeners() {
@@ -525,6 +572,7 @@ final class AudioController: AudioBackend {
                     self.logSnapshot("mute lost on \(name)")
                     self.onMuteLost?()
                 }
+                self.onMuteChange?()
             }
             if AudioObjectAddPropertyListenerBlock(device, &address, DispatchQueue.main, block) == noErr {
                 muteListeners[device] = block

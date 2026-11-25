@@ -64,6 +64,11 @@ final class TeamsAccessibility {
     /// report, so a reading taken before a newer press is recognised there and dropped.
     private var serial = 0
     private var reportedMissing = false
+    /// Which watch a reading belongs to, on each side of the queue. The main thread
+    /// moves `mainSession` on at every start and stop, so a reading or check that was
+    /// already on its way when a call ended is dropped instead of acted on in the next.
+    private var mainSession = 0
+    private var session = 0
 
     /// Teams showed something it was not asked to: a change made inside Teams, or the
     /// first reading of a call. Main queue.
@@ -96,8 +101,11 @@ final class TeamsAccessibility {
     /// Something opened a microphone. Reads the button until `stopWatching`.
     func startWatching() {
         guard Self.isTrusted else { return }
+        mainSession += 1
+        let session = mainSession
         queue.async { [weak self] in
             guard let self, !self.sync.isWatching else { return }
+            self.session = session
             self.sync.begin(at: self.now)
             self.watch += 1
             // A call starting is exactly what a scan that failed a moment ago would hide.
@@ -110,6 +118,7 @@ final class TeamsAccessibility {
 
     /// Nothing has had a microphone open for a while: the call is over.
     func stopWatching() {
+        mainSession += 1
         queue.async { [weak self] in
             guard let self, self.sync.isWatching else { return }
             self.sync.end()
@@ -132,7 +141,12 @@ final class TeamsAccessibility {
             DispatchQueue.main.async { completion(.unknown) }
             return
         }
-        queue.async { [weak self] in self?.attemptCheck(delays[...], completion) }
+        let asked = mainSession
+        let current: (Reading) -> Void = { [weak self] reading in
+            guard let self, asked == self.mainSession else { return }
+            completion(reading)
+        }
+        queue.async { [weak self] in self?.attemptCheck(delays[...], current) }
     }
 
     // MARK: - Work, entirely off the main thread
@@ -231,7 +245,11 @@ final class TeamsAccessibility {
         Log.write(first ? "teams: first reading \"\(label)\" -> Teams is \(Self.state(muted))"
                         : "teams: now shows \"\(label)\", changed inside Teams")
         let serial = self.serial
-        DispatchQueue.main.async { [weak self] in self?.onChange?(muted, serial, first) }
+        let session = self.session
+        DispatchQueue.main.async { [weak self] in
+            guard let self, session == self.mainSession else { return }
+            self.onChange?(muted, serial, first)
+        }
     }
 
     private func attemptCheck(_ delays: ArraySlice<TimeInterval>,
