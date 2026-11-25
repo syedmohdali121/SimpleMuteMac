@@ -48,7 +48,7 @@ final class Feedback {
     /// device open all day.
     private let engine = AVAudioEngine()
     private let node = AVAudioPlayerNode()
-    private let queue = DispatchQueue(label: "com.tuanbt.macmute.feedback", qos: .userInitiated)
+    private let queue = DispatchQueue(label: "io.github.syedmohdali121.simplemutemac.feedback", qos: .userInitiated)
 
     private var buffers: [String: AVAudioPCMBuffer] = [:]
     private var format: AVAudioFormat?

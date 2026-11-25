@@ -1,5 +1,5 @@
 import XCTest
-@testable import MacMuteCore
+@testable import SimpleMuteCore
 
 /// Each case is a sequence of capture changes the log has shown Teams making, read for
 /// whether the call was changing microphone at the moment Teams went live.

@@ -1,6 +1,6 @@
 import AppKit
 import ApplicationServices
-import MacMuteCore
+import SimpleMuteCore
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
@@ -222,7 +222,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         alert.alertStyle = .critical
         alert.messageText = "Microphone may be live"
         alert.informativeText = """
-            An input device lost its mute and MacMute could not close it again. \
+            An input device lost its mute and SimpleMuteMac could not close it again. \
             Mute in Teams directly, or disconnect the device, until this is resolved.
             """
         NSApp.activate(ignoringOtherApps: true)
@@ -491,7 +491,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard let button = statusItem.button else { return }
         let status = statusText
         button.image = StatusIcon.image(for: iconState, description: status)
-        button.toolTip = "MacMute — \(status)"
+        button.toolTip = "SimpleMuteMac — \(status)"
     }
 
     /// The icon drops the colour once nothing is listening; the words do not drop the
@@ -569,12 +569,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         settings.target = self
         menu.addItem(settings)
 
-        let about = NSMenuItem(title: "About MacMute",
+        let about = NSMenuItem(title: "About SimpleMuteMac",
                                action: #selector(showAbout), keyEquivalent: "")
         about.target = self
         menu.addItem(about)
 
-        menu.addItem(NSMenuItem(title: "Quit MacMute",
+        menu.addItem(NSMenuItem(title: "Quit SimpleMuteMac",
                                 action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
     }
 
@@ -647,7 +647,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc private func showAbout() {
         let alert = NSAlert()
-        alert.messageText = "MacMute"
+        alert.messageText = "SimpleMuteMac"
         alert.informativeText = """
             Version \(ShortcutRecorder.versionString)
 
@@ -662,7 +662,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         NSApp.activate(ignoringOtherApps: true)
         if alert.runModal() == .alertFirstButtonReturn {
-            NSWorkspace.shared.open(URL(string: "https://github.com/TuanBT/MacMute")!)
+            NSWorkspace.shared.open(URL(string: "https://github.com/syedmohdali121/SimpleMuteMac")!)
         }
     }
 
@@ -714,10 +714,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let alert = NSAlert()
         alert.messageText = "Accessibility access needed for this option"
         alert.informativeText = """
-            MacMute needs Accessibility to press the Mute button inside Teams \
+            SimpleMuteMac needs Accessibility to press the Mute button inside Teams \
             so others see you as muted, not just silent.
 
-            After granting access, please restart MacMute.
+            After granting access, please restart SimpleMuteMac.
             """
         alert.addButton(withTitle: "Open System Settings")
         alert.addButton(withTitle: "Later")

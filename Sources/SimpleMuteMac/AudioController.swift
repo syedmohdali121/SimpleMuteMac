@@ -1,6 +1,6 @@
 import CoreAudio
 import Foundation
-import MacMuteCore
+import SimpleMuteCore
 
 /// Mutes every input device through the CoreAudio HAL.
 ///
@@ -68,7 +68,7 @@ final class AudioController: AudioBackend {
     /// kAudioHardwareServiceDeviceProperty_VirtualMainVolume, not exposed to Swift.
     private static let virtualMainVolume: AudioObjectPropertySelector = 0x766d7663  // 'vmvc'
 
-    private let deferQueue = DispatchQueue(label: "com.tuanbt.macmute.audio.deferred",
+    private let deferQueue = DispatchQueue(label: "io.github.syedmohdali121.simplemutemac.audio.deferred",
                                            qos: .userInitiated)
     private var cache: [UInt32: CachedDevice] = [:]
     private var order: [UInt32] = []

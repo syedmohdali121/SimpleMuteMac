@@ -56,7 +56,7 @@ final class ShortcutRecorder {
                             styleMask: [.titled, .closable],
                             backing: .buffered,
                             defer: false)
-        panel.title = "MacMute Settings"
+        panel.title = "SimpleMuteMac Settings"
         panel.isFloatingPanel = true
         panel.level = .floating
         panel.center()
@@ -279,7 +279,7 @@ final class ShortcutRecorder {
     }
 
     @objc private func openIssues() {
-        NSWorkspace.shared.open(URL(string: "https://github.com/TuanBT/MacMute/issues/new")!)
+        NSWorkspace.shared.open(URL(string: "https://github.com/syedmohdali121/SimpleMuteMac/issues/new")!)
     }
 
     @objc private func resetToDefault() {

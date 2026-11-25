@@ -1,6 +1,6 @@
 import AppKit
 import ApplicationServices
-import MacMuteCore
+import SimpleMuteCore
 
 /// Reads and presses the Teams mute button through the Accessibility API.
 ///
@@ -49,7 +49,7 @@ final class TeamsAccessibility {
     /// often, at the pace `TeamsSync.scanGap` sets.
     private static let watchInterval: TimeInterval = 0.5
 
-    private let queue = DispatchQueue(label: "com.tuanbt.macmute.ax", qos: .userInitiated)
+    private let queue = DispatchQueue(label: "io.github.syedmohdali121.simplemutemac.ax", qos: .userInitiated)
 
     // Everything below is queue confined.
     private var appElement: AXUIElement?

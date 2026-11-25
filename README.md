@@ -1,44 +1,47 @@
 <p align="center">
-  <img src="assets/icon.png" width="128" alt="MacMute icon">
+  <img src="assets/icon.png" width="128" alt="SimpleMuteMac icon">
 </p>
 
-<h1 align="center">MacMute</h1>
+<h1 align="center">SimpleMuteMac</h1>
 
 <p align="center">
   One shortcut to mute your mic from anywhere on macOS.<br>
-  <a href="https://github.com/TuanBT/MacMute/releases/latest">Download</a>
+  <a href="https://github.com/syedmohdali121/SimpleMuteMac/releases/latest">Download</a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/TuanBT/MacMute/actions/workflows/ci.yml"><img src="https://github.com/TuanBT/MacMute/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
-  <a href="https://github.com/TuanBT/MacMute/releases/latest"><img src="https://img.shields.io/github/v/release/TuanBT/MacMute" alt="Latest release"></a>
+  <a href="https://github.com/syedmohdali121/SimpleMuteMac/actions/workflows/ci.yml"><img src="https://github.com/syedmohdali121/SimpleMuteMac/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="https://github.com/syedmohdali121/SimpleMuteMac/releases/latest"><img src="https://img.shields.io/github/v/release/syedmohdali121/SimpleMuteMac" alt="Latest release"></a>
   <img src="https://img.shields.io/badge/macOS-13%2B-black" alt="macOS 13+">
   <img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT">
 </p>
 
 <p align="center">
-  <img src="assets/menu.jpg" width="560" alt="The MacMute menu open in the macOS menu bar during a Microsoft Teams call">
+  <img src="assets/menu.jpg" width="560" alt="The SimpleMuteMac menu open in the macOS menu bar during a Microsoft Teams call">
 </p>
 
 Press <kbd>⌃</kbd><kbd>⌥</kbd><kbd>⌘</kbd><kbd>M</kbd> from any app and your mic goes quiet — no need to
 find the right window first.
 
-MacMute is a free, open-source menu bar app that gives macOS the global microphone mute
+SimpleMuteMac is a free, open-source menu bar app that gives macOS the global microphone mute
 hotkey it never shipped with. It mutes the audio device itself, so a single shortcut
 covers every app at once and keeps working while you are looking at something else.
 
-## Why MacMute?
+> SimpleMuteMac is based on [MacMute](https://github.com/TuanBT/MacMute) by TuanBT,
+> used under the MIT License. The original copyright notice is kept in [LICENSE](LICENSE).
 
-MacMute mutes your microphone at the **device level**, so it works with every app:
+## Why SimpleMuteMac?
+
+SimpleMuteMac mutes your microphone at the **device level**, so it works with every app:
 **Microsoft Teams, Zoom, Google Meet, Slack, Discord, FaceTime** — anything that captures
 audio is covered.
 
 Every meeting app has its own mute shortcut, and they share one limitation: **they only
 listen while their own window is in front.** Teams, Zoom and Meet all stop hearing you the
 moment you switch to your editor, your browser or your notes — which is exactly when you
-need to mute. MacMute sits below all of them and answers wherever you are.
+need to mute. SimpleMuteMac sits below all of them and answers wherever you are.
 
-For Microsoft Teams specifically, MacMute also presses the in-app Mute button so other
+For Microsoft Teams specifically, SimpleMuteMac also presses the in-app Mute button so other
 participants see you as muted, not just silent. The local API that third-party apps used
 for this **no longer answers**: Teams 26198 still opened port 8124, 26213 does not. The
 Accessibility API is the remaining way to keep that indicator in sync.
@@ -57,7 +60,7 @@ Accessibility API is the remaining way to keep that indicator in sync.
   the device's mute by itself, and then it is left to do so rather than pressed into
   flickering back (requires Accessibility permission)
 - **Follows Teams, both ways** — a call joins with its own mute state, decided by Teams and
-  knowing nothing about the mute left over from the last one, so MacMute reads the Teams
+  knowing nothing about the mute left over from the last one, so SimpleMuteMac reads the Teams
   button when a call starts and matches the microphone to it. It keeps reading it for as
   long as the call has the microphone open: mute or unmute inside Teams — its button, its
   own shortcut, a headset Teams listens to — and the microphone follows, instead of Teams
@@ -80,25 +83,25 @@ Accessibility API is the remaining way to keep that indicator in sync.
 
 ## Install
 
-1. Download the `.dmg` from the [latest release](https://github.com/TuanBT/MacMute/releases/latest)
-   and drag **MacMute** into Applications.
+1. Download the `.dmg` from the [latest release](https://github.com/syedmohdali121/SimpleMuteMac/releases/latest)
+   and drag **SimpleMuteMac** into Applications.
 
-2. **Clear the quarantine flag.** MacMute is signed ad-hoc rather than with a paid Apple
+2. **Clear the quarantine flag.** SimpleMuteMac is signed ad-hoc rather than with a paid Apple
    Developer ID, so macOS blocks it until you do. Run this once in Terminal:
 
    ```bash
-   xattr -cr /Applications/MacMute.app
+   xattr -cr /Applications/SimpleMuteMac.app
    ```
 
-   Alternatively: open MacMute, let it be blocked, then go to
+   Alternatively: open SimpleMuteMac, let it be blocked, then go to
    **System Settings › Privacy & Security** and click **Open Anyway**.
 
-3. On first launch, macOS asks for **Accessibility** permission. Grant it so MacMute can
+3. On first launch, macOS asks for **Accessibility** permission. Grant it so SimpleMuteMac can
    press and read the Mute button inside Teams. Deny it and muting still works — you only
-   lose the visible mute indicator in Teams, and MacMute following what you do there.
+   lose the visible mute indicator in Teams, and SimpleMuteMac following what you do there.
 
    The ad-hoc signature changes on every release, so when upgrading, remove the old
-   MacMute entry from that list before granting it again.
+   SimpleMuteMac entry from that list before granting it again.
 
 ## Menu bar icon
 
@@ -119,7 +122,7 @@ calls; everything set once and then left alone lives in **Settings…**
 | **Sound** | Click, Soft, Marimba, Chime, or Off — hover to preview |
 | **Launch at Login** | Start with macOS |
 | **Settings…** | The panel below |
-| **About MacMute** | Version info and GitHub link |
+| **About SimpleMuteMac** | Version info and GitHub link |
 
 | Settings… | Description |
 |---|---|
@@ -132,12 +135,12 @@ calls; everything set once and then left alone lives in **Settings…**
 ### How do I mute my microphone on macOS with a keyboard shortcut?
 
 macOS has no built-in global mute hotkey — the mute key on a Mac keyboard silences output,
-not your microphone. MacMute adds the missing one: press <kbd>⌃</kbd><kbd>⌥</kbd><kbd>⌘</kbd><kbd>M</kbd>
+not your microphone. SimpleMuteMac adds the missing one: press <kbd>⌃</kbd><kbd>⌥</kbd><kbd>⌘</kbd><kbd>M</kbd>
 from any app, or bind whatever combination you prefer.
 
 ### Does it mute every app, or only the one in front?
 
-Every app. MacMute writes to the audio device through CoreAudio rather than asking any
+Every app. SimpleMuteMac writes to the audio device through CoreAudio rather than asking any
 particular program to be quiet, so Zoom, Google Meet, Slack, Discord, FaceTime, OBS and
 anything else recording at that moment all go silent together. It mutes every input
 device, not just the current default, because apps sometimes pick a different one.
@@ -147,13 +150,13 @@ device, not just the current default, because apps sometimes pick a different on
 Teams does have one — hold <kbd>⌥</kbd><kbd>Space</kbd> once you enable *Keyboard shortcut
 to unmute* in Settings › Privacy. So do Zoom and Google Meet. All three share a limit:
 they only respond while their own window is in front. The moment you are reading a
-document, checking code or taking notes, the shortcut is not listening. MacMute's works
+document, checking code or taking notes, the shortcut is not listening. SimpleMuteMac's works
 from wherever you actually are, and mutes the device rather than the app.
 
-### My Teams mute tool stopped working — can MacMute replace it?
+### My Teams mute tool stopped working — can SimpleMuteMac replace it?
 
 If it talked to Teams over the local API on port 8124, that route is gone: Teams 26198
-still opened the port, 26213 does not. MacMute never depended on it. Muting happens in the
+still opened the port, 26213 does not. SimpleMuteMac never depended on it. Muting happens in the
 audio device, which no vendor can retire, and the Teams button is pressed through the
 Accessibility API instead.
 
@@ -173,18 +176,18 @@ Yes — free, open source, MIT licensed. No account, no subscription, no analyti
 Muting needs none at all. **Accessibility** is only used to press and read the Mute
 button inside Teams; deny it and everything else still works, you simply lose the in-app
 indicator.
-MacMute never asks for microphone access, because it silences the device rather than
+SimpleMuteMac never asks for microphone access, because it silences the device rather than
 listening to it.
 
 ### Does it work with AirPods, USB microphones and Bluetooth headsets?
 
-Yes. Anything macOS lists as an input device is muted, and MacMute keeps up as devices are
+Yes. Anything macOS lists as an input device is muted, and SimpleMuteMac keeps up as devices are
 plugged in and removed. Devices that accept a mute and quietly ignore it — some virtual
 ones do — are detected and silenced by dropping their input level instead.
 
-### macOS says MacMute is damaged or from an unidentified developer
+### macOS says SimpleMuteMac is damaged or from an unidentified developer
 
-It is not signed with a paid Apple Developer ID. Run `xattr -cr /Applications/MacMute.app`
+It is not signed with a paid Apple Developer ID. Run `xattr -cr /Applications/SimpleMuteMac.app`
 once, or open it and click **Open Anyway** in System Settings › Privacy & Security. See
 [Install](#install).
 
@@ -193,7 +196,7 @@ once, or open it and click **Open Anyway** in System Settings › Privacy & Secu
 Not through your mouse software. A button remapped to a keyboard shortcut in Logitech
 Options+ — and in every remapper that works this way — sends the whole combination as one
 instant press-and-release, measured at 3 ms here, however long you actually hold the
-button down. The length of your press never leaves the mouse driver, so MacMute receives
+button down. The length of your press never leaves the mouse driver, so SimpleMuteMac receives
 a tap and toggles. Such a button is fine for toggling; it cannot do push-to-talk.
 
 ### Does Hold to Talk work with Microsoft Teams?
@@ -205,15 +208,15 @@ talking while Teams still shows you — and treats you — as muted.
 ### What happens if macOS never reports that I let go?
 
 It can happen: the hotkey release event goes missing if the modifiers come up before the
-key. MacMute also watches the modifier keys themselves, gives up on any hold after 30
+key. SimpleMuteMac also watches the modifier keys themselves, gives up on any hold after 30
 seconds, and ends one on sleep, on a locked screen, and on a switched session. A hold that
 goes missing always ends with the microphone back where it started, never left open.
 
 ### What happens if I mute or unmute inside Teams itself?
 
-MacMute follows. While a call has the microphone open it reads the Teams Mute button
+SimpleMuteMac follows. While a call has the microphone open it reads the Teams Mute button
 twice a second, so clicking it, using Teams' own shortcut or pressing a headset button
-that Teams listens to moves MacMute's mute too, with the same tone the shortcut plays.
+that Teams listens to moves SimpleMuteMac's mute too, with the same tone the shortcut plays.
 What it borrowed from Teams is given back when the call ends. The other direction works
 as before: the shortcut presses the Teams button, and presses it again if Teams does not
 follow. Behind another app — a full-screen remote desktop, say — Teams can show a press
@@ -221,16 +224,16 @@ over a second late, so there it gets two seconds before it is pressed again; any
 second press undid the first, sending a mute straight back to live. If Teams still
 refuses — an organiser's hard mute does — you hear the error tone.
 Some USB microphones need no press at all: Teams matches its mute to the device's on its
-own, and a press on top of that toggles it straight back. Once MacMute sees that in a
+own, and a press on top of that toggles it straight back. Once SimpleMuteMac sees that in a
 call, it gives Teams half a second to follow by itself and only presses if it did not.
 
-### What if something unmutes my microphone behind MacMute's back?
+### What if something unmutes my microphone behind SimpleMuteMac's back?
 
 A driver resetting, a headset switching Bluetooth profile or another app can clear a
 device's mute — and so does Teams, which writes its own mute into the device, so
-unmuting inside Teams clears MacMute's. MacMute mutes the device again at once, then asks
+unmuting inside Teams clears SimpleMuteMac's. SimpleMuteMac mutes the device again at once, then asks
 Teams. If Teams shows you live, that was you unmuting in Teams, and the microphone
-follows. If Teams shows you muted, the mute stays. If MacMute cannot see Teams at all,
+follows. If Teams shows you muted, the mute stays. If SimpleMuteMac cannot see Teams at all,
 the mute stays and you hear the mute tone, so you know you are still not being heard.
 If the mute keeps coming off, it holds the device at zero volume instead. If neither
 works, it plays the error tone and shows a warning, so the icon never claims a mute
@@ -239,8 +242,8 @@ that is gone.
 ### I was heard while muted — how do I report it?
 
 Open **Settings… → Report a Problem**, click **Show Log in Finder**, and attach
-`~/Library/Logs/MacMute/MacMute.log` (plus `MacMute.1.log` if it is there) to a
-[GitHub issue](https://github.com/TuanBT/MacMute/issues/new), with the time it happened.
+`~/Library/Logs/SimpleMuteMac/SimpleMuteMac.log` (plus `SimpleMuteMac.1.log` if it is there) to a
+[GitHub issue](https://github.com/syedmohdali121/SimpleMuteMac/issues/new), with the time it happened.
 The log only holds device names and mute states, never audio.
 
 ## Requirements
@@ -251,10 +254,10 @@ The log only holds device names and mute states, never audio.
 ## Build from source
 
 ```bash
-git clone https://github.com/TuanBT/MacMute.git
-cd MacMute
+git clone https://github.com/syedmohdali121/SimpleMuteMac.git
+cd SimpleMuteMac
 swift test
-./build.sh       # builds dist/MacMute.app
+./build.sh       # builds dist/SimpleMuteMac.app
 ```
 
 ## License

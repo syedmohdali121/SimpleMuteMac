@@ -1,9 +1,9 @@
 #!/bin/bash
-# Double-click this in Finder to build a MacMute release.
+# Double-click this in Finder to build a SimpleMuteMac release.
 cd "$(dirname "$0")"
 
 echo "======================================"
-echo "  MacMute - Release Builder"
+echo "  SimpleMuteMac - Release Builder"
 echo "======================================"
 echo ""
 

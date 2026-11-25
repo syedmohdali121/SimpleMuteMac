@@ -1,18 +1,18 @@
 #!/bin/bash
-# One-shot release build for MacMute.
+# One-shot release build for SimpleMuteMac.
 #
 #   ./ReleaseUtils/build_release.sh            build with the current build number
 #   ./ReleaseUtils/build_release.sh --bump     bump BUILD first
 #
 # Produces, in dist/:
-#   MacMute.app                    the app bundle
-#   MacMute-<ver>-<build>.dmg      drag-to-Applications image (upload this)
-#   MacMute-<ver>-<build>.zip      same app, zipped
-#   MacMute-<ver>-<build>.pkg      installer that quits the old copy and opens the new one
+#   SimpleMuteMac.app                    the app bundle
+#   SimpleMuteMac-<ver>-<build>.dmg      drag-to-Applications image (upload this)
+#   SimpleMuteMac-<ver>-<build>.zip      same app, zipped
+#   SimpleMuteMac-<ver>-<build>.pkg      installer that quits the old copy and opens the new one
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-echo "🚀 MacMute release build"
+echo "🚀 SimpleMuteMac release build"
 
 if ! xcode-select -p &> /dev/null; then
     echo "❌ Xcode command line tools not found — run: xcode-select --install"
@@ -40,22 +40,22 @@ fi
 
 VERSION=$(tr -d '[:space:]' < VERSION)
 BUILD=$(tr -d '[:space:]' < BUILD)
-STEM="dist/MacMute-${VERSION}-${BUILD}"
+STEM="dist/SimpleMuteMac-${VERSION}-${BUILD}"
 
 echo "📦 Creating .dmg"
 ./package-dmg.sh >/dev/null
 
 echo "📦 Creating .zip"
-ditto -c -k --keepParent dist/MacMute.app "${STEM}.zip"
+ditto -c -k --keepParent dist/SimpleMuteMac.app "${STEM}.zip"
 
 echo "📦 Creating .pkg"
 # pkg-scripts holds only preinstall/postinstall: pkgbuild ships every file in the
 # directory it is given, and the rest of ReleaseUtils is build tooling.
-pkgbuild --root dist/MacMute.app \
+pkgbuild --root dist/SimpleMuteMac.app \
          --scripts ReleaseUtils/pkg-scripts \
-         --identifier com.tuanbt.macmute \
+         --identifier io.github.syedmohdali121.simplemutemac \
          --version "$VERSION" \
-         --install-location /Applications/MacMute.app \
+         --install-location /Applications/SimpleMuteMac.app \
          "${STEM}.pkg" >/dev/null
 
 echo ""
@@ -65,4 +65,4 @@ echo ""
 echo "📝 Next steps:"
 echo "   git tag v$VERSION && git push origin v$VERSION"
 echo "   ...or upload ${STEM}.dmg manually at:"
-echo "   https://github.com/TuanBT/MacMute/releases/new"
+echo "   https://github.com/syedmohdali121/SimpleMuteMac/releases/new"

@@ -5,7 +5,7 @@
 //   swift ReleaseUtils/unmute-all.swift
 //
 // A HAL mute outlives the process that set it, and macOS shows nothing to explain a
-// microphone that has been silenced this way. MacMute restores its own mutes on quit,
+// microphone that has been silenced this way. SimpleMuteMac restores its own mutes on quit,
 // on SIGTERM/SIGINT and on the next launch after a crash — this is for the case where
 // something went wrong anyway, or where another app left a device muted.
 //
