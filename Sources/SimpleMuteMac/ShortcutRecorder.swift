@@ -23,9 +23,13 @@ final class ShortcutRecorder: NSObject, NSWindowDelegate {
     private var window: NSWindow?
     private var keyMonitor: Any?
     private var flagsMonitor: Any?
-    private var completion: ((Shortcut?) -> Void)?
+    /// Applies a recorded shortcut; false when it could not be registered.
+    private var onShortcut: ((Shortcut) -> Bool)?
     private var actions: Actions?
+    private let titleLabel = NSTextField(labelWithString: "Shortcut")
     private let promptLabel = NSTextField(labelWithString: "")
+    private let hintLabel = NSTextField(labelWithString: "")
+    private let changeButton = NSButton(title: "Change Shortcut…", target: nil, action: nil)
     private let forceButton = NSButton(title: "Force Unmute All Devices", target: nil, action: nil)
     private var currentShortcut: Shortcut?
     private var originalColor: NSColor = .labelColor
@@ -38,7 +42,7 @@ final class ShortcutRecorder: NSObject, NSWindowDelegate {
     }
 
     static func present(current: Shortcut, holdToTalk: Bool, actions: Actions,
-                        completion: @escaping (Shortcut?) -> Void) {
+                        onShortcut: @escaping (Shortcut) -> Bool) {
         // Already open: bring it forward. Rebuilding it would drop the Dock icon for
         // a moment, which is what clicking that icon looked like.
         if let window = shared?.window {
@@ -46,16 +50,16 @@ final class ShortcutRecorder: NSObject, NSWindowDelegate {
             window.makeKeyAndOrderFront(nil)
             return
         }
-        shared?.close(with: nil)
+        shared?.close()
         let recorder = ShortcutRecorder()
         shared = recorder
         recorder.show(current: current, holdToTalk: holdToTalk, actions: actions,
-                      completion: completion)
+                      onShortcut: onShortcut)
     }
 
     private func show(current: Shortcut, holdToTalk: Bool, actions: Actions,
-                      completion: @escaping (Shortcut?) -> Void) {
-        self.completion = completion
+                      onShortcut: @escaping (Shortcut) -> Bool) {
+        self.onShortcut = onShortcut
         self.actions = actions
         self.currentShortcut = current
 
@@ -73,24 +77,32 @@ final class ShortcutRecorder: NSObject, NSWindowDelegate {
         panel.delegate = self
         panel.center()
 
-        let title = NSTextField(labelWithString: "Press the new shortcut")
-        title.font = .systemFont(ofSize: 15, weight: .semibold)
-        title.alignment = .center
+        titleLabel.font = .systemFont(ofSize: 15, weight: .semibold)
+        titleLabel.alignment = .center
 
-        promptLabel.stringValue = "Current: \(current.displayString)"
         promptLabel.font = .monospacedDigitSystemFont(ofSize: 22, weight: .medium)
         promptLabel.alignment = .center
 
-        let hint = NSTextField(labelWithString: "Esc to cancel · at least one modifier, or a function key")
-        hint.font = .systemFont(ofSize: 11)
-        hint.textColor = .secondaryLabelColor
-        hint.alignment = .center
+        hintLabel.font = .systemFont(ofSize: 11)
+        hintLabel.textColor = .secondaryLabelColor
+        hintLabel.alignment = .center
+        showCurrent()
+
+        // Nothing is recorded until asked for: a window that listened from the moment
+        // it opened turned ⌘W, pressed to close it, into the global mute shortcut.
+        changeButton.target = self
+        changeButton.action = #selector(startRecording)
+        changeButton.bezelStyle = .rounded
 
         let resetButton = NSButton(title: "Reset to Default (\(Shortcut.standard.displayString))",
                                    target: self, action: #selector(resetToDefault))
         resetButton.bezelStyle = .recessed
         resetButton.controlSize = .small
         resetButton.font = .systemFont(ofSize: 11)
+
+        let shortcutButtons = NSStackView(views: [changeButton, resetButton])
+        shortcutButtons.orientation = .vertical
+        shortcutButtons.spacing = 6
 
         let holdCheckbox = NSButton(checkboxWithTitle: "Hold to Talk", target: self,
                                     action: #selector(toggleHoldToTalk(_:)))
@@ -171,14 +183,14 @@ final class ShortcutRecorder: NSObject, NSWindowDelegate {
                                   action: #selector(NSApplication.terminate(_:)))
         quitButton.bezelStyle = .rounded
 
-        let stack = NSStackView(views: [title, promptLabel, hint, resetButton,
+        let stack = NSStackView(views: [titleLabel, promptLabel, hintLabel, shortcutButtons,
                                         rule(), holdCheckbox, holdHint,
                                         rule(), forceButton, forceHint,
                                         rule(), reportTitle, reportHint, logPath, reportButtons,
                                         rule(), launchCheckbox, visibilityHint, quitButton])
         stack.orientation = .vertical
         stack.spacing = 10
-        stack.setCustomSpacing(20, after: resetButton)
+        stack.setCustomSpacing(20, after: shortcutButtons)
         stack.setCustomSpacing(16, after: stack.views[4])
         stack.setCustomSpacing(6, after: holdCheckbox)
         stack.setCustomSpacing(20, after: holdHint)
@@ -209,17 +221,6 @@ final class ShortcutRecorder: NSObject, NSWindowDelegate {
         panel.contentView = content
         window = panel
 
-        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-            self?.handle(event)
-            return nil  // swallow the key so it never reaches anything else
-        }
-
-        // Live modifier preview: show which modifiers are held in real time
-        flagsMonitor = NSEvent.addLocalMonitorForEvents(matching: .flagsChanged) { [weak self] event in
-            self?.handleFlags(event)
-            return event
-        }
-
         // In the Dock and ⌘Tab only while Settings is open, so a window behind other
         // apps can be found again.
         NSApp.setActivationPolicy(.regular)
@@ -227,10 +228,55 @@ final class ShortcutRecorder: NSObject, NSWindowDelegate {
         panel.makeKeyAndOrderFront(nil)
     }
 
-    /// The close button, which does not go through `close(with:)`.
+    /// The close button, ⌘W, or anything else that closes the window.
     func windowWillClose(_ notification: Notification) {
         guard window != nil else { return }
-        close(with: nil)
+        close()
+    }
+
+    private var isRecording: Bool { keyMonitor != nil }
+    /// Moves on with every start and stop, so a key captured by a recording that has
+    /// since been cancelled cannot apply in a later one.
+    private var recording = 0
+
+    private func showCurrent() {
+        promptLabel.textColor = .labelColor
+        promptLabel.stringValue = currentShortcut?.displayString ?? ""
+        hintLabel.stringValue = "Works from any app"
+    }
+
+    @objc private func startRecording() {
+        guard !isRecording else { return }
+        recording += 1
+        titleLabel.stringValue = "Press the new shortcut"
+        promptLabel.stringValue = "…"
+        hintLabel.stringValue = "Esc to cancel · at least one modifier, or a function key"
+        changeButton.isEnabled = false
+        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            self?.handle(event)
+        }
+        // Live modifier preview: show which modifiers are held in real time
+        flagsMonitor = NSEvent.addLocalMonitorForEvents(matching: .flagsChanged) { [weak self] event in
+            self?.handleFlags(event)
+            return event
+        }
+    }
+
+    private func stopRecording() {
+        recording += 1
+        if let keyMonitor { NSEvent.removeMonitor(keyMonitor) }
+        if let flagsMonitor { NSEvent.removeMonitor(flagsMonitor) }
+        keyMonitor = nil
+        flagsMonitor = nil
+        titleLabel.stringValue = "Shortcut"
+        changeButton.isEnabled = true
+        showCurrent()
+    }
+
+    /// Hands the shortcut to the app, and shows whichever one is active afterwards.
+    private func apply(_ shortcut: Shortcut) {
+        if onShortcut?(shortcut) == true { currentShortcut = shortcut }
+        stopRecording()
     }
 
     /// Shows modifiers in real time as they are held down, e.g. "⌃⌥…"
@@ -241,35 +287,37 @@ final class ShortcutRecorder: NSObject, NSWindowDelegate {
         if flags.contains(.option)  { parts += "⌥" }
         if flags.contains(.shift)   { parts += "⇧" }
         if flags.contains(.command) { parts += "⌘" }
-
-        if parts.isEmpty {
-            // All modifiers released — show current shortcut again
-            if let current = currentShortcut {
-                promptLabel.stringValue = "Current: \(current.displayString)"
-            }
-            promptLabel.textColor = .labelColor
-        } else {
-            promptLabel.stringValue = "\(parts)…"
-            promptLabel.textColor = .labelColor
-        }
+        promptLabel.textColor = .labelColor
+        promptLabel.stringValue = parts.isEmpty ? "…" : "\(parts)…"
     }
 
-    private func handle(_ event: NSEvent) {
+    /// Returns the event to let it through, nil to swallow it.
+    private func handle(_ event: NSEvent) -> NSEvent? {
         if event.keyCode == 53 {  // Escape
-            close(with: nil)
-            return
+            stopRecording()
+            return nil
+        }
+        // ⌘W and ⌘Q keep their usual meaning: binding either would take closing a
+        // window or quitting away from every app.
+        let mods = event.modifierFlags.intersection([.command, .control, .option, .shift])
+        if mods == .command, ["w", "q"].contains(event.charactersIgnoringModifiers?.lowercased()) {
+            stopRecording()
+            return event
         }
         guard let shortcut = Shortcut.from(event: event) else {
             // Flash red and shake to signal the error
             flashError("Needs a modifier")
-            return
+            return nil
         }
         promptLabel.textColor = .systemGreen
         promptLabel.stringValue = shortcut.displayString
-        // Brief pause so the user sees what was captured before the panel disappears.
+        // Brief pause so the user sees what was captured before it is applied.
+        let captured = recording
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in
-            self?.close(with: shortcut)
+            guard let self, self.isRecording, self.recording == captured else { return }
+            self.apply(shortcut)
         }
+        return nil
     }
 
     /// Shakes the prompt label and flashes it red briefly.
@@ -290,9 +338,7 @@ final class ShortcutRecorder: NSObject, NSWindowDelegate {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [weak self] in
             guard let self else { return }
             self.promptLabel.textColor = .labelColor
-            if let current = self.currentShortcut {
-                self.promptLabel.stringValue = "Current: \(current.displayString)"
-            }
+            if self.isRecording { self.promptLabel.stringValue = "…" } else { self.showCurrent() }
         }
     }
 
@@ -337,15 +383,10 @@ final class ShortcutRecorder: NSObject, NSWindowDelegate {
     }
 
     @objc private func resetToDefault() {
-        let standard = Shortcut.standard
-        promptLabel.textColor = .systemGreen
-        promptLabel.stringValue = standard.displayString
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in
-            self?.close(with: standard)
-        }
+        apply(Shortcut.standard)
     }
 
-    private func close(with shortcut: Shortcut?) {
+    private func close() {
         if let keyMonitor { NSEvent.removeMonitor(keyMonitor) }
         if let flagsMonitor { NSEvent.removeMonitor(flagsMonitor) }
         keyMonitor = nil
@@ -355,9 +396,7 @@ final class ShortcutRecorder: NSObject, NSWindowDelegate {
         window = nil
         NSApp.setActivationPolicy(.accessory)
         actions = nil
-        let callback = completion
-        completion = nil
+        onShortcut = nil
         ShortcutRecorder.shared = nil
-        callback?(shortcut)
     }
 }

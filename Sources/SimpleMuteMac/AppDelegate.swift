@@ -29,9 +29,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Bluetooth headset to renegotiate when a call moves onto it.
     private static let idleGrace: TimeInterval = 5
     private var wasInputActive = false
-    /// A shortcut press while a device the last call used is still muted. With Hold to
-    /// Talk on, it is only a tap once the key comes back up.
-    private var leftoverPressAt: TimeInterval?
+    /// When capture last fell to idle. A press made after it belongs to the user now,
+    /// not to the call that ended.
+    private var idleAt = -TimeInterval.infinity
+    /// A shortcut press while a leftover mute counts. With Hold to Talk on, it is only a
+    /// tap once the key comes back up, and only if nothing has changed in between.
+    private var leftoverPress: (at: TimeInterval, token: Int)?
 
     /// Counts the presses Teams has been told about. A reading of Teams taken before the
     /// latest one is about a state the user has already moved on from, and is dropped.
@@ -86,6 +89,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         teamsAX.onGaveUp = { [weak self] target in self?.teamsWouldNotFollow(target) }
         installSignalHandlers()
         observeSessionInterruptions()
+        installMainMenu()
         SingleInstance.observe { [weak self] in self?.openSettings() }
         render()
         Timing.note("accessibility trusted: \(TeamsAccessibility.isTrusted)")
@@ -109,6 +113,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard let event = NSAppleEventManager.shared().currentAppleEvent else { return false }
         return event.eventID == kAEOpenApplication
             && event.paramDescriptor(forKeyword: keyAEPropData)?.enumCodeValue == keyAELaunchedAsLogInItem
+    }
+
+    /// Only on screen while Settings is open and the app is in the Dock; it is there so
+    /// ⌘W and ⌘Q do what they do everywhere else.
+    private func installMainMenu() {
+        let appMenu = NSMenu()
+        appMenu.addItem(NSMenuItem(title: "Quit SimpleMuteMac",
+                                   action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
+        let windowMenu = NSMenu(title: "Window")
+        windowMenu.addItem(NSMenuItem(title: "Close", action: #selector(NSWindow.performClose(_:)),
+                                      keyEquivalent: "w"))
+        let main = NSMenu()
+        for (title, submenu) in [("SimpleMuteMac", appMenu), ("Window", windowMenu)] {
+            let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+            item.submenu = submenu
+            main.addItem(item)
+        }
+        NSApp.mainMenu = main
     }
 
     func applicationWillTerminate(_ notification: Notification) {
@@ -149,10 +171,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             guard Settings.holdToTalk else { return clearLeftoverMute() }
             // Clearing it reaches devices this app cannot put back, so a hold has
             // nothing to revert to. Only a tap clears it, decided on release.
-            leftoverPressAt = ProcessInfo.processInfo.systemUptime
+            leftoverPress = (ProcessInfo.processInfo.systemUptime, releaseToken)
             return
         }
-        leftoverPressAt = nil
+        leftoverPress = nil
         guard Settings.holdToTalk else { return toggleMute() }
         let before = audio.isMuted
         apply(!before, since: t0)
@@ -164,9 +186,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// back to the state it was in before the key went down.
     private func shortcutReleased() {
         let now = ProcessInfo.processInfo.systemUptime
-        if let pressedAt = leftoverPressAt {
-            leftoverPressAt = nil
-            if now - pressedAt < HoldGesture.holdThreshold { clearLeftoverMute() }
+        if let press = leftoverPress {
+            leftoverPress = nil
+            guard now - press.at < HoldGesture.holdThreshold else { return }
+            // A call starting or ending while the key was down makes the press about a
+            // state that is gone; clearing now could open a microphone in the new call.
+            // The HAL is asked first, since that call may not have been reported yet.
+            guard audio.recheckInputActivity() != nil, press.token == releaseToken,
+                  audio.hasLeftoverMute, !audio.isMuted else { return }
+            clearLeftoverMute()
             return
         }
         let elapsed = hold.held(at: now)
@@ -432,22 +460,39 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Clearing it lets that app start from its own setting — Teams' "join muted", for
     /// one — which the Teams sync then follows.
     private func scheduleCallEnd() {
+        idleAt = ProcessInfo.processInfo.systemUptime
         releaseToken += 1
-        let token = releaseToken
-        let clear = clearToken
-        // Capture stopping is not proof a meeting ended. Teams stops one device and
-        // starts another when it switches, and for a moment in between nothing is
-        // capturing at all; ending the call on that would open the microphone mid-call.
-        DispatchQueue.main.asyncAfter(deadline: .now() + Self.idleGrace) { [weak self] in
+        armCallEnd(token: releaseToken, clear: clearToken, after: Self.idleGrace)
+    }
+
+    /// Capture stopping is not proof a meeting ended. Teams stops one device and starts
+    /// another when it switches, and for a moment in between nothing is capturing at
+    /// all; ending the call on that would open the microphone mid-call.
+    private func armCallEnd(token: Int, clear: Int, after delay: TimeInterval) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+            guard let self, token == self.releaseToken else { return }
             // The HAL is asked again: capture resuming may still be queued behind this.
-            guard let self, token == self.releaseToken, !self.audio.recheckInputActivity() else { return }
-            if self.inCall {
-                self.inCall = false
-                self.teamsAX.stopWatching()
+            switch self.audio.recheckInputActivity() {
+            case true?:
+                return
+            case nil:
+                // Unmuting is only safe on a confirmed idle. Keep the mute and look
+                // again, less often each time; nothing else needs to wait for it.
+                Log.write("⚠︎ could not confirm the microphone is idle, keeping the mute")
+                self.endCallWatch()
+                return self.armCallEnd(token: token, clear: clear, after: min(delay * 2, 60))
+            case false?:
+                break
             }
-            // A press still held belongs to the call that just ended; its release must
-            // not put that call's state back.
+            self.endCallWatch()
             if self.hold.isHolding {
+                let now = ProcessInfo.processInfo.systemUptime
+                // Pressed after the call ended: the user is steering the microphone right
+                // now. Let the press finish, then decide.
+                if now - (self.hold.held(at: now) ?? 0) >= self.idleAt {
+                    return self.armCallEnd(token: token, clear: clear, after: Self.idleGrace)
+                }
+                // Held since the call: its release must not put that call's state back.
                 self.hold.cancel()
                 self.stopHoldWatchdog()
             }
@@ -470,6 +515,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self.render()
             self.audio.logSnapshot("after call ended", after: 0.5)
         }
+    }
+
+    /// Stops reading Teams for a call that has ended, or that cannot be confirmed to be
+    /// going on.
+    private func endCallWatch() {
+        guard inCall else { return }
+        inCall = false
+        teamsAX.stopWatching()
     }
 
     /// The icon says a device the last call used is still muted, and the user asked to
@@ -574,8 +627,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private var teamsStatusText: String {
-        TeamsAccessibility.isTrusted ? "Teams button: synced"
-                                     : "Teams button: needs Accessibility"
+        TeamsAccessibility.isTrusted ? "Teams sync: on"
+                                     : "Teams sync: needs Accessibility"
     }
 
     // MARK: - Menu
@@ -678,17 +731,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             showLog: { [weak self] in self?.showLog() })
         ShortcutRecorder.present(current: shortcut, holdToTalk: Settings.holdToTalk,
                                  actions: actions) { [weak self] new in
-            guard let self, let new else { return }
+            guard let self else { return false }
+            // Rebinding unregisters the key a hold may still be down on, so its release
+            // would never arrive.
+            self.endHold()
+            self.leftoverPress = nil
             guard HotKeyManager.shared.register(new) else {
                 HotKeyManager.shared.register(self.shortcut)
                 let alert = NSAlert()
                 alert.messageText = "Shortcut unavailable"
                 alert.informativeText = "\(new.displayString) is already claimed by macOS or another app. The previous shortcut is still active."
                 alert.runModal()
-                return
+                return false
             }
             self.shortcut = new
             Settings.shortcut = new
+            return true
         }
     }
 
