@@ -46,10 +46,12 @@ Accessibility API is the remaining way to keep that indicator in sync.
 
 - **Global shortcut from anywhere** — configurable, default <kbd>⌃</kbd><kbd>⌥</kbd><kbd>⌘</kbd><kbd>M</kbd>
 - **Single-key mute** — optional, off by default. Tap <kbd>Right ⌥</kbd> or <kbd>Right ⌘</kbd>
-  on its own to mute or unmute, as well as the shortcut. Pressed with any other key or a
-  click it stays an ordinary modifier, so ⌥-accents and ⌘-shortcuts are untouched; the
-  toggle happens when the key comes back up. Needs Input Monitoring, asked for only when you
-  choose a key; without it the shortcut keeps working
+  on its own to mute or unmute, as well as the shortcut. Pressed with another key, a click,
+  a drag or a scroll it stays an ordinary modifier, so ⌥-accents and ⌘-shortcuts are
+  untouched; the toggle happens when the key comes back up. Holding it alone to talk is a
+  separate option, off by default. Not recommended where Right ⌥ types characters (AltGr
+  layouts), with Sticky Keys, or if a remapper already uses the key. Needs Input
+  Monitoring, asked for only when you choose a key; without it the shortcut keeps working
 - **Hold to Talk** — optional, off by default. Tap the shortcut to toggle as always; hold
   it and the microphone only changes while the key is down — push-to-talk while muted,
   push-to-mute while live. Teams, Zoom and Meet each ship something similar, but only
@@ -85,7 +87,9 @@ Accessibility API is the remaining way to keep that indicator in sync.
   crash cannot run any code, so that restore happens on the next launch instead
 - **Lightweight** — 0% CPU when idle: nothing is polled while no app has the microphone
   open, and during a call the only regular work is a glance at the Teams button twice a
-  second. About 4 ms from keypress to silence
+  second. With a single key chosen, keyboard and mouse events are passed to the app as
+  they happen, and only looked at while that key is down. About 4 ms from pressing the
+  shortcut to silence; a single key acts when it comes back up
 - **Launch at Login** — start automatically with macOS
 
 ## Install
@@ -140,7 +144,8 @@ calls; everything set once and then left alone lives in **Settings…**
 |---|---|
 | **Shortcut** | Click **Change Shortcut…**, then press any key combination, with a live modifier preview; or reset to default. ⌘W and ⌘Q cannot be bound. A red line says so if the shortcut could not be registered |
 | **Single Key** | None, Right Option or Right Command: tap it alone to mute or unmute. Shows whether Input Monitoring is allowed, with a button to the right System Settings pane |
-| **Hold to Talk** | Tap to toggle; hold the shortcut, or the single key alone, to change the mic only while the key is down |
+| **Hold the key alone to talk** | Appears once a single key is chosen. Off by default: a modifier held while deciding on a shortcut would otherwise open a muted mic after 0.4 s |
+| **Hold to Talk** | Tap to toggle; hold the shortcut to change the mic only while the key is down |
 | **Force Unmute All Devices** | Clears the mute on every input device, whatever put it there — the escape hatch for a microphone that is silent with nothing in macOS to explain it |
 | **Launch at Login** | Start with macOS (also in the menu) |
 | **Quit SimpleMuteMac** | The way out while the menu bar icon is hidden |

@@ -15,8 +15,10 @@ import Foundation
 public struct ModifierTapDetector {
 
     public enum Event: Equatable {
-        /// Pressed and released alone, quickly: toggle the mute.
-        case tap
+        /// Pressed and released alone, quickly: toggle the mute. Carries the time of the
+        /// press, which decides what the tap belongs to if a call starts or ends in
+        /// between.
+        case tap(pressedAt: TimeInterval)
         /// Held alone past the threshold with Hold to Talk on. Carries the time of the
         /// press, so the hold is measured from when the key went down.
         case holdBegan(pressedAt: TimeInterval)
@@ -62,7 +64,7 @@ public struct ModifierTapDetector {
             // At or past the threshold it was not a tap. With Hold to Talk on, `tick`
             // would have turned it into a hold; arriving here instead means the timer
             // was late, and a hold that begins and ends at once changes nothing.
-            return now - since < HoldGesture.holdThreshold ? .tap : nil
+            return now - since < HoldGesture.holdThreshold ? .tap(pressedAt: since) : nil
         case .holding:
             return .holdEnded
         case .idle, .chord:

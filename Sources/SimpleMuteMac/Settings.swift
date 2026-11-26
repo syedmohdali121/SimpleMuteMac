@@ -8,6 +8,7 @@ enum Settings {
     private static let soundPackKey = "soundPack"
     private static let holdKey = "holdToTalk"
     private static let singleKeyKey = "singleKey"
+    private static let singleKeyHoldKey = "singleKeyHold"
 
     static var shortcut: Shortcut {
         get {
@@ -51,6 +52,14 @@ enum Settings {
     static var singleKey: SingleKey? {
         get { UserDefaults.standard.string(forKey: singleKeyKey).flatMap(SingleKey.init(rawValue:)) }
         set { UserDefaults.standard.set(newValue?.rawValue, forKey: singleKeyKey) }
+    }
+
+    /// Holding the single key alone is push-to-talk. Separate from `holdToTalk` and off
+    /// by default: a modifier is held all the time while a shortcut is being decided on,
+    /// and with this on that opens a muted microphone after 0.4 s.
+    static var singleKeyHold: Bool {
+        get { UserDefaults.standard.bool(forKey: singleKeyHoldKey) }
+        set { UserDefaults.standard.set(newValue, forKey: singleKeyHoldKey) }
     }
 
     /// So the permission is asked for once, at the moment it would first have made a

@@ -8,14 +8,14 @@ final class ModifierTapDetectorTests: XCTestCase {
     func testQuickPressAloneIsATap() {
         var detector = ModifierTapDetector()
         XCTAssertNil(detector.keyDown(at: 10))
-        XCTAssertEqual(detector.keyUp(at: 10.12), .tap)
+        XCTAssertEqual(detector.keyUp(at: 10.12), .tap(pressedAt: 10))
         XCTAssertFalse(detector.isPressed)
     }
 
     func testThresholdBoundary() {
         var detector = ModifierTapDetector()
         _ = detector.keyDown(at: 0)
-        XCTAssertEqual(detector.keyUp(at: threshold - 0.001), .tap)
+        XCTAssertEqual(detector.keyUp(at: threshold - 0.001), .tap(pressedAt: 0))
         _ = detector.keyDown(at: 10)
         XCTAssertNil(detector.keyUp(at: 10 + threshold), "at the threshold it is a hold, not a tap")
     }
@@ -97,7 +97,7 @@ final class ModifierTapDetectorTests: XCTestCase {
     func testTapStillWorksWithHoldToTalkOn() {
         var detector = ModifierTapDetector(holdToTalk: true)
         _ = detector.keyDown(at: 0)
-        XCTAssertEqual(detector.keyUp(at: 0.1), .tap)
+        XCTAssertEqual(detector.keyUp(at: 0.1), .tap(pressedAt: 0))
     }
 }
 
