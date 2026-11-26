@@ -48,13 +48,14 @@ final class SingleKeyMonitor {
     @discardableResult
     static func requestPermission() -> Bool { CGRequestListenEventAccess() }
 
-    /// Whether the key is still down, for the hold watchdog: that very key, not either
-    /// of its kind, so a held left-side twin cannot keep a hold alive. The
-    /// side-independent flag being clear settles it either way.
+    /// Whether the key is still down, for the hold watchdog and before a hold begins:
+    /// that very key, not either of its kind, so a held left-side twin cannot keep a
+    /// hold alive. Read from the right-side device bit in the polled flags;
+    /// `CGEventSource.keyState` reports right-side modifiers as up even while they are
+    /// held (seen on macOS 27.2), so it cannot be used here.
     static func isDown(_ key: SingleKey) -> Bool {
-        let flags = CGEventSource.flagsState(.combinedSessionState).rawValue
-        return flags & key.genericMask != 0
-            && CGEventSource.keyState(.combinedSessionState, key: CGKeyCode(key.keyCode))
+        CGEventSource.flagsState(.hidSystemState).rawValue & key.deviceMask != 0
+            || CGEventSource.flagsState(.combinedSessionState).rawValue & key.deviceMask != 0
     }
 
     /// A mouse button already down when the key goes down: a drag in progress, which the
@@ -212,7 +213,9 @@ final class SingleKeyMonitor {
             self.timer = nil
             // A release still queued behind this would otherwise start a hold for a key
             // that is already up.
-            guard Self.isDown(self.key) else { return }
+            let down = Self.isDown(self.key)
+            if !down { Log.write("single key: released before the hold began") }
+            guard down else { return }
             self.deliver(self.detector.tick(at: max(self.now, deadline)))
         }
         RunLoop.main.add(fire, forMode: .common)

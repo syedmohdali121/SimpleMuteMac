@@ -113,7 +113,9 @@ Accessibility API is the remaining way to keep that indicator in sync.
 
    The ad-hoc signature changes on every release, so when upgrading, remove the old
    SimpleMuteMac entry from that list before granting it again. The same goes for
-   **Input Monitoring** if you use a single key.
+   **Input Monitoring** if you use a single key. macOS does not always show its own
+   prompt for Input Monitoring; if SimpleMuteMac is not in that list, add it with **+**
+   and choose **Quit & Reopen**.
 
 ## Menu bar icon
 
@@ -281,6 +283,15 @@ git clone https://github.com/syedmohdali121/SimpleMuteMac.git
 cd SimpleMuteMac
 swift test
 ./build.sh       # builds dist/SimpleMuteMac.app
+```
+
+Each ad-hoc build is a new app to macOS, so Accessibility and Input Monitoring have to
+be granted again after every rebuild. To avoid that while developing, create a local
+self-signed signing identity once; `build.sh` uses it when present, and it never leaves
+your Mac:
+
+```bash
+./ReleaseUtils/make-local-signing-identity.sh
 ```
 
 ## License

@@ -299,8 +299,13 @@ final class ShortcutRecorder: NSObject, NSWindowDelegate {
         // In the Dock and ⌘Tab only while Settings is open, so a window behind other
         // apps can be found again.
         NSApp.setActivationPolicy(.regular)
-        NSApp.activate(ignoringOtherApps: true)
         panel.makeKeyAndOrderFront(nil)
+        // Activated once the policy change has landed: activating in the same turn is
+        // not recorded as recent use, which left the app at the end of ⌘Tab.
+        DispatchQueue.main.async { [weak panel] in
+            NSApp.activate(ignoringOtherApps: true)
+            panel?.makeKeyAndOrderFront(nil)
+        }
     }
 
     /// The close button, ⌘W, or anything else that closes the window.
@@ -376,8 +381,9 @@ final class ShortcutRecorder: NSObject, NSWindowDelegate {
         case .needsPermission:
             singleKeyStatusLabel.isHidden = false
             singleKeyStatusLabel.textColor = .systemOrange
-            singleKeyStatusLabel.stringValue = "Needs Input Monitoring. Allow SimpleMuteMac in System "
-                + "Settings; if it still does not work, quit and reopen the app." + fallback(status)
+            singleKeyStatusLabel.stringValue = "Needs Input Monitoring. In System Settings, switch "
+                + "SimpleMuteMac on, or add it with + if it is not listed, then choose Quit & Reopen."
+                + fallback(status)
             permissionButton.isHidden = false
         case .unavailable:
             singleKeyStatusLabel.isHidden = false
