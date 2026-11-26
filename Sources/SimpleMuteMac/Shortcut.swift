@@ -1,5 +1,6 @@
 import AppKit
 import Carbon.HIToolbox
+import SimpleMuteCore
 
 /// A global hotkey definition stored in Carbon terms (that is what RegisterEventHotKey wants).
 struct Shortcut: Codable, Equatable {
@@ -22,8 +23,7 @@ struct Shortcut: Codable, Equatable {
         let code = UInt32(event.keyCode)
         // Function keys are usable on their own; anything else needs a modifier
         // so we never swallow plain typing.
-        if mods == 0 && !functionKeyNames.keys.contains(code) { return nil }
-        if code == UInt32(kVK_Escape) { return nil }
+        guard ShortcutRules.isBindable(keyCode: code, hasModifiers: mods != 0) else { return nil }
         return Shortcut(keyCode: code, modifiers: mods)
     }
 

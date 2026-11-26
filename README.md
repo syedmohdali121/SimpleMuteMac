@@ -45,6 +45,13 @@ Accessibility API is the remaining way to keep that indicator in sync.
 ## Features
 
 - **Global shortcut from anywhere** — configurable, default <kbd>⌃</kbd><kbd>⌥</kbd><kbd>⌘</kbd><kbd>M</kbd>
+- **Single-key mute** — optional, off by default. Tap <kbd>Right ⌥</kbd> or <kbd>Right ⌘</kbd>
+  on its own to mute or unmute, as well as the shortcut. Pressed with another key, a click,
+  a drag or a scroll it stays an ordinary modifier, so ⌥-accents and ⌘-shortcuts are
+  untouched; the toggle happens when the key comes back up. Holding it alone to talk is a
+  separate tick under Hold to Talk, off by default. Not recommended where Right ⌥ types characters (AltGr
+  layouts), with Sticky Keys, or if a remapper already uses the key. Needs Input
+  Monitoring, asked for only when you choose a key; without it the shortcut keeps working
 - **Hold to Talk** — optional, off by default. Tap the shortcut to toggle as always; hold
   it and the microphone only changes while the key is down — push-to-talk while muted,
   push-to-mute while live. Teams, Zoom and Meet each ship something similar, but only
@@ -80,7 +87,9 @@ Accessibility API is the remaining way to keep that indicator in sync.
   crash cannot run any code, so that restore happens on the next launch instead
 - **Lightweight** — 0% CPU when idle: nothing is polled while no app has the microphone
   open, and during a call the only regular work is a glance at the Teams button twice a
-  second. About 4 ms from keypress to silence
+  second. With a single key chosen, keyboard and mouse events are passed to the app as
+  they happen, and only looked at while that key is down. About 4 ms from pressing the
+  shortcut to silence; a single key acts when it comes back up
 - **Launch at Login** — start automatically with macOS
 
 ## Install
@@ -103,7 +112,10 @@ Accessibility API is the remaining way to keep that indicator in sync.
    lose the visible mute indicator in Teams, and SimpleMuteMac following what you do there.
 
    The ad-hoc signature changes on every release, so when upgrading, remove the old
-   SimpleMuteMac entry from that list before granting it again.
+   SimpleMuteMac entry from that list before granting it again. The same goes for
+   **Input Monitoring** if you use a single key. macOS does not always show its own
+   prompt for Input Monitoring; if SimpleMuteMac is not in that list, add it with **+**
+   and choose **Quit & Reopen**.
 
 ## Menu bar icon
 
@@ -132,9 +144,10 @@ calls; everything set once and then left alone lives in **Settings…**
 
 | Settings… | Description |
 |---|---|
-| **Shortcut** | Click **Change Shortcut…**, then press any key combination, with a live modifier preview; or reset to default. ⌘W and ⌘Q cannot be bound |
-| **Hold to Talk** | Tap to toggle; hold the shortcut to change the mic only while the key is down |
-| **Force Unmute All Devices** | Clears the mute on every input device, whatever put it there — the escape hatch for a microphone that is silent with nothing in macOS to explain it |
+| **Shortcut** | Click **Change Shortcut…**, then press any key combination, with a live modifier preview; or reset to default. ⌘W and ⌘Q cannot be bound. A red line says so if the shortcut could not be registered |
+| **Single Key** | None, Right Option or Right Command: tap it alone to mute or unmute. Shows whether Input Monitoring is allowed, with a button to the right System Settings pane |
+| **Hold to Talk** | Tap to toggle; hold to change the mic only while the key is down. Tick which keys this applies to: the shortcut, and the single key alone once one is chosen. The single key is off by default: a modifier held while deciding on a shortcut would otherwise open a muted mic after 0.4 s |
+| **Force Unmute All Devices** | Clears the mute on every input device, whatever put it there, sets any input level left at zero back to full, and asks Teams to unmute — the escape hatch for a microphone that is silent with nothing in macOS to explain it |
 | **Launch at Login** | Start with macOS (also in the menu) |
 | **Quit SimpleMuteMac** | The way out while the menu bar icon is hidden |
 
@@ -183,15 +196,20 @@ Yes — free, open source, MIT licensed. No account, no subscription, no analyti
 
 Muting needs none at all. **Accessibility** is only used to press and read the Mute
 button inside Teams; deny it and everything else still works, you simply lose the in-app
-indicator.
+indicator. **Input Monitoring** is only asked for when you choose a single key: telling a
+tap of Right ⌥ from ⌥ used with another key means watching key presses. They are only
+checked for whether another key went down, never stored or logged, and nothing is
+blocked or changed. Deny it and the shortcut still works.
 SimpleMuteMac never asks for microphone access, because it silences the device rather than
 listening to it.
 
 ### Does it work with AirPods, USB microphones and Bluetooth headsets?
 
-Yes. Anything macOS lists as an input device is muted, and SimpleMuteMac keeps up as devices are
-plugged in and removed. Devices that accept a mute and quietly ignore it — some virtual
-ones do — are detected and silenced by dropping their input level instead.
+Yes. Every input device with a mute or an input level that can be set is muted, and
+SimpleMuteMac keeps up as devices are plugged in and removed. Devices that accept a mute
+and quietly ignore it — some virtual ones do — are detected and silenced by dropping
+their input level instead. A device with neither control, which some virtual microphones
+are, cannot be silenced by any app; the log lists it.
 
 ### macOS says SimpleMuteMac is damaged or from an unidentified developer
 
@@ -252,7 +270,8 @@ that is gone.
 Open **Settings… → Report a Problem**, click **Show Log in Finder**, and attach
 `~/Library/Logs/SimpleMuteMac/SimpleMuteMac.log` (plus `SimpleMuteMac.1.log` if it is there) to a
 [GitHub issue](https://github.com/syedmohdali121/SimpleMuteMac/issues/new), with the time it happened.
-The log only holds device names and mute states, never audio.
+The log holds device names and IDs, mute states, timestamps and settings, never audio
+or anything you type. Look it over before posting it publicly.
 
 ## Requirements
 
@@ -266,6 +285,16 @@ git clone https://github.com/syedmohdali121/SimpleMuteMac.git
 cd SimpleMuteMac
 swift test
 ./build.sh       # builds dist/SimpleMuteMac.app
+```
+
+Each ad-hoc build is a new app to macOS, so Accessibility and Input Monitoring have to
+be granted again after every rebuild. To avoid that while developing, create a local
+self-signed signing identity once; `build.sh` uses it when present, it never leaves
+your Mac, and release packaging (`ReleaseUtils/build_release.sh`) always signs ad-hoc
+instead:
+
+```bash
+./ReleaseUtils/make-local-signing-identity.sh
 ```
 
 ## License

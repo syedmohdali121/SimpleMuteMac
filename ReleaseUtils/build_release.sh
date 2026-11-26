@@ -32,10 +32,16 @@ fi
 echo "🧹 Cleaning dist/"
 rm -rf dist
 
+# Always ad-hoc: a release must never ship signed with a contributor's local
+# development identity.
 if [[ "${1:-}" == "--bump" ]]; then
-    ./build.sh --release
+    SIGN_IDENTITY=- ./build.sh --release
 else
-    ./build.sh
+    SIGN_IDENTITY=- ./build.sh
+fi
+if ! codesign -dv dist/SimpleMuteMac.app 2>&1 | grep -q "Signature=adhoc"; then
+    echo "❌ dist/SimpleMuteMac.app is not ad-hoc signed; refusing to package it"
+    exit 1
 fi
 
 VERSION=$(tr -d '[:space:]' < VERSION)
