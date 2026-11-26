@@ -47,8 +47,11 @@ final class ShortcutRecorder: NSObject, NSWindowDelegate {
     private let registrationWarning = NSTextField(wrappingLabelWithString: "")
     private let singleKeyPopup = NSPopUpButton(frame: .zero, pullsDown: false)
     private let singleKeyStatusLabel = NSTextField(wrappingLabelWithString: "")
-    private let singleKeyHoldCheckbox = NSButton(checkboxWithTitle: "Hold the key alone to talk",
-                                                 target: nil, action: nil)
+    private let holdCheckbox = NSButton(checkboxWithTitle: "", target: nil, action: nil)
+    private let singleKeyHoldCheckbox = NSButton(checkboxWithTitle: "", target: nil, action: nil)
+    private let singleKeyHoldHint = NSTextField(wrappingLabelWithString: "")
+    private let holdChoices = NSStackView()
+    private let singleKeyHint = NSTextField(wrappingLabelWithString: "")
     private var stack: NSStackView?
     private let permissionButton = NSButton(title: "Open Input Monitoring Settings…", target: nil, action: nil)
     private let forceButton = NSButton(title: "Force Unmute All Devices", target: nil, action: nil)
@@ -145,7 +148,7 @@ final class ShortcutRecorder: NSObject, NSWindowDelegate {
         singleKeyPopup.target = self
         singleKeyPopup.action = #selector(chooseSingleKey(_:))
 
-        let singleKeyHint = NSTextField(wrappingLabelWithString:
+        singleKeyHint.stringValue = (
             "Tap the key on its own to mute or unmute; it acts when the key comes back up. "
             + "Pressed with another key, a click, a drag or a scroll it stays an ordinary "
             + "modifier. Not recommended where Right ⌥ types characters (AltGr layouts), "
@@ -159,12 +162,6 @@ final class ShortcutRecorder: NSObject, NSWindowDelegate {
         singleKeyStatusLabel.alignment = .center
         singleKeyStatusLabel.preferredMaxLayoutWidth = 320
 
-        // Separate from Hold to Talk: a modifier is held all the time while deciding on
-        // a shortcut, and with this on that opens a muted microphone after 0.4 s.
-        singleKeyHoldCheckbox.target = self
-        singleKeyHoldCheckbox.action = #selector(toggleSingleKeyHold(_:))
-        singleKeyHoldCheckbox.toolTip = "Off by default: holding the key while you decide on a "
-            + "shortcut would open a muted microphone after 0.4 s."
 
         permissionButton.target = self
         permissionButton.action = #selector(openInputMonitoring)
@@ -172,18 +169,39 @@ final class ShortcutRecorder: NSObject, NSWindowDelegate {
         permissionButton.controlSize = .small
         permissionButton.font = .systemFont(ofSize: 11)
 
-        let holdCheckbox = NSButton(checkboxWithTitle: "Hold to Talk", target: self,
-                                    action: #selector(toggleHoldToTalk(_:)))
-        holdCheckbox.state = holdToTalk ? .on : .off
+        // One feature, one section: which keys can be held to talk. The single key has
+        // its own tick, off by default, because a modifier is held all the time while
+        // deciding on a shortcut, and that would open a muted microphone after 0.4 s.
+        let holdTitle = NSTextField(labelWithString: "Hold to Talk")
+        holdTitle.font = .systemFont(ofSize: 13, weight: .semibold)
+        holdTitle.alignment = .center
 
         let holdHint = NSTextField(wrappingLabelWithString:
-            "Tap the shortcut to toggle, as usual. Hold it and the microphone only "
-            + "changes while the key is down: push-to-talk while muted, push-to-mute "
-            + "while live.")
+            "Tap to toggle, as usual. Hold and the microphone only changes while the key "
+            + "is down: push-to-talk while muted, push-to-mute while live.")
         holdHint.font = .systemFont(ofSize: 11)
         holdHint.textColor = .secondaryLabelColor
         holdHint.alignment = .center
         holdHint.preferredMaxLayoutWidth = 320
+
+        holdCheckbox.target = self
+        holdCheckbox.action = #selector(toggleHoldToTalk(_:))
+        holdCheckbox.state = holdToTalk ? .on : .off
+
+        singleKeyHoldCheckbox.target = self
+        singleKeyHoldCheckbox.action = #selector(toggleSingleKeyHold(_:))
+
+        singleKeyHoldHint.stringValue = "Off by default: a modifier held while you decide on "
+            + "a shortcut would open a muted microphone after 0.4 s."
+        singleKeyHoldHint.font = .systemFont(ofSize: 11)
+        singleKeyHoldHint.textColor = .secondaryLabelColor
+        singleKeyHoldHint.alignment = .center
+        singleKeyHoldHint.preferredMaxLayoutWidth = 320
+
+        holdChoices.setViews([holdCheckbox, singleKeyHoldCheckbox], in: .top)
+        holdChoices.orientation = .vertical
+        holdChoices.alignment = .leading
+        holdChoices.spacing = 6
 
         forceButton.target = self
         forceButton.action = #selector(forceUnmuteEverything)
@@ -255,8 +273,8 @@ final class ShortcutRecorder: NSObject, NSWindowDelegate {
         let stack = NSStackView(views: [titleLabel, promptLabel, hintLabel, shortcutButtons,
                                         registrationWarning,
                                         rules[0], singleKeyTitle, singleKeyPopup, singleKeyHint,
-                                        singleKeyHoldCheckbox, singleKeyStatusLabel, permissionButton,
-                                        rules[1], holdCheckbox, holdHint,
+                                        singleKeyStatusLabel, permissionButton,
+                                        rules[1], holdTitle, holdHint, holdChoices, singleKeyHoldHint,
                                         rules[2], forceButton, forceHint,
                                         rules[3], reportTitle, reportHint, logPath, reportButtons,
                                         rules[4], launchCheckbox, visibilityHint, quitButton])
@@ -268,11 +286,12 @@ final class ShortcutRecorder: NSObject, NSWindowDelegate {
         stack.setCustomSpacing(8, after: singleKeyTitle)
         stack.setCustomSpacing(8, after: singleKeyPopup)
         stack.setCustomSpacing(8, after: singleKeyHint)
-        stack.setCustomSpacing(8, after: singleKeyHoldCheckbox)
         stack.setCustomSpacing(6, after: singleKeyStatusLabel)
         stack.setCustomSpacing(20, after: permissionButton)
-        stack.setCustomSpacing(6, after: holdCheckbox)
-        stack.setCustomSpacing(20, after: holdHint)
+        stack.setCustomSpacing(6, after: holdTitle)
+        stack.setCustomSpacing(10, after: holdHint)
+        stack.setCustomSpacing(6, after: holdChoices)
+        stack.setCustomSpacing(20, after: singleKeyHoldHint)
         stack.setCustomSpacing(6, after: forceButton)
         stack.setCustomSpacing(20, after: forceHint)
         stack.setCustomSpacing(6, after: reportTitle)
@@ -392,8 +411,17 @@ final class ShortcutRecorder: NSObject, NSWindowDelegate {
                 + fallback(status)
             permissionButton.isHidden = false
         }
+        holdCheckbox.title = "Hold the shortcut (\(currentShortcut?.displayString ?? "⌃⌥⌘M"))"
+        singleKeyHoldCheckbox.title = "Hold \(status.singleKey?.displayName ?? "the single key") alone"
         singleKeyHoldCheckbox.isHidden = status.singleKey == nil
+        singleKeyHoldHint.isHidden = status.singleKey == nil
         singleKeyHoldCheckbox.state = status.singleKeyHold ? .on : .off
+        // The gap before each separator belongs to whichever row is last on screen.
+        if let stack {
+            stack.setCustomSpacing(status.singleKeyStatus == .off ? 20 : 8, after: singleKeyHint)
+            stack.setCustomSpacing(permissionButton.isHidden ? 20 : 6, after: singleKeyStatusLabel)
+            stack.setCustomSpacing(status.singleKey == nil ? 20 : 6, after: holdChoices)
+        }
         fitWindow()
     }
 

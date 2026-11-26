@@ -49,7 +49,7 @@ Accessibility API is the remaining way to keep that indicator in sync.
   on its own to mute or unmute, as well as the shortcut. Pressed with another key, a click,
   a drag or a scroll it stays an ordinary modifier, so ⌥-accents and ⌘-shortcuts are
   untouched; the toggle happens when the key comes back up. Holding it alone to talk is a
-  separate option, off by default. Not recommended where Right ⌥ types characters (AltGr
+  separate tick under Hold to Talk, off by default. Not recommended where Right ⌥ types characters (AltGr
   layouts), with Sticky Keys, or if a remapper already uses the key. Needs Input
   Monitoring, asked for only when you choose a key; without it the shortcut keeps working
 - **Hold to Talk** — optional, off by default. Tap the shortcut to toggle as always; hold
@@ -146,8 +146,7 @@ calls; everything set once and then left alone lives in **Settings…**
 |---|---|
 | **Shortcut** | Click **Change Shortcut…**, then press any key combination, with a live modifier preview; or reset to default. ⌘W and ⌘Q cannot be bound. A red line says so if the shortcut could not be registered |
 | **Single Key** | None, Right Option or Right Command: tap it alone to mute or unmute. Shows whether Input Monitoring is allowed, with a button to the right System Settings pane |
-| **Hold the key alone to talk** | Appears once a single key is chosen. Off by default: a modifier held while deciding on a shortcut would otherwise open a muted mic after 0.4 s |
-| **Hold to Talk** | Tap to toggle; hold the shortcut to change the mic only while the key is down |
+| **Hold to Talk** | Tap to toggle; hold to change the mic only while the key is down. Tick which keys this applies to: the shortcut, and the single key alone once one is chosen. The single key is off by default: a modifier held while deciding on a shortcut would otherwise open a muted mic after 0.4 s |
 | **Force Unmute All Devices** | Clears the mute on every input device, whatever put it there — the escape hatch for a microphone that is silent with nothing in macOS to explain it |
 | **Launch at Login** | Start with macOS (also in the menu) |
 | **Quit SimpleMuteMac** | The way out while the menu bar icon is hidden |
