@@ -1,11 +1,11 @@
 import Foundation
 
-/// Stopwatch for the keypress path, printed only when MACMUTE_TIMING is set.
+/// Stopwatch for the keypress path, printed only when SIMPLEMUTE_TIMING is set.
 ///
 /// The shortcut has to feel instant, and the only way to keep it that way is to be
 /// able to measure it on a real machine with real devices attached.
 enum Timing {
-    private static let enabled = ProcessInfo.processInfo.environment["MACMUTE_TIMING"] != nil
+    private static let enabled = ProcessInfo.processInfo.environment["SIMPLEMUTE_TIMING"] != nil
     private static let labels = ["read state", "sound (pre)", "audio.setMuted",
                                  "sound (post)", "render"]
 

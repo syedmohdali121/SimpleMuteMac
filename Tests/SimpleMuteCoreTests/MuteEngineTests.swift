@@ -1,5 +1,5 @@
 import XCTest
-@testable import MacMuteCore
+@testable import SimpleMuteCore
 
 /// A device that can be told to lie the way real ones do.
 private struct FakeDevice {
@@ -258,11 +258,11 @@ final class MuteEngineTests: XCTestCase {
 
     func testUnmuteLeavesAPreExistingMuteAlone() {
         var device = FakeDevice(uid: "built-in", muteSettable: true, hasWritableVolume: true)
-        device.muted = true   // the user muted it themselves before MacMute ran
+        device.muted = true   // the user muted it themselves before SimpleMuteMac ran
         let (engine, backend) = engine([1: device])
         engine.setMuted(true)
         engine.setMuted(false)
-        XCTAssertTrue(backend.devices[1]!.muted, "MacMute must not unmute what it did not mute")
+        XCTAssertTrue(backend.devices[1]!.muted, "SimpleMuteMac must not unmute what it did not mute")
     }
 
     func testSecondMuteDoesNotOverwriteTheBaseline() {

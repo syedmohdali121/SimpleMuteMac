@@ -47,7 +47,7 @@ enum StatusIcon {
     }
 
     /// One point size for all four, and the size the coloured states have always been
-    /// drawn at, so nothing moves for anyone already running MacMute.
+    /// drawn at, so nothing moves for anyone already running SimpleMuteMac.
     private static let glyphSize: CGFloat = 13
     private static var cache: [State: NSImage] = [:]
 

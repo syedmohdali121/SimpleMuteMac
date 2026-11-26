@@ -1,5 +1,5 @@
 import XCTest
-@testable import MacMuteCore
+@testable import SimpleMuteCore
 
 /// Reproductions for a microphone left muted at the HAL with the app believing it is
 /// live. Both were reported from the field: Teams keeps toggling its own button, the

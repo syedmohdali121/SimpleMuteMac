@@ -11,15 +11,15 @@ import Foundation
 /// happens on its own queue, so the keypress costs what it cost before.
 enum Log {
     static let directory = FileManager.default.homeDirectoryForCurrentUser
-        .appendingPathComponent("Library/Logs/MacMute", isDirectory: true)
-    static let file = directory.appendingPathComponent("MacMute.log")
+        .appendingPathComponent("Library/Logs/SimpleMuteMac", isDirectory: true)
+    static let file = directory.appendingPathComponent("SimpleMuteMac.log")
 
     /// One previous file is kept, so a session that rolled over mid-meeting still has
     /// its beginning.
-    private static let previous = directory.appendingPathComponent("MacMute.1.log")
+    private static let previous = directory.appendingPathComponent("SimpleMuteMac.1.log")
     private static let limit: UInt64 = 2_000_000
 
-    private static let queue = DispatchQueue(label: "com.tuanbt.macmute.log", qos: .utility)
+    private static let queue = DispatchQueue(label: "io.github.syedmohdali121.simplemutemac.log", qos: .utility)
     private static var handle: FileHandle?
     private static var size: UInt64 = 0
     /// Which file the handle is writing to, so a handle that has been parted from the

@@ -1,5 +1,5 @@
 import XCTest
-@testable import MacMuteCore
+@testable import SimpleMuteCore
 
 /// Every case here is a timing case, which is exactly why they are not reproducible by
 /// hand: an auto-repeat, a release that never arrives, a screen locking mid-press.

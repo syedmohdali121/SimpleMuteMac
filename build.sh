@@ -1,5 +1,5 @@
 #!/bin/bash
-# Builds MacMute.app into dist/. Pass --release to bump the build number first.
+# Builds SimpleMuteMac.app into dist/. Pass --release to bump the build number first.
 set -euo pipefail
 cd "$(dirname "$0")"
 
@@ -11,13 +11,13 @@ else
     BUILD=$(tr -d '[:space:]' < BUILD)
 fi
 
-echo "==> Building MacMute $VERSION (build $BUILD)"
+echo "==> Building SimpleMuteMac $VERSION (build $BUILD)"
 swift build -c release
 
-APP="dist/MacMute.app"
+APP="dist/SimpleMuteMac.app"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-cp .build/release/MacMute "$APP/Contents/MacOS/MacMute"
+cp .build/release/SimpleMuteMac "$APP/Contents/MacOS/SimpleMuteMac"
 sed -e "s/__VERSION__/$VERSION/g" -e "s/__BUILD__/$BUILD/g" \
     Resources/Info.plist > "$APP/Contents/Info.plist"
 
@@ -33,6 +33,6 @@ fi
 
 # Ad-hoc signature. Note: this changes on every build, so macOS asks you to
 # re-approve Accessibility after each update.
-codesign --force --sign - --identifier com.tuanbt.macmute "$APP"
+codesign --force --sign - --identifier io.github.syedmohdali121.simplemutemac "$APP"
 
 echo "==> $APP ready"

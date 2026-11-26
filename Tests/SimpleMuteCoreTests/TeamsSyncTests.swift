@@ -1,5 +1,5 @@
 import XCTest
-@testable import MacMuteCore
+@testable import SimpleMuteCore
 
 /// Every case here is a sequence of readings over time, which is what the logs could
 /// only show after the fact: a press that had not landed, a change made inside Teams,

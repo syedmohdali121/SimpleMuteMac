@@ -23,12 +23,12 @@ jobs:
 
       - name: Verify bundle
         run: |
-          test -x dist/MacMute.app/Contents/MacOS/MacMute
-          /usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" dist/MacMute.app/Contents/Info.plist
-          codesign --verify --verbose dist/MacMute.app
+          test -x dist/SimpleMuteMac.app/Contents/MacOS/SimpleMuteMac
+          /usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" dist/SimpleMuteMac.app/Contents/Info.plist
+          codesign --verify --verbose dist/SimpleMuteMac.app
 
       - name: Upload build artifact
         uses: actions/upload-artifact@v5
         with:
-          name: MacMute-app
-          path: dist/MacMute.app
+          name: SimpleMuteMac-app
+          path: dist/SimpleMuteMac.app

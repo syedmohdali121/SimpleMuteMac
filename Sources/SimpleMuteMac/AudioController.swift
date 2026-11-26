@@ -1,6 +1,6 @@
 import CoreAudio
 import Foundation
-import MacMuteCore
+import SimpleMuteCore
 
 /// Mutes every input device through the CoreAudio HAL.
 ///
@@ -68,7 +68,7 @@ final class AudioController: AudioBackend {
     /// kAudioHardwareServiceDeviceProperty_VirtualMainVolume, not exposed to Swift.
     private static let virtualMainVolume: AudioObjectPropertySelector = 0x766d7663  // 'vmvc'
 
-    private let deferQueue = DispatchQueue(label: "com.tuanbt.macmute.audio.deferred",
+    private let deferQueue = DispatchQueue(label: "io.github.syedmohdali121.simplemutemac.audio.deferred",
                                            qos: .userInitiated)
     private var cache: [UInt32: CachedDevice] = [:]
     private var order: [UInt32] = []
@@ -116,11 +116,109 @@ final class AudioController: AudioBackend {
     /// The listeners below already tell us exactly when it changes.
     private(set) var isInputActive = false
     private var capturingDevices: Set<UInt32> = []
+    /// Every device that captured since the session was last closed.
+    private var sessionDevices: Set<UInt32> = []
+    /// Devices the last closed session used that were still silent when it closed.
+    private var leftoverDevices: Set<UInt32> = []
+    /// The last device-list read failed or left a device out, so `order` may be
+    /// missing devices.
+    private var enumerationFailed = false
+    /// A device's running state did not read on the last pass.
+    private var activityReadFailed = false
+
+    /// Fires when a device's mute property changes, from anywhere.
+    var onMuteChange: (() -> Void)?
+
+    /// Asks the HAL again rather than trusting the cache, for a decision that must not
+    /// act ahead of a listener callback still queued behind it. The device list is
+    /// reloaded too: a headset that just appeared is muted along with the rest before
+    /// anything decides the call is over.
+    ///
+    /// nil when idle could not be confirmed — the device list or a device's running
+    /// state did not read. A failed read is not evidence that nothing is listening.
+    func recheckInputActivity() -> Bool? {
+        let was = isInputActive
+        reconcileDevices()
+        if isInputActive != was { onInputActivityChange?() }
+        if isInputActive { return true }
+        if enumerationFailed || activityReadFailed { return nil }
+        return false
+    }
+
+    /// Closes the session and names the devices it used that are still silent — muted,
+    /// or with their input level at zero — whoever did it. A device the session never
+    /// touched is not asked about, so a microphone the user keeps muted on purpose does
+    /// not count.
+    @discardableResult
+    func closeSession() -> [String] {
+        // Leftovers from earlier sessions stay while their device is connected and
+        // still silent; a later call on another microphone says nothing about them.
+        // Devices still wearing a mute of ours, because restoring them failed, are
+        // leftovers too, whether or not the call used them.
+        let awaitingRestore = order.filter { cache[$0].map { engine.baseline[$0.info.uid] != nil } ?? false }
+        var candidates = leftoverDevices.union(sessionDevices).union(awaitingRestore)
+        // An incomplete device list says nothing about which devices are gone.
+        if !enumerationFailed { candidates.formIntersection(order) }
+        leftoverDevices = candidates.filter { isSilent($0) != false }
+        sessionDevices = capturingDevices
+        return names(leftoverDevices)
+    }
+
+    /// Whether a leftover mute is the whole story: with nothing listening, any
+    /// leftover; while something listens, only if every device in use is a silent
+    /// leftover. One live microphone among them means the user can be heard, and the
+    /// icon and the shortcut must treat the call as live.
+    ///
+    /// Read from the hardware each time. A leftover confirmed open again — unmuted
+    /// here or elsewhere — is forgotten, so muting it on purpose later does not bring
+    /// it back as a leftover.
+    var hasLeftoverMute: Bool {
+        // A device missing from an incomplete list may still be there, and muted.
+        if !enumerationFailed { leftoverDevices.formIntersection(order) }
+        leftoverDevices = leftoverDevices.filter { isSilent($0) != false }
+        guard !capturingDevices.isEmpty else {
+            return leftoverDevices.contains { isSilent($0) == true }
+        }
+        return capturingDevices.allSatisfy { leftoverDevices.contains($0) && isSilent($0) == true }
+    }
+
+    /// True when the device is muted, or every input level it exposes reads zero; false
+    /// when it is confirmed open; nil when the mute or a level could not be read — kept
+    /// as a leftover and asked again, never taken as open. One channel at zero beside
+    /// a live one is not silence.
+    private func isSilent(_ id: UInt32) -> Bool? {
+        var address = muteAddress()
+        if AudioObjectHasProperty(id, &address) {
+            guard let muted = Self.readMute(id) else { return nil }
+            if muted { return true }
+        }
+        let targets = cache[id]?.volumeTargets ?? []
+        guard !targets.isEmpty else { return false }
+        var allZero = true
+        for target in targets {
+            guard let level = Self.readLevel(id, target) else { return nil }
+            if level > 0.0001 { allZero = false }
+        }
+        return allZero
+    }
 
     private func refreshInputActivity() {
         let previous = capturingDevices
-        capturingDevices = Set(order.filter { isRunning($0) })
+        // One read per device, used for both the state and whether it can be trusted:
+        // a second pass could disagree with the first.
+        var running: Set<UInt32> = []
+        var failed = false
+        for id in order {
+            switch runningState(id) {
+            case true?: running.insert(id)
+            case nil: failed = true
+            case false?: break
+            }
+        }
+        activityReadFailed = failed
+        capturingDevices = running
         isInputActive = !capturingDevices.isEmpty
+        sessionDevices.formUnion(capturingDevices)
         let started = capturingDevices.subtracting(previous)
         let stopped = previous.subtracting(capturingDevices)
         if !started.isEmpty || !stopped.isEmpty {
@@ -200,16 +298,20 @@ final class AudioController: AudioBackend {
 
     private static func readVolume(_ id: UInt32, _ targets: [VolumeTarget]) -> Float? {
         for target in targets {
-            var address = AudioObjectPropertyAddress(mSelector: target.selector,
-                                                     mScope: kAudioDevicePropertyScopeInput,
-                                                     mElement: target.element)
-            var value: Float32 = 0
-            var size = UInt32(MemoryLayout<Float32>.size)
-            if AudioObjectGetPropertyData(id, &address, 0, nil, &size, &value) == noErr {
-                return value
-            }
+            if let level = readLevel(id, target) { return level }
         }
         return nil
+    }
+
+    private static func readLevel(_ id: UInt32, _ target: VolumeTarget) -> Float? {
+        var address = AudioObjectPropertyAddress(mSelector: target.selector,
+                                                 mScope: kAudioDevicePropertyScopeInput,
+                                                 mElement: target.element)
+        var value: Float32 = 0
+        var size = UInt32(MemoryLayout<Float32>.size)
+        guard AudioObjectGetPropertyData(id, &address, 0, nil, &size, &value) == noErr
+        else { return nil }
+        return value
     }
 
     func setVolume(_ id: UInt32, _ volume: Float) -> Bool {
@@ -328,10 +430,14 @@ final class AudioController: AudioBackend {
     // MARK: - Device discovery
 
     private func refreshCache() {
+        let devices = enumerateInputDevices()
         var next: [UInt32: CachedDevice] = [:]
         var nextOrder: [UInt32] = []
-        for device in enumerateInputDevices() {
-            guard let uid = uid(of: device) else { continue }
+        for device in devices {
+            guard let uid = uid(of: device) else {
+                enumerationFailed = true
+                continue
+            }
             let targets = volumeTargets(device)
             next[device] = CachedDevice(
                 info: AudioDeviceInfo(id: device, uid: uid,
@@ -346,32 +452,44 @@ final class AudioController: AudioBackend {
     }
 
     private func enumerateInputDevices() -> [AudioDeviceID] {
+        enumerationFailed = true
         var address = AudioObjectPropertyAddress(
             mSelector: kAudioHardwarePropertyDevices,
             mScope: kAudioObjectPropertyScopeGlobal,
             mElement: kAudioObjectPropertyElementMain)
         var size: UInt32 = 0
         guard AudioObjectGetPropertyDataSize(AudioObjectID(kAudioObjectSystemObject),
-                                             &address, 0, nil, &size) == noErr,
-              size > 0 else { return [] }
+                                             &address, 0, nil, &size) == noErr else { return [] }
+        enumerationFailed = false
+        guard size > 0 else { return [] }
         var ids = [AudioDeviceID](repeating: 0, count: Int(size) / MemoryLayout<AudioDeviceID>.size)
         guard AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject),
-                                         &address, 0, nil, &size, &ids) == noErr else { return [] }
+                                         &address, 0, nil, &size, &ids) == noErr else {
+            enumerationFailed = true
+            return []
+        }
         return ids.filter { hasInputChannels($0) }
     }
 
+    /// Whether the device has input channels. A failed read leaves the device out and
+    /// marks the list incomplete, since it may well be a microphone.
     private func hasInputChannels(_ device: AudioDeviceID) -> Bool {
         var address = AudioObjectPropertyAddress(
             mSelector: kAudioDevicePropertyStreamConfiguration,
             mScope: kAudioDevicePropertyScopeInput,
             mElement: kAudioObjectPropertyElementMain)
         var size: UInt32 = 0
-        guard AudioObjectGetPropertyDataSize(device, &address, 0, nil, &size) == noErr,
-              size > 0 else { return false }
+        guard AudioObjectGetPropertyDataSize(device, &address, 0, nil, &size) == noErr else {
+            enumerationFailed = true
+            return false
+        }
+        guard size > 0 else { return false }
         let buffer = UnsafeMutableRawPointer.allocate(byteCount: Int(size), alignment: 16)
         defer { buffer.deallocate() }
-        guard AudioObjectGetPropertyData(device, &address, 0, nil, &size, buffer) == noErr
-        else { return false }
+        guard AudioObjectGetPropertyData(device, &address, 0, nil, &size, buffer) == noErr else {
+            enumerationFailed = true
+            return false
+        }
         let list = buffer.assumingMemoryBound(to: AudioBufferList.self)
         var channels: UInt32 = 0
         withUnsafePointer(to: &list.pointee.mBuffers) { pointer in
@@ -457,15 +575,19 @@ final class AudioController: AudioBackend {
             AudioObjectID(kAudioObjectSystemObject), &address, DispatchQueue.main
         ) { [weak self] _, _ in
             guard let self else { return }
-            self.refreshCache()
-            Log.write("device list changed: \(self.order.compactMap { self.cache[$0]?.name })")
-            // A device plugged in while muted must be muted too, or it hands back a
-            // live microphone the user believes is off.
-            self.engine.adoptNewDevices()
-            self.refreshActivityListeners()
-            self.refreshInputActivity()
+            self.reconcileDevices()
             self.onInputActivityChange?()
         }
+    }
+
+    private func reconcileDevices() {
+        refreshCache()
+        Log.write("device list: \(order.compactMap { cache[$0]?.name })")
+        // A device plugged in while muted must be muted too, or it hands back a
+        // live microphone the user believes is off.
+        engine.adoptNewDevices()
+        refreshActivityListeners()
+        refreshInputActivity()
     }
 
     private func refreshActivityListeners() {
@@ -525,6 +647,7 @@ final class AudioController: AudioBackend {
                     self.logSnapshot("mute lost on \(name)")
                     self.onMuteLost?()
                 }
+                self.onMuteChange?()
             }
             if AudioObjectAddPropertyListenerBlock(device, &address, DispatchQueue.main, block) == noErr {
                 muteListeners[device] = block
@@ -576,12 +699,13 @@ final class AudioController: AudioBackend {
         }
     }
 
-    private func isRunning(_ device: AudioDeviceID) -> Bool {
+    /// nil when the HAL did not answer.
+    private func runningState(_ device: AudioDeviceID) -> Bool? {
         var address = runningAddress()
         var value: UInt32 = 0
         var size = UInt32(MemoryLayout<UInt32>.size)
         guard AudioObjectGetPropertyData(device, &address, 0, nil, &size, &value) == noErr
-        else { return false }
+        else { return nil }
         return value != 0
     }
 
