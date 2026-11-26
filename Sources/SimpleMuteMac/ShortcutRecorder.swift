@@ -8,7 +8,7 @@ import AppKit
 /// is set-and-forget: the shortcut itself, whether the shortcut can be held, and the
 /// escape hatch for a microphone that has gone silent with nothing in macOS to explain
 /// it — worth keeping, worth being able to find, and not worth a line above Quit.
-final class ShortcutRecorder {
+final class ShortcutRecorder: NSObject, NSWindowDelegate {
 
     /// What the panel is allowed to do to the running app. Closures rather than a
     /// delegate: there are three of them and they are all one line.
@@ -39,6 +39,13 @@ final class ShortcutRecorder {
 
     static func present(current: Shortcut, holdToTalk: Bool, actions: Actions,
                         completion: @escaping (Shortcut?) -> Void) {
+        // Already open: bring it forward. Rebuilding it would drop the Dock icon for
+        // a moment, which is what clicking that icon looked like.
+        if let window = shared?.window {
+            NSApp.activate(ignoringOtherApps: true)
+            window.makeKeyAndOrderFront(nil)
+            return
+        }
         shared?.close(with: nil)
         let recorder = ShortcutRecorder()
         shared = recorder
@@ -57,8 +64,13 @@ final class ShortcutRecorder {
                             backing: .buffered,
                             defer: false)
         panel.title = "SimpleMuteMac Settings"
-        panel.isFloatingPanel = true
-        panel.level = .floating
+        // An ordinary window. A panel hides itself when the app loses focus, and with
+        // the menu bar icon hidden there would be nothing left to bring it back with.
+        panel.isFloatingPanel = false
+        panel.level = .normal
+        panel.hidesOnDeactivate = false
+        panel.isReleasedWhenClosed = false
+        panel.delegate = self
         panel.center()
 
         let title = NSTextField(labelWithString: "Press the new shortcut")
@@ -208,8 +220,17 @@ final class ShortcutRecorder {
             return event
         }
 
+        // In the Dock and ⌘Tab only while Settings is open, so a window behind other
+        // apps can be found again.
+        NSApp.setActivationPolicy(.regular)
         NSApp.activate(ignoringOtherApps: true)
         panel.makeKeyAndOrderFront(nil)
+    }
+
+    /// The close button, which does not go through `close(with:)`.
+    func windowWillClose(_ notification: Notification) {
+        guard window != nil else { return }
+        close(with: nil)
     }
 
     /// Shows modifiers in real time as they are held down, e.g. "⌃⌥…"
@@ -329,8 +350,10 @@ final class ShortcutRecorder {
         if let flagsMonitor { NSEvent.removeMonitor(flagsMonitor) }
         keyMonitor = nil
         flagsMonitor = nil
+        window?.delegate = nil
         window?.orderOut(nil)
         window = nil
+        NSApp.setActivationPolicy(.accessory)
         actions = nil
         let callback = completion
         completion = nil
