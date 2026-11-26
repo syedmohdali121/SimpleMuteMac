@@ -64,7 +64,10 @@ public struct ModifierTapDetector {
             // At or past the threshold it was not a tap. With Hold to Talk on, `tick`
             // would have turned it into a hold; arriving here instead means the timer
             // was late, and a hold that begins and ends at once changes nothing.
-            return now - since < HoldGesture.holdThreshold ? .tap(pressedAt: since) : nil
+            // A release dated before its press means the timing cannot be trusted, and an
+            // untrusted press must never toggle the microphone.
+            let held = now - since
+            return held >= 0 && held < HoldGesture.holdThreshold ? .tap(pressedAt: since) : nil
         case .holding:
             return .holdEnded
         case .idle, .chord:

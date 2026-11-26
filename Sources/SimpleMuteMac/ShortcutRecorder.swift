@@ -18,6 +18,8 @@ final class ShortcutRecorder: NSObject, NSWindowDelegate {
         var showLog: () -> Void
         var setSingleKey: (SingleKey?) -> Void
         var setSingleKeyHold: (Bool) -> Void
+        /// Recording a shortcut: the single key is part of it, not a mute.
+        var setRecording: (Bool) -> Void
         var status: () -> Status
     }
 
@@ -208,8 +210,9 @@ final class ShortcutRecorder: NSObject, NSWindowDelegate {
         forceButton.bezelStyle = .rounded
 
         let forceHint = NSTextField(wrappingLabelWithString:
-            "Clears the mute on every input device, whatever put it there. For a "
-            + "microphone that is silent with nothing in macOS to explain it.")
+            "Clears the mute on every input device, whatever put it there, sets any input "
+            + "level left at zero back to full, and asks Teams to unmute. For a microphone "
+            + "that is silent with nothing in macOS to explain it.")
         forceHint.font = .systemFont(ofSize: 11)
         forceHint.textColor = .secondaryLabelColor
         forceHint.alignment = .center
@@ -224,8 +227,9 @@ final class ShortcutRecorder: NSObject, NSWindowDelegate {
 
         let reportHint = NSTextField(wrappingLabelWithString:
             "If you were heard while muted, or anything else went wrong, open a GitHub "
-            + "issue and attach the log file below, with the time it happened. The log "
-            + "only holds device names and mute states, never audio.")
+            + "issue and attach the log file below, with the time it happened. The log holds "
+            + "device names and IDs, mute states, timestamps and settings, never audio or "
+            + "anything you type. Look it over before posting it publicly.")
         reportHint.font = .systemFont(ofSize: 11)
         reportHint.textColor = .secondaryLabelColor
         reportHint.alignment = .center
@@ -302,14 +306,25 @@ final class ShortcutRecorder: NSObject, NSWindowDelegate {
         stack.edgeInsets = NSEdgeInsets(top: 20, left: 20, bottom: 16, right: 20)
         stack.translatesAutoresizingMaskIntoConstraints = false
 
-        let content = NSView(frame: panel.contentRect(forFrameRect: panel.frame))
-        content.addSubview(stack)
+        // Scrolls when it is taller than the screen, so no setting is ever out of reach.
+        let document = FlippedView()
+        document.translatesAutoresizingMaskIntoConstraints = false
+        document.addSubview(stack)
+        let scroll = NSScrollView(frame: panel.contentRect(forFrameRect: panel.frame))
+        scroll.hasVerticalScroller = true
+        scroll.autohidesScrollers = true
+        scroll.drawsBackground = false
+        scroll.documentView = document
         NSLayoutConstraint.activate([
-            stack.leadingAnchor.constraint(equalTo: content.leadingAnchor),
-            stack.trailingAnchor.constraint(equalTo: content.trailingAnchor),
-            stack.topAnchor.constraint(equalTo: content.topAnchor),
+            document.leadingAnchor.constraint(equalTo: scroll.contentView.leadingAnchor),
+            document.trailingAnchor.constraint(equalTo: scroll.contentView.trailingAnchor),
+            document.topAnchor.constraint(equalTo: scroll.contentView.topAnchor),
+            stack.leadingAnchor.constraint(equalTo: document.leadingAnchor),
+            stack.trailingAnchor.constraint(equalTo: document.trailingAnchor),
+            stack.topAnchor.constraint(equalTo: document.topAnchor),
+            stack.bottomAnchor.constraint(equalTo: document.bottomAnchor),
         ] + rules.map { $0.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -40) })
-        panel.contentView = content
+        panel.contentView = scroll
         window = panel
         self.stack = stack
         showStatus()
@@ -351,6 +366,7 @@ final class ShortcutRecorder: NSObject, NSWindowDelegate {
         promptLabel.stringValue = "…"
         hintLabel.stringValue = "Esc to cancel · at least one modifier, or a function key"
         changeButton.isEnabled = false
+        actions?.setRecording(true)
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             self?.handle(event)
         }
@@ -363,6 +379,7 @@ final class ShortcutRecorder: NSObject, NSWindowDelegate {
 
     private func stopRecording() {
         recording += 1
+        actions?.setRecording(false)
         if let keyMonitor { NSEvent.removeMonitor(keyMonitor) }
         if let flagsMonitor { NSEvent.removeMonitor(flagsMonitor) }
         keyMonitor = nil
@@ -430,17 +447,22 @@ final class ShortcutRecorder: NSObject, NSWindowDelegate {
         status.shortcutRegistered ? " The shortcut works meanwhile." : ""
     }
 
-    /// Sizes the window to what is showing, keeping its top edge where it is, so a
-    /// warning appearing never pushes Quit out of reach.
+    /// Sizes the window to what is showing, keeping its top edge where it is, but never
+    /// taller than the screen: past that the contents scroll.
     private func fitWindow() {
         guard let window, let stack else { return }
         stack.layoutSubtreeIfNeeded()
-        let height = stack.fittingSize.height
+        let visible = (window.screen ?? NSScreen.main)?.visibleFrame
+        var height = stack.fittingSize.height
+        if let visible {
+            let chrome = window.frameRect(forContentRect: .zero).height
+            height = min(height, visible.height - chrome)
+        }
         var frame = window.frameRect(forContentRect: NSRect(x: 0, y: 0, width: 380, height: height))
         let old = window.frame
         frame.origin = NSPoint(x: old.minX, y: old.maxY - frame.height)
-        if let visible = window.screen?.visibleFrame, frame.minY < visible.minY {
-            frame.origin.y = visible.minY
+        if let visible {
+            frame.origin.y = min(max(frame.minY, visible.minY), visible.maxY - frame.height)
         }
         window.setFrame(frame, display: true, animate: false)
     }
@@ -550,7 +572,7 @@ final class ShortcutRecorder: NSObject, NSWindowDelegate {
     /// indistinguishable from a click that did not work.
     @objc private func forceUnmuteEverything() {
         actions?.forceUnmute()
-        forceButton.title = "Every Device Unmuted"
+        forceButton.title = "Unmute Sent to Every Device"
         forceButton.isEnabled = false
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
             self?.forceButton.title = "Force Unmute All Devices"
@@ -571,6 +593,7 @@ final class ShortcutRecorder: NSObject, NSWindowDelegate {
     }
 
     private func close() {
+        if isRecording { actions?.setRecording(false) }
         if let keyMonitor { NSEvent.removeMonitor(keyMonitor) }
         if let flagsMonitor { NSEvent.removeMonitor(flagsMonitor) }
         keyMonitor = nil
@@ -583,4 +606,9 @@ final class ShortcutRecorder: NSObject, NSWindowDelegate {
         onShortcut = nil
         ShortcutRecorder.shared = nil
     }
+}
+
+/// Lays out top-down, so a short settings stack sits at the top of its scroll view.
+private final class FlippedView: NSView {
+    override var isFlipped: Bool { true }
 }

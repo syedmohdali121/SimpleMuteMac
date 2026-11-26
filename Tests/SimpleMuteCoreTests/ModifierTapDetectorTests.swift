@@ -42,6 +42,12 @@ final class ModifierTapDetectorTests: XCTestCase {
         XCTAssertNil(detector.keyUp(at: 0.5), "measured from the first down")
     }
 
+    func testReleaseDatedBeforeItsPressIsNotATap() {
+        var detector = ModifierTapDetector()
+        _ = detector.keyDown(at: 10)
+        XCTAssertNil(detector.keyUp(at: 5.5))
+    }
+
     func testUpWithoutDownDoesNothing() {
         var detector = ModifierTapDetector()
         XCTAssertNil(detector.keyUp(at: 1))

@@ -21,9 +21,18 @@ enum SingleKeyStatus {
 /// one timer runs between the key going down and the hold threshold.
 final class SingleKeyMonitor {
     let key: SingleKey
+    /// The key went down alone and might become a tap or a hold: the moment to note
+    /// what a tap would mean, before anything changes during the press.
+    var onPress: ((_ pressedAt: TimeInterval) -> Void)?
     var onTap: ((_ pressedAt: TimeInterval) -> Void)?
     var onHoldBegan: ((_ pressedAt: TimeInterval) -> Void)?
     var onHoldEnded: (() -> Void)?
+
+    /// While Settings records a new shortcut, a press of the key is part of that
+    /// shortcut, not a mute. Suspending ends a hold in flight the normal way.
+    var suspended = false {
+        didSet { if suspended && !oldValue { reset(silently: false) } }
+    }
 
     /// Whether holding the key alone is push-to-talk. Changing it ends a hold in flight
     /// the normal way; setting the same value again does nothing.
@@ -37,6 +46,9 @@ final class SingleKeyMonitor {
     }
 
     private var detector: ModifierTapDetector
+    /// Ordinary keys seen going down and not yet up, with when they were last seen. Key
+    /// codes only, never characters; kept only to know whether another key is down.
+    private var heldKeys: [Int64: TimeInterval] = [:]
     private var tap: CFMachPort?
     private var source: CFRunLoopSource?
     private var timer: Timer?
@@ -58,12 +70,26 @@ final class SingleKeyMonitor {
             || CGEventSource.flagsState(.combinedSessionState).rawValue & key.deviceMask != 0
     }
 
-    /// A mouse button already down when the key goes down: a drag in progress, which the
-    /// key modifies.
+    /// A mouse button already down when the key goes down — a drag in progress, or a
+    /// side button held — which the key then modifies.
     private static var anyButtonDown: Bool {
-        [CGMouseButton.left, .right, .center].contains {
-            CGEventSource.buttonState(.combinedSessionState, button: $0)
+        (0..<8).contains { number in
+            CGMouseButton(rawValue: number).map {
+                CGEventSource.buttonState(.combinedSessionState, button: $0)
+            } ?? false
         }
+    }
+
+    /// NX_SYSDEFINED: volume, brightness, mute and the other media keys, which send no
+    /// key-down of their own.
+    private static let systemDefined = CGEventType(rawValue: 14)!
+
+    /// An ordinary key already down when the modifier goes down. Seen going down and not
+    /// up: a key held longer than this without repeating is let go of, so a release the
+    /// tap missed cannot turn every later tap into a chord.
+    private func anyKeyDown(at now: TimeInterval) -> Bool {
+        heldKeys = heldKeys.filter { now - $0.value < 10 }
+        return !heldKeys.isEmpty
     }
 
     init(key: SingleKey, holdToTalk: Bool) {
@@ -82,7 +108,7 @@ final class SingleKeyMonitor {
         guard tap == nil else { return true }
         // Mouse-ups, drags and scrolls as well as presses: ⌥-drag and ⌘-scroll use the
         // key as a modifier just as surely as a key press does.
-        let types: [CGEventType] = [.flagsChanged, .keyDown,
+        let types: [CGEventType] = [.flagsChanged, .keyDown, .keyUp, Self.systemDefined,
                                     .leftMouseDown, .rightMouseDown, .otherMouseDown,
                                     .leftMouseUp, .rightMouseUp, .otherMouseUp,
                                     .leftMouseDragged, .rightMouseDragged, .otherMouseDragged,
@@ -125,6 +151,7 @@ final class SingleKeyMonitor {
     func reset(silently: Bool) {
         timer?.invalidate()
         timer = nil
+        heldKeys.removeAll()
         let event = detector.reset()
         if !silently { deliver(event) }
     }
@@ -138,11 +165,12 @@ final class SingleKeyMonitor {
     /// two edges together does not make it look like a tap.
     ///
     /// The stamp is documented as nanoseconds since startup but has been seen in
-    /// `mach_absolute_time` units, so whichever of the two it is closer to is assumed. A
-    /// missing or implausible stamp falls back to now.
-    private func time(of event: CGEvent) -> TimeInterval {
+    /// `mach_absolute_time` units, so whichever of the two it is closer to is assumed.
+    /// nil when it is missing or implausible: substituting the time of handling would
+    /// let a late-delivered long press look like a tap.
+    private func time(of event: CGEvent) -> TimeInterval? {
         let stamp = event.timestamp
-        guard stamp > 0 else { return now }
+        guard stamp > 0 else { return nil }
         let nanos = clock_gettime_nsec_np(CLOCK_UPTIME_RAW)
         let ticks = mach_absolute_time()
         var seconds = Double(stamp) / 1e9
@@ -152,7 +180,7 @@ final class SingleKeyMonitor {
             seconds = Double(stamp) * Double(base.numer) / Double(base.denom) / 1e9
         }
         let current = now
-        return (current - 5 ... current + 0.05).contains(seconds) ? min(seconds, current) : current
+        return (current - 60 ... current + 0.05).contains(seconds) ? min(seconds, current) : nil
     }
 
     private func handle(_ type: CGEventType, _ event: CGEvent) {
@@ -165,9 +193,15 @@ final class SingleKeyMonitor {
             if let tap { CGEvent.tapEnable(tap: tap, enable: true) }
         case .flagsChanged:
             flagsChanged(event)
+        case .keyUp:
+            heldKeys[event.getIntegerValueField(.keyboardEventKeycode)] = nil
         default:
-            // Any key, click, drag or scroll while the key is down makes it a modifier.
-            if detector.isPressed { deliver(detector.otherInput(at: time(of: event))) }
+            if type == .keyDown {
+                heldKeys[event.getIntegerValueField(.keyboardEventKeycode)] = time(of: event) ?? now
+            }
+            // Any key, media key, click, drag or scroll while the key is down makes it a
+            // modifier.
+            if detector.isPressed { deliver(detector.otherInput(at: time(of: event) ?? now)) }
         }
     }
 
@@ -185,22 +219,32 @@ final class SingleKeyMonitor {
         }
         guard code == key.keyCode, !detector.isPressed else {
             // Another modifier changed while this key is down.
-            if detector.isPressed { deliver(detector.otherInput(at: at)) }
+            if detector.isPressed { deliver(detector.otherInput(at: at ?? now)) }
             return
         }
-        deliver(detector.keyDown(at: at))
-        // Already part of a chord: another modifier is down too, a mouse button is (a
-        // drag in progress), or a password field has secure input on, which hides the
-        // keys typed alongside from every tap.
-        if flags & key.otherModifierBits != 0 || Self.anyButtonDown || IsSecureEventInputEnabled() {
-            deliver(detector.otherInput(at: at))
+        let pressedAt = at ?? now
+        deliver(detector.keyDown(at: pressedAt))
+        // Already part of a chord: another modifier, ordinary key or mouse button is down
+        // too; a password field has secure input on, which hides the keys typed
+        // alongside from every tap; Settings is recording a shortcut; or the press
+        // cannot be timed.
+        if flags & key.otherModifierBits != 0 || anyKeyDown(at: pressedAt) || Self.anyButtonDown
+            || IsSecureEventInputEnabled() || suspended || at == nil {
+            deliver(detector.otherInput(at: pressedAt))
+        } else {
+            onPress?(pressedAt)
         }
         armTimer()
     }
 
-    private func finishPress(at time: TimeInterval) {
+    /// A release that cannot be timed still ends a hold, but never becomes a tap.
+    private func finishPress(at time: TimeInterval?) {
         timer?.invalidate()
         timer = nil
+        guard let time else {
+            deliver(detector.reset())
+            return
+        }
         deliver(detector.keyUp(at: time))
     }
 

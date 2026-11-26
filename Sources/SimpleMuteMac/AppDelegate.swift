@@ -45,6 +45,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// When capture last started or stopped, so a single-key tap can tell that a call
     /// began or ended while the key was down.
     private var captureChangedAt = -TimeInterval.infinity
+    /// What a tap of the single key meant when it went down: clear a leftover mute, or
+    /// toggle. Decided then, so a call starting during the press cannot change it.
+    private var singleKeyPress: (at: TimeInterval, clearsLeftover: Bool)?
     /// Whether the shortcut is actually registered. A key another app already owns is
     /// refused, and with the icon hidden nothing else would say so.
     private var shortcutRegistered = true
@@ -190,6 +193,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func shortcutPressed() {
         let t0 = DispatchTime.now().uptimeNanoseconds
         Timing.note("press  \(modifierReport()) holdToTalk=\(Settings.holdToTalk)")
+        // The single key is holding the microphone right now; a press of the shortcut on
+        // top of it would toggle underneath that hold.
+        guard holdOwner != .singleKey else { return Timing.note("press ignored, the single key holds") }
         if audio.hasLeftoverMute && !audio.isMuted {
             guard Settings.holdToTalk else { return clearLeftoverMute() }
             // Clearing it reaches devices this app cannot put back, so a hold has
@@ -254,15 +260,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func singleKeyTapped(pressedAt: TimeInterval) {
         Timing.note("single key tap")
         leftoverPress = nil
-        if audio.hasLeftoverMute && !audio.isMuted {
-            // As with a released shortcut: a call starting or ending while the key was
-            // down makes the press about a state that is gone, and the HAL may not have
-            // reported it yet.
-            guard audio.recheckInputActivity() != nil, captureChangedAt < pressedAt,
-                  audio.hasLeftoverMute, !audio.isMuted else { return }
+        let press = singleKeyPress
+        singleKeyPress = nil
+        // The shortcut is holding the microphone; a tap on top would toggle underneath.
+        guard holdOwner == nil else { return Timing.note("single key tap ignored, the shortcut holds") }
+        if press?.clearsLeftover == true || (audio.hasLeftoverMute && !audio.isMuted) {
+            // Meant to clear a leftover, or one appeared during the press. Either way it
+            // only goes ahead if nothing changed: a call starting or ending while the key
+            // was down makes the press about a state that is gone, and the HAL may not
+            // have reported it yet.
+            guard press?.clearsLeftover == true, audio.recheckInputActivity() != nil,
+                  captureChangedAt < pressedAt, audio.hasLeftoverMute, !audio.isMuted
+            else { return Timing.note("single key tap dropped, the microphone changed during it") }
             return clearLeftoverMute()
         }
         toggle(pressedAt: pressedAt)
+    }
+
+    private func singleKeyPressed(at pressedAt: TimeInterval) {
+        singleKeyPress = (pressedAt, audio.hasLeftoverMute && !audio.isMuted)
     }
 
     /// Held alone past the threshold with the single-key hold on: the same push-to-talk
@@ -303,6 +319,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return
         }
         let monitor = SingleKeyMonitor(key: key, holdToTalk: Settings.singleKeyHold)
+        monitor.onPress = { [weak self] pressedAt in self?.singleKeyPressed(at: pressedAt) }
         monitor.onTap = { [weak self] pressedAt in self?.singleKeyTapped(pressedAt: pressedAt) }
         monitor.onHoldBegan = { [weak self] pressedAt in self?.singleKeyHoldBegan(pressedAt: pressedAt) }
         monitor.onHoldEnded = { [weak self] in self?.singleKeyHoldEnded() }
@@ -728,6 +745,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// microphone to where it was.
     private func endHold() {
         dropHoldOwner()
+        // A single-key press still waiting on the hold threshold has no owner yet, but
+        // must not go on to start a hold after sleep, a lock or a rebinding.
+        singleKeyMonitor?.reset(silently: true)
+        singleKeyPress = nil
         guard let outcome = hold.abandon() else { return }
         stopHoldWatchdog()
         settle(outcome)
@@ -896,7 +917,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             was down. It does not read, store or log what you type, and blocks nothing. \
             Choose None at any time to stop.
 
-            macOS asks next. The shortcut keeps working either way.
+            macOS asks next. \(shortcutRegistered
+                ? "The shortcut keeps working either way."
+                : "Note that the shortcut is not working right now: another app uses it. Choose a different one in Settings.")
             """
         alert.addButton(withTitle: "Continue")
         alert.addButton(withTitle: "Cancel")
@@ -913,6 +936,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             showLog: { [weak self] in self?.showLog() },
             setSingleKey: { [weak self] key in self?.setSingleKey(key) },
             setSingleKeyHold: { [weak self] enabled in self?.setSingleKeyHold(enabled) },
+            setRecording: { [weak self] recording in self?.singleKeyMonitor?.suspended = recording },
             status: { [weak self] in
                 guard let self else { return ShortcutRecorder.Status(shortcutRegistered: true, singleKey: nil,
                                                                      singleKeyStatus: .off, singleKeyHold: false) }
@@ -932,7 +956,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 self.shortcutRegistered = HotKeyManager.shared.register(self.shortcut)
                 let alert = NSAlert()
                 alert.messageText = "Shortcut unavailable"
-                alert.informativeText = "\(new.displayString) is already claimed by macOS or another app. The previous shortcut is still active."
+                alert.informativeText = "\(new.displayString) is already claimed by macOS or another app. "
+                    + (self.shortcutRegistered
+                       ? "The previous shortcut is still active."
+                       : "The previous shortcut could not be restored either. Choose another one.")
                 alert.runModal()
                 return false
             }
