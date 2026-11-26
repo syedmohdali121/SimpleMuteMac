@@ -48,6 +48,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// What a tap of the single key meant when it went down: clear a leftover mute, or
     /// toggle. Decided then, so a call starting during the press cannot change it.
     private var singleKeyPress: (at: TimeInterval, clearsLeftover: Bool)?
+    /// Settings is recording a new shortcut. Kept here rather than only on the monitor,
+    /// because choosing another key or regaining permission replaces the monitor, and
+    /// the new one must be suspended too.
+    private var recordingShortcut = false
     /// Whether the shortcut is actually registered. A key another app already owns is
     /// refused, and with the icon hidden nothing else would say so.
     private var shortcutRegistered = true
@@ -319,6 +323,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return
         }
         let monitor = SingleKeyMonitor(key: key, holdToTalk: Settings.singleKeyHold)
+        monitor.suspended = recordingShortcut
         monitor.onPress = { [weak self] pressedAt in self?.singleKeyPressed(at: pressedAt) }
         monitor.onTap = { [weak self] pressedAt in self?.singleKeyTapped(pressedAt: pressedAt) }
         monitor.onHoldBegan = { [weak self] pressedAt in self?.singleKeyHoldBegan(pressedAt: pressedAt) }
@@ -892,6 +897,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if !enabled, holdOwner == .shortcut { endHold() }
     }
 
+    private func setRecordingShortcut(_ recording: Bool) {
+        recordingShortcut = recording
+        singleKeyMonitor?.suspended = recording
+    }
+
     private func setSingleKeyHold(_ enabled: Bool) {
         Settings.singleKeyHold = enabled
         // Ends a single-key hold in flight the normal way.
@@ -936,7 +946,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             showLog: { [weak self] in self?.showLog() },
             setSingleKey: { [weak self] key in self?.setSingleKey(key) },
             setSingleKeyHold: { [weak self] enabled in self?.setSingleKeyHold(enabled) },
-            setRecording: { [weak self] recording in self?.singleKeyMonitor?.suspended = recording },
+            setRecording: { [weak self] recording in self?.setRecordingShortcut(recording) },
             status: { [weak self] in
                 guard let self else { return ShortcutRecorder.Status(shortcutRegistered: true, singleKey: nil,
                                                                      singleKeyStatus: .off, singleKeyHold: false) }
