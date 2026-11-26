@@ -146,7 +146,10 @@ final class TeamsAccessibility {
             guard let self, asked == self.mainSession else { return }
             completion(reading)
         }
-        queue.async { [weak self] in self?.attemptCheck(delays[...], current) }
+        queue.async { [weak self] in
+            guard let self else { return }
+            self.attemptCheck(delays[...], watch: self.watch, current)
+        }
     }
 
     // MARK: - Work, entirely off the main thread
@@ -252,7 +255,10 @@ final class TeamsAccessibility {
         }
     }
 
-    private func attemptCheck(_ delays: ArraySlice<TimeInterval>,
+    /// `watch` is the watch the check was asked during. Once a call starts or ends, a
+    /// retry still pending stops before it reads Teams: a reading it took would count
+    /// as the next call's first, which the watch would then never report.
+    private func attemptCheck(_ delays: ArraySlice<TimeInterval>, watch: Int,
                               _ completion: @escaping (Reading) -> Void) {
         guard let delay = delays.first else {
             Log.write("teams: checked, no mute button to read")
@@ -260,7 +266,7 @@ final class TeamsAccessibility {
             return
         }
         queue.asyncAfter(deadline: .now() + delay) { [weak self] in
-            guard let self else { return }
+            guard let self, watch == self.watch else { return }
             if let request = self.sync.request {
                 guard request.presses == 0 else { return }
                 if self.currentButton(scanGap: 0) != nil { return self.deliver() }
@@ -272,7 +278,7 @@ final class TeamsAccessibility {
                 DispatchQueue.main.async { completion(teamsMuted ? .muted : .live) }
                 return
             }
-            self.attemptCheck(delays.dropFirst(), completion)
+            self.attemptCheck(delays.dropFirst(), watch: watch, completion)
         }
     }
 

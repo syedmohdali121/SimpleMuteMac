@@ -141,16 +141,23 @@ final class AudioController: AudioBackend {
     /// not count.
     @discardableResult
     func closeSession() -> [String] {
-        leftoverDevices = sessionDevices.filter { isSilent($0) }
+        // Leftovers from earlier sessions stay while their device is connected and
+        // still silent; a later call on another microphone says nothing about them.
+        leftoverDevices = leftoverDevices.union(sessionDevices)
+            .intersection(order).filter { isSilent($0) }
         sessionDevices = capturingDevices
         return names(leftoverDevices)
     }
 
-    /// Whether a device the last session used is still silent now. Read from the
-    /// hardware each time, so a device unplugged or unmuted elsewhere stops counting.
+    /// Whether a leftover mute matters now: while nothing is listening, or while the
+    /// silent device is the one being listened to. A live call on another microphone
+    /// is not muted because an idle one is. Read from the hardware each time, so a
+    /// device unplugged or unmuted elsewhere stops counting.
     var hasLeftoverMute: Bool {
         leftoverDevices.formIntersection(order)
-        return leftoverDevices.contains { isSilent($0) }
+        return leftoverDevices.contains {
+            (capturingDevices.isEmpty || capturingDevices.contains($0)) && isSilent($0)
+        }
     }
 
     private func isSilent(_ id: UInt32) -> Bool {
