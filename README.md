@@ -16,10 +16,6 @@
   <img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT">
 </p>
 
-<p align="center">
-  <img src="assets/menu.jpg" width="560" alt="The SimpleMuteMac menu open in the macOS menu bar during a Microsoft Teams call">
-</p>
-
 Press <kbd>⌃</kbd><kbd>⌥</kbd><kbd>⌘</kbd><kbd>M</kbd> from any app and your mic goes quiet — no need to
 find the right window first.
 
