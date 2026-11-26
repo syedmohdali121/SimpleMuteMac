@@ -153,8 +153,13 @@ final class AudioController: AudioBackend {
     func closeSession() -> [String] {
         // Leftovers from earlier sessions stay while their device is connected and
         // still silent; a later call on another microphone says nothing about them.
-        leftoverDevices = leftoverDevices.union(sessionDevices)
-            .intersection(order).filter { isSilent($0) != false }
+        // Devices still wearing a mute of ours, because restoring them failed, are
+        // leftovers too, whether or not the call used them.
+        let awaitingRestore = order.filter { cache[$0].map { engine.baseline[$0.info.uid] != nil } ?? false }
+        var candidates = leftoverDevices.union(sessionDevices).union(awaitingRestore)
+        // An incomplete device list says nothing about which devices are gone.
+        if !enumerationFailed { candidates.formIntersection(order) }
+        leftoverDevices = candidates.filter { isSilent($0) != false }
         sessionDevices = capturingDevices
         return names(leftoverDevices)
     }
@@ -168,7 +173,9 @@ final class AudioController: AudioBackend {
     /// here or elsewhere — is forgotten, so muting it on purpose later does not bring
     /// it back as a leftover.
     var hasLeftoverMute: Bool {
-        leftoverDevices = leftoverDevices.intersection(order).filter { isSilent($0) != false }
+        // A device missing from an incomplete list may still be there, and muted.
+        if !enumerationFailed { leftoverDevices.formIntersection(order) }
+        leftoverDevices = leftoverDevices.filter { isSilent($0) != false }
         guard !capturingDevices.isEmpty else {
             return leftoverDevices.contains { isSilent($0) == true }
         }

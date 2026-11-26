@@ -293,6 +293,9 @@ final class ShortcutRecorder: NSObject, NSWindowDelegate {
 
     /// Returns the event to let it through, nil to swallow it.
     private func handle(_ event: NSEvent) -> NSEvent? {
+        // Only keys meant for this window: an alert shown while recording keeps its
+        // own Return and Esc.
+        guard event.window === window else { return event }
         if event.keyCode == 53 {  // Escape
             stopRecording()
             return nil

@@ -170,8 +170,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if audio.hasLeftoverMute && !audio.isMuted {
             guard Settings.holdToTalk else { return clearLeftoverMute() }
             // Clearing it reaches devices this app cannot put back, so a hold has
-            // nothing to revert to. Only a tap clears it, decided on release.
-            leftoverPress = (ProcessInfo.processInfo.systemUptime, releaseToken)
+            // nothing to revert to. Only a tap clears it, decided on release. Key repeat
+            // sends the press again, and must not restart the clock; a press whose
+            // release never came is given up after the hold ceiling.
+            let now = ProcessInfo.processInfo.systemUptime
+            if let press = leftoverPress, now - press.at < HoldGesture.maxHold { return }
+            leftoverPress = (now, releaseToken)
             return
         }
         leftoverPress = nil
@@ -206,7 +210,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                            (elapsed ?? 0) * 1000,
                            outcome == .keep ? "tap, toggle stands" : "hold, reverting"))
         stopHoldWatchdog()
-        settle(outcome)
+        settle(outcome, pressedAt: now - (elapsed ?? 0))
     }
 
     /// Which modifiers are physically down right now.
@@ -237,11 +241,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         apply(target, since: t0)
     }
 
-    private func settle(_ outcome: HoldGesture.Outcome) {
+    /// `pressedAt` is when the key went down: a tap pressed during a call belongs to
+    /// that call, even if it is released after capture stopped.
+    private func settle(_ outcome: HoldGesture.Outcome, pressedAt: TimeInterval? = nil) {
         // A tap that stands has already been applied on the press edge. A hold that
         // reverts only puts back what was there, which says nothing about who owns it.
         guard case .revert(let previous) = outcome else {
-            if audio.isMuted { userMuted() }
+            if audio.isMuted, (pressedAt ?? ProcessInfo.processInfo.systemUptime) >= idleAt { userMuted() }
             return
         }
         apply(previous, since: DispatchTime.now().uptimeNanoseconds)
