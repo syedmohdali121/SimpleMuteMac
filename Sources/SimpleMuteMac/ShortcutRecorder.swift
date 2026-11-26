@@ -1,4 +1,5 @@
 import AppKit
+import SimpleMuteCore
 
 /// The settings panel: captures the next key combination the user presses, and carries
 /// everything that is decided once and then left alone.
@@ -10,15 +11,26 @@ import AppKit
 /// it — worth keeping, worth being able to find, and not worth a line above Quit.
 final class ShortcutRecorder: NSObject, NSWindowDelegate {
 
-    /// What the panel is allowed to do to the running app. Closures rather than a
-    /// delegate: there are three of them and they are all one line.
+    /// What the panel is allowed to do to the running app, and what it reads back.
     struct Actions {
         var setHoldToTalk: (Bool) -> Void
         var forceUnmute: () -> Void
         var showLog: () -> Void
+        var setSingleKey: (SingleKey?) -> Void
+        var status: () -> Status
+    }
+
+    struct Status {
+        var shortcutRegistered: Bool
+        var singleKey: SingleKey?
+        var singleKeyStatus: SingleKeyStatus
     }
 
     private static var shared: ShortcutRecorder?
+
+    /// Re-reads the status lines, for when the permission or a registration changed
+    /// while Settings is open.
+    static func refresh() { shared?.showStatus() }
 
     private var window: NSWindow?
     private var keyMonitor: Any?
@@ -30,6 +42,10 @@ final class ShortcutRecorder: NSObject, NSWindowDelegate {
     private let promptLabel = NSTextField(labelWithString: "")
     private let hintLabel = NSTextField(labelWithString: "")
     private let changeButton = NSButton(title: "Change Shortcut…", target: nil, action: nil)
+    private let registrationWarning = NSTextField(wrappingLabelWithString: "")
+    private let singleKeyPopup = NSPopUpButton(frame: .zero, pullsDown: false)
+    private let singleKeyStatusLabel = NSTextField(wrappingLabelWithString: "")
+    private let permissionButton = NSButton(title: "Open Input Monitoring Settings…", target: nil, action: nil)
     private let forceButton = NSButton(title: "Force Unmute All Devices", target: nil, action: nil)
     private var currentShortcut: Shortcut?
     private var originalColor: NSColor = .labelColor
@@ -63,7 +79,7 @@ final class ShortcutRecorder: NSObject, NSWindowDelegate {
         self.actions = actions
         self.currentShortcut = current
 
-        let panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 380, height: 660),
+        let panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 380, height: 820),
                             styleMask: [.titled, .closable],
                             backing: .buffered,
                             defer: false)
@@ -103,6 +119,44 @@ final class ShortcutRecorder: NSObject, NSWindowDelegate {
         let shortcutButtons = NSStackView(views: [changeButton, resetButton])
         shortcutButtons.orientation = .vertical
         shortcutButtons.spacing = 6
+
+        registrationWarning.font = .systemFont(ofSize: 11)
+        registrationWarning.textColor = .systemRed
+        registrationWarning.alignment = .center
+        registrationWarning.preferredMaxLayoutWidth = 320
+
+        // A modifier key tapped alone, as well as the shortcut. Additive on purpose: if
+        // Input Monitoring goes away, the shortcut above still works.
+        let singleKeyTitle = NSTextField(labelWithString: "Single Key")
+        singleKeyTitle.font = .systemFont(ofSize: 13, weight: .semibold)
+        singleKeyTitle.alignment = .center
+
+        singleKeyPopup.addItem(withTitle: "None")
+        singleKeyPopup.lastItem?.representedObject = nil
+        for key in SingleKey.allCases {
+            singleKeyPopup.addItem(withTitle: key.displayName)
+            singleKeyPopup.lastItem?.representedObject = key.rawValue
+        }
+        singleKeyPopup.target = self
+        singleKeyPopup.action = #selector(chooseSingleKey(_:))
+
+        let singleKeyHint = NSTextField(wrappingLabelWithString:
+            "Tap the key on its own to mute or unmute. Pressed with other keys it is "
+            + "still an ordinary modifier. With Hold to Talk on, hold it alone to talk.")
+        singleKeyHint.font = .systemFont(ofSize: 11)
+        singleKeyHint.textColor = .secondaryLabelColor
+        singleKeyHint.alignment = .center
+        singleKeyHint.preferredMaxLayoutWidth = 320
+
+        singleKeyStatusLabel.font = .systemFont(ofSize: 11)
+        singleKeyStatusLabel.alignment = .center
+        singleKeyStatusLabel.preferredMaxLayoutWidth = 320
+
+        permissionButton.target = self
+        permissionButton.action = #selector(openInputMonitoring)
+        permissionButton.bezelStyle = .recessed
+        permissionButton.controlSize = .small
+        permissionButton.font = .systemFont(ofSize: 11)
 
         let holdCheckbox = NSButton(checkboxWithTitle: "Hold to Talk", target: self,
                                     action: #selector(toggleHoldToTalk(_:)))
@@ -183,25 +237,32 @@ final class ShortcutRecorder: NSObject, NSWindowDelegate {
                                   action: #selector(NSApplication.terminate(_:)))
         quitButton.bezelStyle = .rounded
 
+        let rules = (0..<5).map { _ in rule() }
         let stack = NSStackView(views: [titleLabel, promptLabel, hintLabel, shortcutButtons,
-                                        rule(), holdCheckbox, holdHint,
-                                        rule(), forceButton, forceHint,
-                                        rule(), reportTitle, reportHint, logPath, reportButtons,
-                                        rule(), launchCheckbox, visibilityHint, quitButton])
+                                        registrationWarning,
+                                        rules[0], singleKeyTitle, singleKeyPopup, singleKeyHint,
+                                        singleKeyStatusLabel, permissionButton,
+                                        rules[1], holdCheckbox, holdHint,
+                                        rules[2], forceButton, forceHint,
+                                        rules[3], reportTitle, reportHint, logPath, reportButtons,
+                                        rules[4], launchCheckbox, visibilityHint, quitButton])
         stack.orientation = .vertical
         stack.spacing = 10
-        stack.setCustomSpacing(20, after: shortcutButtons)
-        stack.setCustomSpacing(16, after: stack.views[4])
+        stack.setCustomSpacing(8, after: shortcutButtons)
+        stack.setCustomSpacing(12, after: registrationWarning)
+        for rule in rules { stack.setCustomSpacing(16, after: rule) }
+        stack.setCustomSpacing(8, after: singleKeyTitle)
+        stack.setCustomSpacing(8, after: singleKeyPopup)
+        stack.setCustomSpacing(6, after: singleKeyHint)
+        stack.setCustomSpacing(6, after: singleKeyStatusLabel)
+        stack.setCustomSpacing(20, after: permissionButton)
         stack.setCustomSpacing(6, after: holdCheckbox)
         stack.setCustomSpacing(20, after: holdHint)
-        stack.setCustomSpacing(16, after: stack.views[7])
         stack.setCustomSpacing(6, after: forceButton)
         stack.setCustomSpacing(20, after: forceHint)
-        stack.setCustomSpacing(16, after: stack.views[10])
         stack.setCustomSpacing(6, after: reportTitle)
         stack.setCustomSpacing(6, after: reportHint)
         stack.setCustomSpacing(20, after: reportButtons)
-        stack.setCustomSpacing(16, after: stack.views[15])
         stack.setCustomSpacing(6, after: launchCheckbox)
         stack.setCustomSpacing(12, after: visibilityHint)
         stack.edgeInsets = NSEdgeInsets(top: 20, left: 20, bottom: 16, right: 20)
@@ -213,13 +274,10 @@ final class ShortcutRecorder: NSObject, NSWindowDelegate {
             stack.leadingAnchor.constraint(equalTo: content.leadingAnchor),
             stack.trailingAnchor.constraint(equalTo: content.trailingAnchor),
             stack.centerYAnchor.constraint(equalTo: content.centerYAnchor),
-            stack.views[4].widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -40),
-            stack.views[7].widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -40),
-            stack.views[10].widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -40),
-            stack.views[15].widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -40),
-        ])
+        ] + rules.map { $0.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -40) })
         panel.contentView = content
         window = panel
+        showStatus()
 
         // In the Dock and ⌘Tab only while Settings is open, so a window behind other
         // apps can be found again.
@@ -277,6 +335,51 @@ final class ShortcutRecorder: NSObject, NSWindowDelegate {
     private func apply(_ shortcut: Shortcut) {
         if onShortcut?(shortcut) == true { currentShortcut = shortcut }
         stopRecording()
+        showStatus()
+    }
+
+    /// The registration warning and the single key's state, read from the app.
+    private func showStatus() {
+        guard let status = actions?.status() else { return }
+        registrationWarning.stringValue = "\(currentShortcut?.displayString ?? "The shortcut") "
+            + "could not be registered: macOS or another app already uses it. Choose another."
+        registrationWarning.isHidden = status.shortcutRegistered
+
+        let index = status.singleKey.flatMap { key in SingleKey.allCases.firstIndex(of: key) }
+        singleKeyPopup.selectItem(at: index.map { $0 + 1 } ?? 0)
+        switch status.singleKeyStatus {
+        case .off:
+            singleKeyStatusLabel.isHidden = true
+            permissionButton.isHidden = true
+        case .active:
+            singleKeyStatusLabel.isHidden = false
+            singleKeyStatusLabel.textColor = .secondaryLabelColor
+            singleKeyStatusLabel.stringValue = "Input Monitoring: allowed. Tap \(status.singleKey?.displayName ?? "it") to mute."
+            permissionButton.isHidden = true
+        case .needsPermission:
+            singleKeyStatusLabel.isHidden = false
+            singleKeyStatusLabel.textColor = .systemOrange
+            singleKeyStatusLabel.stringValue = "Needs Input Monitoring. Allow SimpleMuteMac in System "
+                + "Settings; if it still does not work, quit and reopen the app. The shortcut works meanwhile."
+            permissionButton.isHidden = false
+        case .unavailable:
+            singleKeyStatusLabel.isHidden = false
+            singleKeyStatusLabel.textColor = .systemOrange
+            singleKeyStatusLabel.stringValue = "Could not watch the key. Quit and reopen SimpleMuteMac. "
+                + "The shortcut works meanwhile."
+            permissionButton.isHidden = false
+        }
+    }
+
+    @objc private func chooseSingleKey(_ sender: NSPopUpButton) {
+        let key = (sender.selectedItem?.representedObject as? String).flatMap(SingleKey.init(rawValue:))
+        actions?.setSingleKey(key)
+        showStatus()
+    }
+
+    @objc private func openInputMonitoring() {
+        let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent")!
+        NSWorkspace.shared.open(url)
     }
 
     /// Shows modifiers in real time as they are held down, e.g. "⌃⌥…"

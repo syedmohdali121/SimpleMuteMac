@@ -1,4 +1,5 @@
 import AppKit
+import SimpleMuteCore
 
 // Before anything else: a second copy must not touch the devices or the log.
 SingleInstance.claimOrHandOff()
@@ -7,7 +8,8 @@ SingleInstance.claimOrHandOff()
 let system = ProcessInfo.processInfo.operatingSystemVersionString
 let hotkey = Settings.shortcut.displayString
 Log.write("===== SimpleMuteMac \(ShortcutRecorder.versionString) on macOS \(system), "
-          + "shortcut \(hotkey), holdToTalk=\(Settings.holdToTalk)")
+          + "shortcut \(hotkey), holdToTalk=\(Settings.holdToTalk), "
+          + "singleKey=\(Settings.singleKey?.rawValue ?? "none")")
 
 let application = NSApplication.shared
 let delegate = AppDelegate()

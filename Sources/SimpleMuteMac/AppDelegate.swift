@@ -36,6 +36,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// tap once the key comes back up, and only if nothing has changed in between.
     private var leftoverPress: (at: TimeInterval, token: Int)?
 
+    /// Watches the single key while one is chosen and Input Monitoring allows it.
+    private var singleKeyMonitor: SingleKeyMonitor?
+    /// The hold in flight came from the single key, not the shortcut.
+    private var holdFromSingleKey = false
+    /// Whether the shortcut is actually registered. A key another app already owns is
+    /// refused, and with the icon hidden nothing else would say so.
+    private var shortcutRegistered = true
+
     /// Counts the presses Teams has been told about. A reading of Teams taken before the
     /// latest one is about a state the user has already moved on from, and is dropped.
     private var teamsSerial = 0
@@ -63,7 +71,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         HotKeyManager.shared.installHandler()
         HotKeyManager.shared.onTrigger = { [weak self] in self?.shortcutPressed() }
         HotKeyManager.shared.onRelease = { [weak self] in self?.shortcutReleased() }
-        HotKeyManager.shared.register(shortcut)
+        shortcutRegistered = HotKeyManager.shared.register(shortcut)
+        if !shortcutRegistered { Log.write("⚠︎ shortcut \(shortcut.displayString) could not be registered") }
+        configureSingleKey()
+        // Granting Input Monitoring in System Settings and coming back should take
+        // effect without a restart, where macOS allows it.
+        NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification,
+                                               object: nil, queue: .main) { [weak self] _ in
+            self?.configureSingleKey()
+            ShortcutRecorder.refresh()
+        }
 
         // Nothing is polled while no microphone is open: CoreAudio reports capture
         // starting and stopping, and the Teams button is only read while it is open.
@@ -135,6 +152,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationWillTerminate(_ notification: Notification) {
         HotKeyManager.shared.unregister()
+        singleKeyMonitor?.stop()
         stopHoldWatchdog()
         // A HAL mute outlives this process, so leaving one behind would kill the
         // microphone system wide with nothing in the macOS UI to explain it.
@@ -201,6 +219,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             clearLeftoverMute()
             return
         }
+        finishHold(at: now)
+    }
+
+    /// Ends a hold on its release, from the shortcut or the single key.
+    private func finishHold(at now: TimeInterval) {
         let elapsed = hold.held(at: now)
         guard let outcome = hold.ended(at: now) else {
             Timing.note("release with no press in flight")
@@ -211,6 +234,80 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                            outcome == .keep ? "tap, toggle stands" : "hold, reverting"))
         stopHoldWatchdog()
         settle(outcome, pressedAt: now - (elapsed ?? 0))
+    }
+
+    // MARK: - Single key
+
+    /// The single key was tapped alone. Known only on release, so the toggle happens
+    /// then, and stands whatever Hold to Talk says.
+    private func singleKeyTapped() {
+        Timing.note("single key tap")
+        leftoverPress = nil
+        if audio.hasLeftoverMute && !audio.isMuted {
+            // As with a released shortcut: a call may have started during the press,
+            // which the HAL may not have reported yet.
+            guard audio.recheckInputActivity() != nil else { return }
+            if audio.hasLeftoverMute && !audio.isMuted { return clearLeftoverMute() }
+        }
+        toggleMute()
+    }
+
+    /// Held alone past the threshold with Hold to Talk on: the same push-to-talk as a
+    /// held shortcut, measured from when the key went down.
+    private func singleKeyHoldBegan(pressedAt: TimeInterval) {
+        holdFromSingleKey = false
+        // A leftover is only cleared by a tap; another hold already owns the microphone.
+        guard Settings.holdToTalk, !hold.isHolding, !(audio.hasLeftoverMute && !audio.isMuted)
+        else { return }
+        Timing.note("single key hold")
+        leftoverPress = nil
+        holdFromSingleKey = true
+        let before = audio.isMuted
+        apply(!before, since: DispatchTime.now().uptimeNanoseconds)
+        hold.began(stateBefore: before, at: pressedAt)
+        startHoldWatchdog()
+    }
+
+    private func singleKeyHoldEnded() {
+        guard holdFromSingleKey else { return }
+        holdFromSingleKey = false
+        finishHold(at: ProcessInfo.processInfo.systemUptime)
+    }
+
+    /// Starts or stops watching the single key to match the setting and the permission.
+    /// `ask` shows the Input Monitoring prompt, only ever because the user just chose a
+    /// key.
+    private func configureSingleKey(ask: Bool = false) {
+        guard let key = Settings.singleKey else {
+            stopSingleKey()
+            return
+        }
+        if let monitor = singleKeyMonitor, monitor.key == key, monitor.isRunning {
+            monitor.holdToTalk = Settings.holdToTalk
+            return
+        }
+        stopSingleKey()
+        guard SingleKeyMonitor.hasPermission || (ask && SingleKeyMonitor.requestPermission()) else {
+            Log.write("single key: \(key.displayName) chosen, Input Monitoring not granted")
+            return
+        }
+        let monitor = SingleKeyMonitor(key: key, holdToTalk: Settings.holdToTalk)
+        monitor.onTap = { [weak self] in self?.singleKeyTapped() }
+        monitor.onHoldBegan = { [weak self] pressedAt in self?.singleKeyHoldBegan(pressedAt: pressedAt) }
+        monitor.onHoldEnded = { [weak self] in self?.singleKeyHoldEnded() }
+        if monitor.start() { singleKeyMonitor = monitor }
+    }
+
+    private func stopSingleKey() {
+        if holdFromSingleKey { endHold() }
+        singleKeyMonitor?.stop()
+        singleKeyMonitor = nil
+    }
+
+    private var singleKeyStatus: SingleKeyStatus {
+        guard Settings.singleKey != nil else { return .off }
+        if singleKeyMonitor?.isRunning == true { return .active }
+        return SingleKeyMonitor.hasPermission ? .unavailable : .needsPermission
     }
 
     /// Which modifiers are physically down right now.
@@ -572,17 +669,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func checkHold() {
         guard hold.isHolding else { return stopHoldWatchdog() }
 
-        let required = shortcut.menuModifierMask
-        let down = NSEvent.modifierFlags.intersection(.deviceIndependentFlagsMask)
-        if !required.isEmpty, !down.isSuperset(of: required) {
-            Timing.note("hold: modifiers up without a release event")
-            endHold()
-            return
+        if holdFromSingleKey {
+            if let key = Settings.singleKey, !SingleKeyMonitor.isDown(key) {
+                Timing.note("hold: single key up without a release event")
+                endHold()
+                return
+            }
+        } else {
+            let required = shortcut.menuModifierMask
+            let down = NSEvent.modifierFlags.intersection(.deviceIndependentFlagsMask)
+            if !required.isEmpty, !down.isSuperset(of: required) {
+                Timing.note("hold: modifiers up without a release event")
+                endHold()
+                return
+            }
         }
 
         if let outcome = hold.expired(at: ProcessInfo.processInfo.systemUptime) {
             Timing.note("hold: hit the \(Int(HoldGesture.maxHold))s ceiling")
             stopHoldWatchdog()
+            endSingleKeyPress()
             settle(outcome)
         }
     }
@@ -590,9 +696,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Gives up on a press macOS is never going to report the end of, and returns the
     /// microphone to where it was.
     private func endHold() {
+        endSingleKeyPress()
         guard let outcome = hold.abandon() else { return }
         stopHoldWatchdog()
         settle(outcome)
+    }
+
+    /// The single key's own press is forgotten as well, so its eventual release does
+    /// not act on a hold that is already over.
+    private func endSingleKeyPress() {
+        holdFromSingleKey = false
+        singleKeyMonitor?.reset(silently: true)
     }
 
     /// Sleep, a locked screen and a switched session all take the keyboard away without
@@ -655,6 +769,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         toggle.keyEquivalent = shortcut.menuKeyEquivalent
         toggle.keyEquivalentModifierMask = shortcut.menuModifierMask
         menu.addItem(toggle)
+        if let key = Settings.singleKey, singleKeyMonitor?.isRunning == true {
+            let alternative = NSMenuItem(title: "   or tap \(key.displayName)", action: nil, keyEquivalent: "")
+            alternative.isEnabled = false
+            menu.addItem(alternative)
+        }
 
         menu.addItem(.separator())
 
@@ -726,15 +845,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         Settings.holdToTalk = enabled
         // Switching it off mid-press leaves a hold nothing will ever end.
         if !enabled { endHold() }
+        singleKeyMonitor?.holdToTalk = enabled
+    }
+
+    private func setSingleKey(_ key: SingleKey?) {
+        Settings.singleKey = key
+        Log.write("single key set to \(key?.displayName ?? "none")")
+        configureSingleKey(ask: key != nil)
     }
 
     @objc private func openSettings() {
         // Rebinding unregisters the key that is being held, so its release is gone.
         endHold()
+        configureSingleKey()
         let actions = ShortcutRecorder.Actions(
             setHoldToTalk: { [weak self] enabled in self?.setHoldToTalk(enabled) },
             forceUnmute: { [weak self] in self?.forceUnmute() },
-            showLog: { [weak self] in self?.showLog() })
+            showLog: { [weak self] in self?.showLog() },
+            setSingleKey: { [weak self] key in self?.setSingleKey(key) },
+            status: { [weak self] in
+                guard let self else { return ShortcutRecorder.Status(shortcutRegistered: true, singleKey: nil,
+                                                                     singleKeyStatus: .off) }
+                return ShortcutRecorder.Status(shortcutRegistered: self.shortcutRegistered,
+                                               singleKey: Settings.singleKey,
+                                               singleKeyStatus: self.singleKeyStatus)
+            })
         ShortcutRecorder.present(current: shortcut, holdToTalk: Settings.holdToTalk,
                                  actions: actions) { [weak self] new in
             guard let self else { return false }
@@ -743,13 +878,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self.endHold()
             self.leftoverPress = nil
             guard HotKeyManager.shared.register(new) else {
-                HotKeyManager.shared.register(self.shortcut)
+                self.shortcutRegistered = HotKeyManager.shared.register(self.shortcut)
                 let alert = NSAlert()
                 alert.messageText = "Shortcut unavailable"
                 alert.informativeText = "\(new.displayString) is already claimed by macOS or another app. The previous shortcut is still active."
                 alert.runModal()
                 return false
             }
+            self.shortcutRegistered = true
             self.shortcut = new
             Settings.shortcut = new
             return true

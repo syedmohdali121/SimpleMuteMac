@@ -1,4 +1,5 @@
 import Foundation
+import SimpleMuteCore
 
 enum Settings {
     private static let shortcutKey = "shortcut"
@@ -6,6 +7,7 @@ enum Settings {
     private static let askedKey = "askedForAccessibility"
     private static let soundPackKey = "soundPack"
     private static let holdKey = "holdToTalk"
+    private static let singleKeyKey = "singleKey"
 
     static var shortcut: Shortcut {
         get {
@@ -42,6 +44,13 @@ enum Settings {
     static var holdToTalk: Bool {
         get { UserDefaults.standard.bool(forKey: holdKey) }
         set { UserDefaults.standard.set(newValue, forKey: holdKey) }
+    }
+
+    /// A modifier key that mutes when tapped alone, as well as the shortcut. nil by
+    /// default; an unknown stored value, from a later version, reads as none.
+    static var singleKey: SingleKey? {
+        get { UserDefaults.standard.string(forKey: singleKeyKey).flatMap(SingleKey.init(rawValue:)) }
+        set { UserDefaults.standard.set(newValue?.rawValue, forKey: singleKeyKey) }
     }
 
     /// So the permission is asked for once, at the moment it would first have made a
