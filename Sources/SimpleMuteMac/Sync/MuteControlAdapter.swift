@@ -12,9 +12,12 @@ protocol MuteControl: AnyObject {
     /// How long a press is given to show, with the app in front and behind another.
     var settle: TimeInterval { get }
     var backgroundSettle: TimeInterval { get }
-    /// The mute control and its label, lowercased, or nil when there is none: the app is
-    /// not running or not in a meeting. A scan can be slow; it is paced by the caller.
+    /// The mute control, or nil when there is none: the app is not running or not in a
+    /// meeting. A scan can be slow; it is paced by the caller.
     func find(in element: AXUIElement) -> AXUIElement?
+    /// Whether `label`, lowercased, is still the mute control's. A control found once is
+    /// read again from a cached element, which an app may reuse for something else.
+    func accepts(_ label: String) -> Bool
 }
 
 /// Reads and presses one meeting app's mute control through the Accessibility API.
@@ -51,6 +54,10 @@ final class MuteControlAdapter: MeetingSyncAdapter {
     /// Scans in a row that found nothing before the app counts as out of its meeting.
     /// One miss is not a leave: a busy app can fail to answer once.
     private static let missesToLeave = 2
+    /// How long a command waits for a control that is not there before it is dropped:
+    /// long enough for a meeting that is joining to show its toolbar, short enough that
+    /// a command never reaches a meeting the user joins later.
+    private static let requestTTL: TimeInterval = 10
 
     private let queue: DispatchQueue
     // Everything below is queue confined.
@@ -137,12 +144,14 @@ final class MuteControlAdapter: MeetingSyncAdapter {
         }
     }
 
-    /// A command this app is not told about, because it already shows it: its readings
-    /// must still carry the new number, or every one would be dropped as stale.
+    /// A command this app is not told: its readings must still carry the new number, or
+    /// every one would be dropped as stale. A request of its own not yet pressed is about
+    /// a microphone that has moved on since, and is dropped.
     func adopt(serial: Int) {
         queue.async { [weak self] in
             guard let self else { return }
             self.serial = max(self.serial, serial)
+            self.sync.cancelUnpressed()
         }
     }
 
@@ -164,11 +173,13 @@ final class MuteControlAdapter: MeetingSyncAdapter {
     /// app does and the control may not be there yet; `.unknown` when it never turns up.
     /// The completion runs on the main queue.
     ///
-    /// Never answers while a press of ours is on its way to Teams: that press is what
-    /// Teams is about to show, whatever it shows this instant, and it may well be what
-    /// moved the device. A press still waiting for a button to appear is another
-    /// matter — it is delivered if the button is there now, and otherwise this answers
-    /// `.unknown` like any other look that found nothing.
+    /// A plain read: it reports what the app shows, and leaves telling a change made in
+    /// the app from a first reading to the watch, which sees every reading in order.
+    ///
+    /// Answers `.pressing` while a press of ours is on its way: that press is what the app
+    /// is about to show, whatever it shows this instant, and it may well be what moved the
+    /// device. A press still waiting for a control to appear is delivered if the control
+    /// is there now, and answers `.pressing` too.
     func check(after delays: [TimeInterval], _ completion: @escaping (MeetingReading) -> Void) {
         guard AX.isTrusted else {
             DispatchQueue.main.async { completion(.unknown) }
@@ -199,7 +210,9 @@ final class MuteControlAdapter: MeetingSyncAdapter {
             return
         }
         guard let found = currentButton(scanGap: sync.scanGap(at: now)) else {
-            if !reportedMissing {
+            if sync.expire(at: now, after: Self.requestTTL) {
+                Log.write("\(log): no mute button for \(Int(Self.requestTTL)) s, dropping the request")
+            } else if !reportedMissing {
                 reportedMissing = true
                 Log.write("\(log): no mute button found (no call, or \(name) not running)")
             }
@@ -301,15 +314,19 @@ final class MuteControlAdapter: MeetingSyncAdapter {
         }
         queue.asyncAfter(deadline: .now() + delay) { [weak self] in
             guard let self, watch == self.watch else { return }
+            let pressing = { DispatchQueue.main.async { completion(.pressing) } }
             if let request = self.sync.request {
-                guard request.presses == 0 else { return }
-                if self.currentButton(scanGap: 0) != nil { return self.deliver() }
-            } else if self.sync.wait(at: self.now) == 0, let found = self.currentButton(scanGap: 0) {
-                let teamsMuted = found.1.contains("unmute")
-                // Kept as the latest reading, so the watch does not report it twice.
-                _ = self.sync.read(teamsMuted, at: self.now)
+                guard request.presses == 0 else { return pressing() }
+                if self.currentButton(scanGap: 0) != nil {
+                    self.deliver()
+                    return pressing()
+                }
+            } else if self.sync.wait(at: self.now) > 0 {
+                return pressing()
+            } else if let found = self.currentButton(scanGap: 0) {
+                let muted = found.1.contains("unmute")
                 Log.write("\(log): checked, shows \"\(found.1)\"")
-                DispatchQueue.main.async { completion(teamsMuted ? .muted : .live) }
+                DispatchQueue.main.async { completion(muted ? .muted : .live) }
                 return
             }
             self.attemptCheck(delays.dropFirst(), watch: watch, completion)
@@ -324,13 +341,16 @@ final class MuteControlAdapter: MeetingSyncAdapter {
     /// shows, or that a scan found none.
     private func currentButton(scanGap: TimeInterval) -> (AXUIElement, String)? {
         if let cached = cachedButton {
-            if let text = label(of: cached) {
+            if let text = label(of: cached), control.accepts(text) {
                 report(text.contains("unmute"))
                 return (cached, text)
             }
             cachedButton = nil
         }
-        guard now - lastFailedScan >= scanGap else { return nil }
+        // A control that was there a moment ago is looked for again at once, so a meeting
+        // left is noticed within a second rather than at the pace of an idle scan.
+        let wasPresent = reported.map { $0 != nil } ?? false
+        guard now - lastFailedScan >= (wasPresent ? 0 : scanGap) else { return nil }
         guard let found = scan(), let text = label(of: found) else {
             lastFailedScan = now
             report(nil)
@@ -371,6 +391,13 @@ final class MuteControlAdapter: MeetingSyncAdapter {
         }
         guard reported != .some(muted) else { return }
         reported = .some(muted)
+        if muted == nil, sync.isWatching {
+            // Out of its meeting while the microphone stays open: the next meeting starts
+            // from nothing, and no command asked of this one carries into it.
+            Log.write("\(log): mute button gone, \(name) is out of its meeting")
+            sync.restart(at: now)
+            cachedButton = nil
+        }
         let session = self.session
         let call = self.call
         DispatchQueue.main.async { [weak self] in

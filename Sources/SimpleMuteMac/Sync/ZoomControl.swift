@@ -31,6 +31,10 @@ final class ZoomControl: MuteControl {
     private static let titles: Set<String> = ["mute audio", "unmute audio"]
     private static let menuTitles: Set<String> = ["meeting"]
 
+    /// Only the exact titles: the same element turning into "Join audio" after a
+    /// disconnect is no mute control.
+    func accepts(_ label: String) -> Bool { Self.titles.contains(label) }
+
     func find(in app: AXUIElement) -> AXUIElement? {
         var value: CFTypeRef?
         guard AXUIElementCopyAttributeValue(app, kAXMenuBarAttribute as CFString, &value) == .success,

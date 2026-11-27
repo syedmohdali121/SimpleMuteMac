@@ -18,12 +18,13 @@ TuanBT; its earlier history is in that repository.
   or unmute made inside Zoom.
 - Settings › Meeting Apps: a switch each for Teams and Zoom, both on, showing whether each
   is running or in a meeting.
-- The menu says which meeting app you are in a meeting in, or which are synced.
+- The menu says which meeting app you are in a meeting in, and whether it shows the same
+  mute as the microphone.
 
 ### Changed
 - With Teams and Zoom both in a meeting, a mute in either mutes the microphone and the
-  other app; an unmute in one is not followed while the other is in a meeting, and the
-  mute tone says you are still muted.
+  other app; an unmute in one is not followed while the other is in a meeting: the mute
+  tone says you are still muted, and that app is muted again to match.
 - A meeting that joins live while you are muted is now muted to match, rather than
   unmuting you.
 - An app showing live is followed only if it was seen muted first; a "live" that was

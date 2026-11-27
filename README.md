@@ -277,12 +277,18 @@ pressed again. Zoom does not mute the device itself, unlike Teams, so a mute mad
 is only seen through that menu; with Accessibility off, Zoom's own button and the
 microphone are independent. Host controls such as *Mute all* are never touched.
 
+This is the Zoom desktop app with its menus in English. Zoom in a web browser, or with its
+menus in another language, is not detected: muting the microphone works as everywhere
+else, but Zoom's own button is not kept in step, and that meeting does not count when
+deciding whether an unmute in Teams is followed.
+
 ### What if I am in a Teams and a Zoom meeting at once?
 
 The shortcut mutes and unmutes both. A mute made inside either app mutes the microphone
 and the other app too. An unmute made inside one is not followed while the other is still
 in a meeting — being live in one meeting is no reason to open your microphone to the
-other — and you hear the mute tone to say you are still muted; unmute with the shortcut.
+other. The mute tone says you are still muted, and that app is muted again to match;
+unmute with the shortcut.
 
 ### What if something unmutes my microphone behind SimpleMuteMac's back?
 

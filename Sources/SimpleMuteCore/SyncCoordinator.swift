@@ -16,6 +16,9 @@ public enum MeetingReading: Equatable, Sendable {
     case muted, live
     /// No answer: the app is not running, not in a meeting, or not readable.
     case unknown
+    /// A press of ours is on its way to the app: whatever it shows this instant is about
+    /// to change, and that press may be what moved the device. Not "no opinion".
+    case pressing
 }
 
 /// What made the user's command, for the log and for telling them apart later.
@@ -88,6 +91,8 @@ public struct SyncCoordinator {
         /// Move the microphone to `muted`. `from` already shows it; any other app in a
         /// meeting is to be told.
         case follow(muted: Bool, reason: String, from: MeetingApp)
+        /// The microphone is already there: only the other apps in a meeting are told.
+        case inStep(muted: Bool, reason: String, from: MeetingApp)
         /// Tell `app` to show `muted`, to match the microphone; the microphone stays.
         case tell(MeetingApp, muted: Bool, reason: String)
         /// The apps and the microphone all say live, so the device the call is using
@@ -95,8 +100,9 @@ public struct SyncCoordinator {
         case openSilenced
         /// The mute was kept against something opening the microphone; say so.
         case noticeMuteKept
-        /// An unmute in an app was not followed; the mute stands and the user is told.
-        case unmuteRefused(String)
+        /// An unmute in `apps` was not followed: the mute stands, the user is told, and
+        /// those apps are muted again to match the microphone.
+        case unmuteRefused(String, apps: [MeetingApp])
     }
 
     /// Why the meeting apps are being asked rather than watched.
@@ -118,6 +124,10 @@ public struct SyncCoordinator {
     public private(set) var inMeeting: [MeetingApp] = []
     /// What each app last showed this call: true for muted. Absent until read.
     public private(set) var seen: [MeetingApp: Bool] = [:]
+    /// The command each app was last seen muted under. An app showing live is only
+    /// trusted to have been unmuted by the user if it showed the mute since the latest
+    /// command: otherwise the mute may simply never have reached it.
+    public private(set) var mutedAt: [MeetingApp: Int] = [:]
     public private(set) var lastCommand: UserCommand?
 
     public init() {}
@@ -128,8 +138,7 @@ public struct SyncCoordinator {
         guard !inCall else { return false }
         inCall = true
         call += 1
-        inMeeting = []
-        seen = [:]
+        forgetMeetings()
         return true
     }
 
@@ -138,15 +147,25 @@ public struct SyncCoordinator {
     public mutating func callEnded() -> Bool {
         guard inCall else { return false }
         inCall = false
-        inMeeting = []
-        seen = [:]
+        forgetMeetings()
         return true
     }
 
-    /// Numbers a command, which makes any reading taken before it stale.
-    public mutating func command(_ command: UserCommand) -> Int {
+    private mutating func forgetMeetings() {
+        inMeeting = []
+        seen = [:]
+        mutedAt = [:]
+    }
+
+    /// Numbers a command, which makes any reading taken before it stale. `target` is
+    /// where it sends the microphone: an app already showing a mute that is asked for
+    /// again counts as seen muted under it.
+    public mutating func command(_ command: UserCommand, target: Bool? = nil) -> Int {
         serial += 1
         lastCommand = command
+        if target == true {
+            for (app, muted) in seen where muted { mutedAt[app] = serial }
+        }
         return serial
     }
 
@@ -166,12 +185,14 @@ public struct SyncCoordinator {
         }
         if !inMeeting.contains(app) { inMeeting.append(app) }
         seen[app] = muted
+        if muted { mutedAt[app] = serial }
     }
 
     /// `app` is no longer in a meeting, or is no longer synced.
     public mutating func meetingEnded(_ app: MeetingApp) {
         inMeeting.removeAll { $0 == app }
         seen[app] = nil
+        mutedAt[app] = nil
     }
 
     /// An app showed something it was not asked to: the first reading of its meeting, or
@@ -186,6 +207,7 @@ public struct SyncCoordinator {
         if inCall {
             if !inMeeting.contains(app) { inMeeting.append(app) }
             seen[app] = muted
+            if muted, serial == self.serial { mutedAt[app] = serial }
         }
         guard serial == self.serial else {
             return .ignore("\(name) reading taken before the latest command, dropped")
@@ -196,9 +218,13 @@ public struct SyncCoordinator {
         let reason = first ? "call started with \(name) \(state)" : "\(name) went \(state) inside \(name)"
 
         guard muted != micMuted else {
+            if muted {
+                // The microphone is muted already; another app still showing live is not.
+                let live = othersSeenLive(than: app)
+                return live.isEmpty ? .nothing : .inStep(muted: true, reason: reason, from: app)
+            }
             // Both say live, so the microphone the call is using had better be live too —
             // unless another meeting may want it muted.
-            if muted { return .nothing }
             return othersLive(than: app) ? .openSilenced : .nothing
         }
         if muted { return .follow(muted: true, reason: reason, from: app) }
@@ -210,35 +236,62 @@ public struct SyncCoordinator {
         // made inside it.
         if othersInMeeting(than: app) {
             return .unmuteRefused("\(name) went live, but another meeting app is in a meeting; "
-                                  + "an unmute in one app does not open the microphone")
+                                  + "an unmute in one app does not open the microphone", apps: [app])
         }
         return .follow(muted: false, reason: reason, from: app)
     }
 
-    /// The apps' answers to `question`, asked under command `serial` during call `call`.
-    /// `seenWhenAsked` is what each app showed when the question was asked, since the
-    /// answers themselves are readings. Apps that never answered are not in `readings`:
-    /// no answer is no opinion, and on its own says nothing.
+    /// Whether a question asked of `asked` can be decided with answers from `answered`:
+    /// once every app in a meeting has answered, or every app asked has. An app open but
+    /// not in a meeting has nothing to say, and must not hold the decision up.
+    public func isReady(asked: Set<MeetingApp>, answered: Set<MeetingApp>) -> Bool {
+        answered.isSuperset(of: required(asked))
+    }
+
+    private func required(_ asked: Set<MeetingApp>) -> Set<MeetingApp> {
+        let meeting = asked.intersection(inMeeting)
+        return meeting.isEmpty ? asked : meeting
+    }
+
+    /// The apps' answers to `question`, asked of `asked` under command `serial` during
+    /// call `call`. An answer is replaced by what its app has shown since, and dropped if
+    /// the app has left: only the latest reading of an app still in its meeting counts.
     public func decide(_ question: Question, readings: [MeetingApp: MeetingReading],
-                       seenWhenAsked: [MeetingApp: Bool], serial: Int, call: Int,
+                       asked: Set<MeetingApp>, serial: Int, call: Int,
                        micMuted: Bool, holding: Bool) -> Decision {
-        guard serial == self.serial, call == self.call, !readings.isEmpty else { return .nothing }
-        let live = MeetingApp.allCases.filter { readings[$0] == .live }
-        let muted = MeetingApp.allCases.filter { readings[$0] == .muted }
+        guard serial == self.serial, call == self.call else { return .nothing }
+        var latest: [MeetingApp: MeetingReading] = [:]
+        for (app, reading) in readings where asked.contains(app) {
+            switch reading {
+            case .pressing, .unknown:
+                // Not a reading: nothing the app showed since replaces it.
+                latest[app] = reading
+            case .muted, .live:
+                // Replaced by the latest it showed, or nothing if it has left since.
+                latest[app] = seen[app].map { $0 ? .muted : .live } ?? .unknown
+            }
+        }
+        // No answers decide nothing; a press of ours on its way explains the device moving.
+        guard !latest.isEmpty, !latest.values.contains(.pressing) else { return .nothing }
+        let complete = Set(latest.keys).isSuperset(of: required(asked))
+        let live = MeetingApp.allCases.filter { latest[$0] == .live }
+        let muted = MeetingApp.allCases.filter { latest[$0] == .muted }
         switch question {
         case .reopenedWhileMuted:
             guard micMuted else { return .nothing }
-            // A mute anywhere agrees with the one that went back.
-            guard muted.isEmpty else { return .nothing }
-            guard let app = live.first else { return .noticeMuteKept }
-            let name = app.displayName
-            guard live.count == 1, seenWhenAsked[app] == true else {
-                return .unmuteRefused("microphone opened from outside; \(name) shows live "
-                                      + "but was not seen unmuting, the mute stands")
+            guard let app = live.first else {
+                // No app says live: a mute anywhere agrees with the one that went back;
+                // only when every app asked had nothing to show is the user told.
+                return muted.isEmpty && complete ? .noticeMuteKept : .nothing
             }
-            guard !othersInMeeting(than: app) else {
-                return .unmuteRefused("microphone opened from outside while \(name) shows live, "
-                                      + "but another meeting app is in a meeting; the mute stands")
+            let name = app.displayName
+            if !muted.isEmpty || live.count > 1 || othersInMeeting(than: app) {
+                return .unmuteRefused("microphone opened from outside while \(name) shows live, but "
+                                      + "another meeting app is in a meeting; the mute stands", apps: live)
+            }
+            guard mutedAt[app] == self.serial else {
+                return .unmuteRefused("microphone opened from outside; \(name) shows live but was not "
+                                      + "seen muted since the last command, the mute stands", apps: [app])
             }
             guard inCall else { return .ignore("answer arrived after the call ended") }
             guard !holding else { return .ignore("\(name) answered while a key is held, not followed") }
@@ -266,5 +319,10 @@ public struct SyncCoordinator {
     /// Every other app in a meeting was last seen live.
     private func othersLive(than app: MeetingApp) -> Bool {
         inMeeting.allSatisfy { $0 == app || seen[$0] == false }
+    }
+
+    /// The other apps in a meeting last seen live.
+    public func othersSeenLive(than app: MeetingApp) -> [MeetingApp] {
+        inMeeting.filter { $0 != app && seen[$0] == false }
     }
 }

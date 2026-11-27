@@ -12,7 +12,27 @@ final class SyncController {
         var enabled: Bool
         var running: Bool
         var inMeeting: Bool
+        /// What the app last showed in its meeting, true for muted; nil until read.
+        var shows: Bool?
+        /// Whether that matches the microphone; nil until read.
+        var agrees: Bool?
     }
+
+    /// A question to the meeting apps, waiting for their answers.
+    private final class Pending {
+        let question: SyncCoordinator.Question
+        let serial: Int
+        let call: Int
+        var asked: Set<MeetingApp>
+        var readings: [MeetingApp: MeetingReading] = [:]
+        init(_ question: SyncCoordinator.Question, asked: Set<MeetingApp>, serial: Int, call: Int) {
+            self.question = question
+            self.asked = asked
+            self.serial = serial
+            self.call = call
+        }
+    }
+    private var pending: [Pending] = []
 
     private(set) var coordinator = SyncCoordinator()
     private let adapters: [MeetingApp: MeetingSyncAdapter]
@@ -50,8 +70,10 @@ final class SyncController {
                 self.coordinator.seen(app, muted: muted, call: call)
                 if before != self.coordinator.inMeeting {
                     Log.write("sync: in a meeting now: \(Self.names(self.coordinator.inMeeting))")
-                    self.onStatusChange?()
                 }
+                self.onStatusChange?()
+                // Who is in a meeting decides which answers a question still waits for.
+                self.decideReady()
             }
         }
     }
@@ -59,10 +81,13 @@ final class SyncController {
     var inCall: Bool { coordinator.inCall }
 
     var status: [AppStatus] {
-        MeetingApp.allCases.compactMap { app in
+        let mic = micMuted()
+        return MeetingApp.allCases.compactMap { app in
             guard let adapter = adapters[app] else { return nil }
+            let shows = coordinator.seen[app]
             return AppStatus(app: app, enabled: enabled.contains(app), running: adapter.isRunning,
-                             inMeeting: coordinator.inMeeting.contains(app))
+                             inMeeting: coordinator.inMeeting.contains(app),
+                             shows: shows, agrees: shows.map { $0 == mic })
         }
     }
 
@@ -82,17 +107,27 @@ final class SyncController {
             enabled.remove(app)
             adapter.stopWatching()
             coordinator.meetingEnded(app)
+            // A question still waiting on it no longer does, and its answer is not counted.
+            for question in pending {
+                question.asked.remove(app)
+                question.readings[app] = nil
+            }
         }
         Log.write("sync: \(app.displayName) \(on ? "on" : "off")")
         onStatusChange?()
+        decideReady()
     }
 
     // MARK: - Commands and calls
 
-    /// The user sent the microphone to `muted`; every synced app is told.
+    /// The user sent the microphone to `muted`. Every synced app that is running is told,
+    /// so one joining its meeting still gets it; the adapter drops it if no meeting shows
+    /// up soon. One not running only takes the new number.
     func tell(_ muted: Bool, _ command: UserCommand) {
-        let serial = coordinator.command(command)
-        for adapter in active { adapter.setMuted(muted, serial: serial) }
+        let serial = coordinator.command(command, target: muted)
+        for adapter in active {
+            if adapter.isRunning { adapter.setMuted(muted, serial: serial) } else { adapter.adopt(serial: serial) }
+        }
     }
 
     /// A press turned out to be a tap: recorded, nothing new is sent.
@@ -112,6 +147,7 @@ final class SyncController {
     func callEnded() {
         guard coordinator.callEnded() else { return }
         for adapter in adapters.values { adapter.stopWatching() }
+        pending = []
         onStatusChange?()
     }
 
@@ -125,41 +161,54 @@ final class SyncController {
     // MARK: - Questions
 
     /// Asks the synced apps about a microphone whose mute changed underneath this app,
-    /// trying after each delay in turn, and decides once: when every app has answered,
-    /// or when the last could have, with whatever answers came. An app that never
-    /// answers has no say.
+    /// trying after each delay in turn, and decides once: as soon as every app in a
+    /// meeting has answered, or every app asked has, or at the deadline with whatever
+    /// came. An app that is open but not in a meeting has no say and holds nothing up.
     func ask(_ question: SyncCoordinator.Question, after delays: [TimeInterval]) {
         let asked = active
-        guard !asked.isEmpty else { return }
-        let serial = coordinator.serial
-        let call = coordinator.call
-        let seenWhenAsked = coordinator.seen
-        var readings: [MeetingApp: MeetingReading] = [:]
-        var decided = false
-        let decide = { [weak self] in
-            guard let self, !decided else { return }
-            decided = true
-            self.carryOut(self.coordinator.decide(question, readings: readings, seenWhenAsked: seenWhenAsked,
-                                                  serial: serial, call: call,
-                                                  micMuted: self.micMuted(), holding: self.holding()))
+        guard !asked.isEmpty else {
+            // No app to confirm an unmute: the mute stands, and the user hears so.
+            if question == .reopenedWhileMuted, micMuted() { onNoticeMuteKept?() }
+            return
         }
-        let answer = { (app: MeetingApp, reading: MeetingReading) in
-            guard !decided else { return }
-            readings[app] = reading
-            if readings.count == asked.count { decide() }
-        }
+        let item = Pending(question, asked: Set(asked.map(\.app)),
+                           serial: coordinator.serial, call: coordinator.call)
+        pending.append(item)
         for adapter in asked {
             let app = adapter.app
-            // Not running has nothing to show, and need not hold up the others.
+            // Not running has nothing to show, and need not be waited for.
             guard adapter.isRunning else {
-                answer(app, .unknown)
+                item.readings[app] = .unknown
                 continue
             }
-            adapter.check(after: delays) { reading in answer(app, reading) }
+            adapter.check(after: delays) { [weak self, weak item] reading in
+                guard let self, let item, item.asked.contains(app) else { return }
+                item.readings[app] = reading
+                self.decideReady()
+            }
         }
+        decideReady()
         // Past the last retry, with room for the read itself.
         let deadline = delays.reduce(0, +) + 1
-        DispatchQueue.main.asyncAfter(deadline: .now() + deadline) { decide() }
+        DispatchQueue.main.asyncAfter(deadline: .now() + deadline) { [weak self, weak item] in
+            guard let self, let item else { return }
+            self.decide(item)
+        }
+    }
+
+    /// Decides every question whose answers are in.
+    private func decideReady() {
+        for item in pending where coordinator.isReady(asked: item.asked, answered: Set(item.readings.keys)) {
+            decide(item)
+        }
+    }
+
+    private func decide(_ item: Pending) {
+        guard let index = pending.firstIndex(where: { $0 === item }) else { return }
+        pending.remove(at: index)
+        carryOut(coordinator.decide(item.question, readings: item.readings, asked: item.asked,
+                                    serial: item.serial, call: item.call,
+                                    micMuted: micMuted(), holding: holding()))
     }
 
     // MARK: - Decisions
@@ -182,29 +231,40 @@ final class SyncController {
         case .follow(let muted, let reason, let from):
             onFollow?(muted, reason)
             inStep(muted, with: from)
+        case .inStep(let muted, let reason, let from):
+            Timing.note("\(reason), the microphone is already there")
+            inStep(muted, with: from)
         case .tell(let app, let muted, let reason):
             Timing.note(reason)
-            let serial = coordinator.command(.meetingSync(app))
-            for adapter in active {
-                if adapter.app == app { adapter.setMuted(muted, serial: serial) } else { adapter.adopt(serial: serial) }
-            }
+            // Under the current number: telling one app is no reason to make the others'
+            // readings stale, a first reading of their own included.
+            adapters[app]?.setMuted(muted, serial: coordinator.serial)
         case .openSilenced:
             onOpenSilenced?()
         case .noticeMuteKept:
             onNoticeMuteKept?()
-        case .unmuteRefused(let reason):
-            Timing.note(reason)
+        case .unmuteRefused(let reason, let apps):
+            Timing.note(reason + "; muting \(Self.names(apps)) again to match")
             onNoticeMuteKept?()
+            for app in apps where enabled.contains(app) {
+                adapters[app]?.setMuted(true, serial: coordinator.serial)
+            }
         }
+        onStatusChange?()
     }
 
-    /// The microphone followed `app`: any other app in a meeting is moved to match. With
-    /// no other app in a meeting nothing is sent, so a single app is never told back
-    /// what it has just shown.
+    /// The microphone followed `app`: any other app in a meeting is moved to match, and
+    /// any command still waiting for an app that is not in one is dropped, since the
+    /// microphone has moved on. With no other app in a meeting nothing is pressed, so a
+    /// single app is never told back what it has just shown.
     private func inStep(_ muted: Bool, with app: MeetingApp) {
         let others = coordinator.inMeeting.filter { $0 != app && enabled.contains($0) }
-        guard !others.isEmpty else { return }
-        let serial = coordinator.command(.meetingSync(app))
+        guard !others.isEmpty else {
+            // Nothing to press, and no new number: only stale commands are dropped.
+            for adapter in active where adapter.app != app { adapter.adopt(serial: coordinator.serial) }
+            return
+        }
+        let serial = coordinator.command(.meetingSync(app), target: muted)
         Log.write("sync: \(muted ? "muting" : "unmuting") \(Self.names(others)) to match \(app.displayName)")
         for adapter in active {
             if others.contains(adapter.app) { adapter.setMuted(muted, serial: serial) } else { adapter.adopt(serial: serial) }

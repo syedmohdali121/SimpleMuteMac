@@ -407,4 +407,57 @@ final class TeamsSyncTests: XCTestCase {
         sync.ask(true, serial: 1, at: 0)
         XCTAssertEqual(sync.scanGap(at: 0.5), 1)
     }
+
+    // MARK: - Meetings coming and going (Phase 3b)
+
+    func testARequestNoMeetingShowedUpForExpires() {
+        var sync = TeamsSync()
+        sync.begin(at: 0)
+        sync.ask(false, serial: 1, at: 1)
+        XCTAssertFalse(sync.expire(at: 5, after: 10))
+        XCTAssertNotNil(sync.request)
+        XCTAssertTrue(sync.expire(at: 12, after: 10))
+        XCTAssertNil(sync.request)
+        // A meeting joining long after is read for what it is, not pressed.
+        XCTAssertEqual(sync.read(true, at: 120), .changed(muted: true, first: true))
+    }
+
+    func testARequestAlreadyPressedDoesNotExpire() {
+        var sync = TeamsSync()
+        sync.begin(at: 0)
+        sync.ask(true, serial: 1, at: 1)
+        XCTAssertEqual(sync.read(false, at: 1), .press)
+        sync.pressed(at: 1)
+        XCTAssertFalse(sync.expire(at: 30, after: 10))
+    }
+
+    func testRestartMakesTheNextMeetingAFirstReading() {
+        var sync = TeamsSync()
+        sync.begin(at: 0)
+        XCTAssertEqual(sync.read(true, at: 1), .changed(muted: true, first: true))
+        sync.ask(false, serial: 2, at: 2)
+        sync.restart(at: 3)
+        XCTAssertNil(sync.request)
+        XCTAssertEqual(sync.read(false, at: 4), .changed(muted: false, first: true),
+                       "a new meeting joining live is a first reading, not an unmute")
+    }
+
+    func testCancelUnpressedKeepsAPressInFlight() {
+        var sync = TeamsSync()
+        sync.begin(at: 0)
+        sync.ask(true, serial: 1, at: 1)
+        sync.cancelUnpressed()
+        XCTAssertNil(sync.request)
+        sync.ask(true, serial: 2, at: 2)
+        XCTAssertEqual(sync.read(false, at: 2), .press)
+        sync.pressed(at: 2)
+        sync.cancelUnpressed()
+        XCTAssertNotNil(sync.request)
+    }
+
+    func testSettleTimesArePerInstance() {
+        let zoom = TeamsSync(settle: 1.5, backgroundSettle: 1.5)
+        XCTAssertEqual(zoom.settleTime, 1.5)
+        XCTAssertEqual(TeamsSync().settleTime, TeamsSync.settle)
+    }
 }

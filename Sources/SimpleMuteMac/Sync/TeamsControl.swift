@@ -44,6 +44,8 @@ final class TeamsControl: MuteControl {
     /// Two passes, because a weaker match in one window must never win over the real
     /// control in another: the Settings window contains checkboxes mentioning mute, and
     /// window order is not guaranteed to put the meeting first.
+    func accepts(_ label: String) -> Bool { label.contains("mute") }
+
     func find(in app: AXUIElement) -> AXUIElement? {
         guard let windows = AX.windows(of: app) else { return nil }
         var fallback: AXUIElement?

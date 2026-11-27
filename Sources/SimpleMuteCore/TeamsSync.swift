@@ -131,6 +131,28 @@ public struct TeamsSync {
         lastTarget = nil
     }
 
+    /// The app left its meeting while a microphone stays open: the next meeting starts
+    /// from nothing, as a new call would, so its first reading is a first reading and
+    /// nothing asked of the last meeting is carried into it.
+    public mutating func restart(at now: TimeInterval) {
+        end()
+        begin(at: now)
+    }
+
+    /// Drops a request no press has been made for, once it is `ttl` old: it was asked of
+    /// a meeting that was not there, and must not be pressed into one that comes later.
+    /// True when one was dropped.
+    public mutating func expire(at now: TimeInterval, after ttl: TimeInterval) -> Bool {
+        guard let request, request.presses == 0, now - request.made > ttl else { return false }
+        self.request = nil
+        return true
+    }
+
+    /// Forgets a request no press has been made for: the microphone has moved on.
+    public mutating func cancelUnpressed() {
+        if request?.presses == 0 { request = nil }
+    }
+
     /// The user asked for `target` — the shortcut, the menu, either edge of a hold.
     /// Replaces whatever was asked before, landed or not. `inBackground` is whether
     /// Teams is behind another app as it is asked.
