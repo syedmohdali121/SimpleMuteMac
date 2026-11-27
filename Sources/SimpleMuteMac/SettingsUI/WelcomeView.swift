@@ -67,8 +67,8 @@ struct WelcomeView: View {
                             Button("Allow…") { model.requestAccessibility() }
                         }
                     } label: {
-                        step(4, "Teams sync (optional)",
-                             "Keeps the Mute button in Microsoft Teams in step. Needs Accessibility.")
+                        step(4, "Meeting app sync (optional)",
+                             "Keeps the Mute button in Teams and Zoom in step. Needs Accessibility.")
                     }
                 }
             }

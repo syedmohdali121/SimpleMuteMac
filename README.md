@@ -37,10 +37,10 @@ listen while their own window is in front.** Teams, Zoom and Meet all stop heari
 moment you switch to your editor, your browser or your notes — which is exactly when you
 need to mute. SimpleMuteMac sits below all of them and answers wherever you are.
 
-For Microsoft Teams specifically, SimpleMuteMac also presses the in-app Mute button so other
+For Microsoft Teams and Zoom, SimpleMuteMac also presses the app's own Mute button so other
 participants see you as muted, not just silent. The local API that third-party apps used
-for this **no longer answers**: Teams 26198 still opened port 8124, 26213 does not. The
-Accessibility API is the remaining way to keep that indicator in sync.
+for this in Teams **no longer answers**: Teams 26198 still opened port 8124, 26213 does not.
+The Accessibility API is the remaining way to keep that indicator in sync.
 
 ## Features
 
@@ -58,17 +58,18 @@ Accessibility API is the remaining way to keep that indicator in sync.
   while their window has focus; this one does not care what you are looking at
 - **Mutes every microphone** — not just the system default, because apps like Teams can pick
   a different input device
-- **Teams mute indicator sync** — presses the real Mute button inside the Teams window,
-  and presses it again if Teams does not follow. With some USB microphones Teams matches
-  the device's mute by itself, and then it is left to do so rather than pressed into
-  flickering back (requires Accessibility permission)
-- **Follows Teams, both ways** — a call joins with its own mute state, decided by Teams and
-  knowing nothing about the mute left over from the last one, so SimpleMuteMac reads the Teams
-  button when a call starts and matches the microphone to it. It keeps reading it for as
-  long as the call has the microphone open: mute or unmute inside Teams — its button, its
-  own shortcut, a headset Teams listens to — and the microphone follows, instead of Teams
-  showing you live over a microphone that is still muted. Nothing to switch on: it needs no
-  setting and does nothing at all without Teams or without Accessibility
+- **Teams and Zoom mute sync** — presses the real Mute button inside Teams, and Zoom's
+  **Meeting › Mute audio**, and presses again if the app does not follow. With some USB
+  microphones Teams matches the device's mute by itself, and then it is left to do so
+  rather than pressed into flickering back. Each app can be switched off in
+  **Settings › Meeting Apps** (requires Accessibility permission)
+- **Follows the meeting app, both ways** — the app is read for as long as the call has the
+  microphone open: mute or unmute inside Teams or Zoom — its button, its own shortcut, a
+  headset it listens to — and the microphone follows, instead of the app showing you live
+  over a microphone that is still muted. A meeting that joins muted mutes the microphone;
+  one that joins live while you are muted is muted to match, rather than unmuting you.
+  With Teams and Zoom both in a meeting, the one that joined most recently is kept in
+  step; the microphone mute still covers both. Does nothing at all without Accessibility
 - **A mute never outlives the call** — about five seconds after the last app stops using the
   microphone, and once macOS confirms nothing is, the mute is cleared, whoever set it. The
   next app to open the microphone starts from its own setting (Teams' "join muted", for
@@ -77,7 +78,7 @@ Accessibility API is the remaining way to keep that indicator in sync.
   shortcut unmutes every device. That leftover only marks the icon muted while nothing is
   listening, or while every microphone in use is silent: another microphone can still be
   live
-- **Works with all apps** — Zoom, Meet, Slack, Discord, FaceTime, and more
+- **Works with all apps** — Meet, Slack, Discord, FaceTime, and more, as well as Teams and Zoom
 - **Audio feedback** — four sound styles (Click, Soft, Marimba, Chime) or off; falling tone
   for mute, rising for unmute. Hover over each option to preview the sound live
 - **Hidden until it matters** — the menu bar icon appears only while an app has the
@@ -86,8 +87,8 @@ Accessibility API is the remaining way to keep that indicator in sync.
 - **Safe** — restores all microphones on quit and on SIGTERM/SIGINT/SIGHUP. A force-quit or
   crash cannot run any code, so that restore happens on the next launch instead
 - **Lightweight** — 0% CPU when idle: nothing is polled while no app has the microphone
-  open, and during a call the only regular work is a glance at the Teams button twice a
-  second. With a single key chosen, keyboard and mouse events are passed to the app as
+  open, and during a call the only regular work is a glance at the Teams button or Zoom's
+  menu twice a second. With a single key chosen, keyboard and mouse events are passed to the app as
   they happen, and only looked at while that key is down. About 4 ms from pressing the
   shortcut to silence; a single key acts when it comes back up
 - **Launch at Login** — start automatically with macOS
@@ -107,10 +108,10 @@ Accessibility API is the remaining way to keep that indicator in sync.
    Alternatively: open SimpleMuteMac, let it be blocked, then go to
    **System Settings › Privacy & Security** and click **Open Anyway**.
 
-3. On first launch, the welcome offers **Teams sync**. Allow it and macOS asks for
+3. On first launch, the welcome offers **Meeting app sync**. Allow it and macOS asks for
    **Accessibility** permission, so SimpleMuteMac can press and read the Mute button inside
-   Teams. Skip it and muting still works — you only lose the visible mute indicator in
-   Teams, and SimpleMuteMac following what you do there. Allow it later from
+   Teams and Zoom. Skip it and muting still works — you only lose the visible mute indicator
+   in those apps, and SimpleMuteMac following what you do there. Allow it later from
    **Settings › Permissions**.
 
    The ad-hoc signature changes on every release, so when upgrading, remove the old
@@ -133,7 +134,7 @@ The icon appears only while an app is using your microphone, and shows its real 
 To reach **Settings** while the icon is hidden, open SimpleMuteMac again from Spotlight,
 Launchpad or Finder. Launching it by hand opens Settings too; launching at login does not.
 The first time you open it by hand, a short **welcome** comes up instead: the shortcut,
-an optional single key, Launch at Login, and Teams sync. Show it again from
+an optional single key, Launch at Login, and meeting app sync. Show it again from
 **Settings › General › Welcome › Show Again**.
 
 Click the icon. The menu holds the mute itself and the two things worth changing between
@@ -144,7 +145,8 @@ calls; everything set once and then left alone lives in **Settings…**
 | **Mute / Unmute** | The same toggle as the shortcut, for when the menu is already open |
 | **Sound** | Click, Soft, Marimba, Chime, or Off — hover to preview |
 | **Launch at Login** | Start with macOS |
-| **Grant Accessibility Access…** | Only while Teams sync is not allowed; opens **Settings › Permissions** |
+| *Meeting sync line* | Which meeting app you are in a meeting in, or which are synced, or that Accessibility is needed |
+| **Grant Accessibility Access…** | Only while meeting app sync is not allowed; opens **Settings › Permissions** |
 | **Settings…** | The window below |
 | **About SimpleMuteMac** | Opens **Settings › About** |
 
@@ -156,6 +158,7 @@ the menu bar icon is hidden. ⓘ buttons explain the less obvious settings.
 | Pane | What is there |
 |---|---|
 | **General** | **Mute shortcut**: click **Change…**, then press any key combination, with a live modifier preview; Esc cancels; **Reset** goes back to ⌃⌥⌘M, or tries it again if it could not be registered. ⌘W and ⌘Q cannot be bound. A red line says so if the shortcut could not be registered. **Single key**: None, Right Option or Right Command, tapped alone to mute or unmute; a row appears if it needs Input Monitoring. **Hold to Talk**: tap to toggle; hold to change the mic only while the key is down, for the shortcut and, separately, the single key. The single key is off by default: a modifier held while deciding on a shortcut would otherwise open a muted mic after 0.4 s. Also **Launch at Login**, and **Welcome › Show Again** |
+| **Meeting Apps** | A switch each for **Teams** and **Zoom**, both on, with whether each is running or in a meeting |
 | **Sound** | The feedback sound (Off, Click, Soft, Marimba, Chime); **Play** previews it |
 | **Permissions** | Whether Input Monitoring and Accessibility are allowed. **Open…** takes you to Input Monitoring in System Settings; **Allow…** asks for Accessibility, or opens its System Settings page if macOS has asked once already |
 | **Troubleshooting** | **Force Unmute All** clears the mute on every input device, whatever put it there, sets any input level left at zero back to full, and asks Teams to unmute — the escape hatch for a microphone that is silent with nothing in macOS to explain it. **Log file › Show in Finder** reveals the log; **Report a problem › Report…** opens a new GitHub issue |
@@ -263,14 +266,37 @@ Some USB microphones need no press at all: Teams matches its mute to the device'
 own, and a press on top of that toggles it straight back. Once SimpleMuteMac sees that in a
 call, it gives Teams half a second to follow by itself and only presses if it did not.
 
+### Does it work with Zoom?
+
+Yes, from 0.4.0. In a Zoom meeting SimpleMuteMac presses **Meeting › Mute audio** /
+**Unmute audio** in Zoom's menu bar — without opening the menu or bringing Zoom forward —
+and reads that item twice a second, so muting inside Zoom mutes the microphone too. Zoom
+shows a change about a second after it, so it is given a second and a half before being
+pressed again. Zoom does not mute the device itself, unlike Teams, so a mute made in Zoom
+is only seen through that menu; with Accessibility off, Zoom's own button and the
+microphone are independent. Host controls such as *Mute all* are never touched.
+
+This is the Zoom desktop app with its menus in English. Zoom in a web browser, or with its
+menus in another language, is not detected: muting the microphone works as everywhere
+else, but Zoom's own button is not kept in step.
+
+### What if I am in a Teams and a Zoom meeting at once?
+
+The shortcut still mutes the microphone for both. Of the two apps, only the one whose
+meeting started most recently has its own Mute button kept in step; the other keeps its
+own setting, so it may show live over a muted microphone. When that meeting ends, the
+other app is kept in step again. Both apps react to the microphone's mute themselves, and
+keeping both in step at once made them fight over it; doing that properly is planned.
+
 ### What if something unmutes my microphone behind SimpleMuteMac's back?
 
 A driver resetting, a headset switching Bluetooth profile or another app can clear a
 device's mute — and so does Teams, which writes its own mute into the device, so
 unmuting inside Teams clears SimpleMuteMac's. SimpleMuteMac mutes the device again at once, then asks
-Teams. If Teams shows you live, that was you unmuting in Teams, and the microphone
-follows. If Teams shows you muted, the mute stays. If SimpleMuteMac cannot see Teams at all,
-the mute stays and you hear the mute tone, so you know you are still not being heard.
+Teams. If Teams shows you live, and was showing you muted, that was you unmuting in Teams,
+and the microphone follows. If Teams shows you muted, the mute stays. If SimpleMuteMac
+cannot see Teams at all, or Teams shows live without ever having shown the mute, the mute
+stays and you hear the mute tone, so you know you are still not being heard.
 If the mute keeps coming off, it holds the device at zero volume instead. If neither
 works, it plays the error tone and shows a warning, so the icon never claims a mute
 that is gone.
@@ -286,7 +312,7 @@ or anything you type. Look it over before posting it publicly.
 ## Requirements
 
 - macOS 13 or later
-- **Accessibility** permission — for Teams mute button sync (muting itself needs no permission)
+- **Accessibility** permission — for Teams and Zoom mute button sync (muting itself needs no permission)
 
 ## Build from source
 

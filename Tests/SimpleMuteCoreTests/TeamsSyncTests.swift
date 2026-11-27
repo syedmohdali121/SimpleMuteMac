@@ -274,6 +274,29 @@ final class TeamsSyncTests: XCTestCase {
         XCTAssertTrue(sync.followsDevice, "it did it again, so it is still left to")
     }
 
+    /// An unmute pressed straight away, with nothing known, says nothing about following
+    /// the device: a mute press undone later still teaches both directions.
+    func testARequestThatNeverWaitedTeachesNothing() {
+        var sync = TeamsSync()
+        sync.begin(at: 0)
+        _ = sync.read(true, at: 0.4)
+        sync.ask(false, serial: 1, at: 10)
+        XCTAssertEqual(sync.read(true, at: 10), .press)
+        sync.pressed(at: 10)
+        XCTAssertEqual(sync.read(false, at: 10 + settle), .settled(pressed: true))
+
+        sync.ask(true, serial: 2, at: 20)
+        XCTAssertEqual(sync.read(false, at: 20), .press)
+        sync.pressed(at: 20)
+        XCTAssertEqual(sync.read(false, at: 20 + settle), .press, "undone: Teams followed the device")
+        sync.pressed(at: 20.5)
+        _ = sync.read(true, at: 20.5 + settle)
+        XCTAssertTrue(sync.followsDevice(toward: false), "the unmute pressed at 10 never waited")
+
+        sync.ask(false, serial: 3, at: 30)
+        XCTAssertGreaterThan(sync.wait(at: 30), 0)
+    }
+
     /// The same device, minutes later in the same call, stopped doing it. Waiting once
     /// costs half a second of the Teams indicator; waiting every time would cost it on
     /// every keypress.
@@ -290,13 +313,42 @@ final class TeamsSyncTests: XCTestCase {
 
         sync.ask(false, serial: 2, at: 20)
         XCTAssertEqual(sync.read(true, at: 20 + settle), .press)
-        XCTAssertFalse(sync.followsDevice)
+        XCTAssertFalse(sync.followsDevice(toward: false))
         sync.pressed(at: 20.5)
         XCTAssertEqual(sync.read(false, at: 20.5 + settle), .settled(pressed: true))
 
-        sync.ask(true, serial: 3, at: 30)
+        sync.ask(false, serial: 3, at: 30)
         XCTAssertEqual(sync.wait(at: 30), 0)
-        XCTAssertEqual(sync.read(false, at: 30), .press, "straight away, as before")
+        XCTAssertEqual(sync.read(true, at: 30), .press, "an unmute straight away, as before")
+    }
+
+    /// Teams 26289 follows a device mute within 200 ms, but an unmute a second later or
+    /// not at all. An unmute it does not follow must not stop the mutes being waited for:
+    /// pressing on top of Teams following the device toggled it back to live.
+    func testTeamsFollowingOnlyMutesKeepsMutesWaitedFor() {
+        var sync = TeamsSync()
+        sync.begin(at: 0)
+        // Learned on a mute: the press undid Teams following the device.
+        sync.ask(true, serial: 1, at: 10)
+        _ = sync.read(false, at: 10)
+        sync.pressed(at: 10)
+        _ = sync.read(false, at: 10 + settle)
+        XCTAssertTrue(sync.followsDevice(toward: true))
+        sync.pressed(at: 10.5)
+        _ = sync.read(true, at: 10.5 + settle)
+
+        // An unmute it does not follow: pressed, and only that direction is forgotten.
+        sync.ask(false, serial: 2, at: 20)
+        XCTAssertEqual(sync.read(true, at: 20 + settle), .press)
+        sync.pressed(at: 20.5)
+        _ = sync.read(false, at: 20.5 + settle)
+        XCTAssertFalse(sync.followsDevice(toward: false))
+        XCTAssertTrue(sync.followsDevice(toward: true))
+
+        // The next mute still waits for Teams to follow the device, and is not pressed.
+        sync.ask(true, serial: 3, at: 30)
+        XCTAssertGreaterThan(sync.wait(at: 30), 0)
+        XCTAssertEqual(sync.read(true, at: 30 + settle), .settled(pressed: false))
     }
 
     /// Several keypresses inside the wait are one request: Teams is read once the last
@@ -406,5 +458,58 @@ final class TeamsSyncTests: XCTestCase {
         XCTAssertEqual(sync.scanGap(at: 0), 1)
         sync.ask(true, serial: 1, at: 0)
         XCTAssertEqual(sync.scanGap(at: 0.5), 1)
+    }
+
+    // MARK: - Meetings coming and going (Phase 3b)
+
+    func testARequestNoMeetingShowedUpForExpires() {
+        var sync = TeamsSync()
+        sync.begin(at: 0)
+        sync.ask(false, serial: 1, at: 1)
+        XCTAssertFalse(sync.expire(at: 5, after: 10))
+        XCTAssertNotNil(sync.request)
+        XCTAssertTrue(sync.expire(at: 12, after: 10))
+        XCTAssertNil(sync.request)
+        // A meeting joining long after is read for what it is, not pressed.
+        XCTAssertEqual(sync.read(true, at: 120), .changed(muted: true, first: true))
+    }
+
+    func testARequestAlreadyPressedDoesNotExpire() {
+        var sync = TeamsSync()
+        sync.begin(at: 0)
+        sync.ask(true, serial: 1, at: 1)
+        XCTAssertEqual(sync.read(false, at: 1), .press)
+        sync.pressed(at: 1)
+        XCTAssertFalse(sync.expire(at: 30, after: 10))
+    }
+
+    func testRestartMakesTheNextMeetingAFirstReading() {
+        var sync = TeamsSync()
+        sync.begin(at: 0)
+        XCTAssertEqual(sync.read(true, at: 1), .changed(muted: true, first: true))
+        sync.ask(false, serial: 2, at: 2)
+        sync.restart(at: 3)
+        XCTAssertNil(sync.request)
+        XCTAssertEqual(sync.read(false, at: 4), .changed(muted: false, first: true),
+                       "a new meeting joining live is a first reading, not an unmute")
+    }
+
+    func testCancelUnpressedKeepsAPressInFlight() {
+        var sync = TeamsSync()
+        sync.begin(at: 0)
+        sync.ask(true, serial: 1, at: 1)
+        sync.cancelUnpressed()
+        XCTAssertNil(sync.request)
+        sync.ask(true, serial: 2, at: 2)
+        XCTAssertEqual(sync.read(false, at: 2), .press)
+        sync.pressed(at: 2)
+        sync.cancelUnpressed()
+        XCTAssertNotNil(sync.request)
+    }
+
+    func testSettleTimesArePerInstance() {
+        let zoom = TeamsSync(settle: 1.5, backgroundSettle: 1.5)
+        XCTAssertEqual(zoom.settleTime, 1.5)
+        XCTAssertEqual(TeamsSync().settleTime, TeamsSync.settle)
     }
 }

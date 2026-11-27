@@ -24,6 +24,7 @@ final class SettingsModel: ObservableObject {
         var forceUnmute: () -> Void
         var showLog: () -> Void
         var requestAccessibility: () -> Void
+        var setSync: (MeetingApp, Bool) -> Void
         var showWelcome: () -> Void
         var openSettings: () -> Void
         var status: () -> Status
@@ -33,6 +34,7 @@ final class SettingsModel: ObservableObject {
         var shortcut: Shortcut
         var shortcutRegistered: Bool
         var singleKeyStatus: SingleKeyStatus
+        var meetingApps: [SyncController.AppStatus]
     }
 
     let actions: Actions
@@ -48,6 +50,7 @@ final class SettingsModel: ObservableObject {
     @Published private(set) var launchAtLogin = false
     @Published private(set) var inputMonitoringAllowed = false
     @Published private(set) var accessibilityAllowed = false
+    @Published private(set) var meetingApps: [SyncController.AppStatus] = []
     /// Briefly true after Force Unmute, so the click visibly did something.
     @Published private(set) var forceUnmuteSent = false
 
@@ -68,6 +71,7 @@ final class SettingsModel: ObservableObject {
         set(\.launchAtLogin, LaunchAtLogin.isEnabled)
         set(\.inputMonitoringAllowed, SingleKeyMonitor.hasPermission)
         set(\.accessibilityAllowed, AX.isTrusted)
+        set(\.meetingApps, status.meetingApps)
     }
 
     /// Only publishes real changes, so a refresh on every activation does not redraw.
@@ -157,6 +161,11 @@ final class SettingsModel: ObservableObject {
     }
 
     func showLog() { actions.showLog() }
+
+    func setSync(_ app: MeetingApp, _ on: Bool) {
+        actions.setSync(app, on)
+        refresh()
+    }
 
     func requestAccessibility() {
         actions.requestAccessibility()

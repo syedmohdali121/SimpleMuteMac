@@ -33,6 +33,9 @@ import Foundation
 ///
 /// Free of the Accessibility API, the way `HoldGesture` is free of Carbon, because
 /// every case worth testing here is a timing case.
+///
+/// Zoom uses it too, with its own timing: its Meeting menu shows a change about a
+/// second after it, in front or behind (`ZoomControl`). Only the settle times differ.
 public struct TeamsSync {
 
     /// Something the user asked for that Teams has not yet been seen to show.
@@ -78,21 +81,40 @@ public struct TeamsSync {
     public static let backgroundSettle: TimeInterval = 2
     public static let maxPresses = 3
 
+    /// How long a press is given to show, with the app in front and behind another.
+    public let settleTime: TimeInterval
+    public let backgroundSettleTime: TimeInterval
+
     public private(set) var request: Request?
     /// What Teams showed at the last reading this call; nil until the first.
     public private(set) var seen: Bool?
     public private(set) var isWatching = false
-    /// Teams has been seen matching its mute to the microphone's on its own this call,
-    /// so a request waits for that before it presses anything.
-    public private(set) var followsDevice = false
+    /// Whether Teams has been seen matching its mute to the microphone's on its own this
+    /// call, per direction: `true` for a mute, `false` for an unmute. A request in a
+    /// direction Teams follows waits for that before it presses anything.
+    ///
+    /// Per direction, because Teams 26289 follows a device mute within 200 ms but an
+    /// unmute a second later or not at all. Treated as one, every unmute it did not follow
+    /// switched the waiting off, the next mute was pressed straight away on top of Teams
+    /// following the device, and the press toggled Teams back to live.
+    private var follows: [Bool: Bool] = [:]
+    /// Teams follows the device in at least one direction this call.
+    public var followsDevice: Bool { follows.values.contains(true) }
+
+    public func followsDevice(toward target: Bool) -> Bool { follows[target] ?? false }
     private var began: TimeInterval = 0
     private var lastPress: TimeInterval?
     /// How long the last press is given to show, decided when it was made.
-    private var lastSettle = TeamsSync.settle
+    private var lastSettle: TimeInterval
     /// What the last press, if it reached the button, is moving Teams to.
     private var lastTarget: Bool?
 
-    public init() {}
+    public init(settle: TimeInterval = TeamsSync.settle,
+                backgroundSettle: TimeInterval = TeamsSync.backgroundSettle) {
+        settleTime = settle
+        backgroundSettleTime = backgroundSettle
+        lastSettle = settle
+    }
 
     /// Something opened a microphone, which is what a call starting looks like from
     /// here. A press made before it is not carried in: how a call starts is Teams' to
@@ -106,7 +128,7 @@ public struct TeamsSync {
         began = now
         seen = nil
         request = nil
-        followsDevice = false
+        follows = [:]
         lastTarget = nil
     }
 
@@ -115,8 +137,36 @@ public struct TeamsSync {
         isWatching = false
         seen = nil
         request = nil
-        followsDevice = false
+        follows = [:]
         lastTarget = nil
+    }
+
+    /// The app left its meeting while a microphone stays open: the next meeting starts
+    /// from nothing, as a new call would, so its first reading is a first reading and
+    /// nothing asked of the last meeting is carried into it.
+    public mutating func restart(at now: TimeInterval) {
+        end()
+        begin(at: now)
+    }
+
+    /// Drops a request no press has been made for, once it is `ttl` old: it was asked of
+    /// a meeting that was not there, and must not be pressed into one that comes later.
+    /// True when one was dropped.
+    public mutating func expire(at now: TimeInterval, after ttl: TimeInterval) -> Bool {
+        guard let request, request.presses == 0, now - request.made > ttl else { return false }
+        self.request = nil
+        return true
+    }
+
+    /// Forgets a request no press has been made for: the microphone has moved on.
+    public mutating func cancelUnpressed() {
+        if request?.presses == 0 { request = nil }
+    }
+
+    /// Forgets the request, pressed or not: nothing more is to be pressed for it. A press
+    /// already made is still given its time to show to the next request.
+    public mutating func cancel() {
+        request = nil
     }
 
     /// The user asked for `target` — the shortcut, the menu, either edge of a hold.
@@ -125,7 +175,7 @@ public struct TeamsSync {
     public mutating func ask(_ target: Bool, serial: Int, at now: TimeInterval,
                              inBackground: Bool = false) {
         request = Request(target: target, serial: serial, made: now,
-                          settle: inBackground ? Self.backgroundSettle : Self.settle)
+                          settle: inBackground ? backgroundSettleTime : settleTime)
     }
 
     /// What our last press is moving Teams to, while its label has not had time to show
@@ -145,7 +195,8 @@ public struct TeamsSync {
     /// Not while Teams follows the microphone by itself: its toggle would then be the
     /// second one, and that case waits for Teams to have done what it does.
     private func reversesPress(at now: TimeInterval) -> Bool {
-        guard let request, !followsDevice, let moving = inFlight(at: now) else { return false }
+        guard let request, !followsDevice(toward: request.target), let moving = inFlight(at: now)
+        else { return false }
         return moving != request.target
     }
 
@@ -158,7 +209,7 @@ public struct TeamsSync {
         // and never the mute, while the microphone itself had been muted at once.
         if reversesPress(at: now) { return 0 }
         var until = lastPress.map { $0 + lastSettle } ?? 0
-        if followsDevice, let request, request.presses == 0 {
+        if let request, followsDevice(toward: request.target), request.presses == 0 {
             until = max(until, request.made + request.settle)
         }
         return max(0, until - now)
@@ -179,11 +230,18 @@ public struct TeamsSync {
                 self.request = nil
                 return .gaveUp(target: request.target)
             }
-            // A first press read back undone: Teams had already followed the device,
-            // and the press took it back. Waited for and still not there: this time it
-            // did not, so the next request is pressed straight away again.
-            if request.presses == 1 { followsDevice = true }
-            if request.presses == 0 { followsDevice = false }
+            // A first press read back undone: Teams had already followed the device, and
+            // the press took it back. Taken to hold the other way too, until that way
+            // shows otherwise.
+            if request.presses == 1 {
+                follows[request.target] = true
+                if follows[!request.target] == nil { follows[!request.target] = true }
+            }
+            // Waited for and still not there: in this direction it did not follow this
+            // time, so the next request this way is pressed straight away again. The
+            // other direction keeps what it has shown. A request that never waited, because
+            // this direction was not known to follow, is no evidence either way.
+            if request.presses == 0, follows[request.target] == true { follows[request.target] = false }
             return .press
         }
         let first = seen == nil
@@ -199,7 +257,7 @@ public struct TeamsSync {
     public mutating func pressed(at now: TimeInterval, inBackground: Bool = false,
                                  landed: Bool = true) {
         lastPress = now
-        lastSettle = inBackground ? Self.backgroundSettle : Self.settle
+        lastSettle = inBackground ? backgroundSettleTime : settleTime
         lastTarget = landed ? request?.target : nil
         request?.presses += 1
     }

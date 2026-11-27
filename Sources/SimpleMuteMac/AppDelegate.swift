@@ -9,7 +9,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private lazy var presenters: [MuteIndicatorPresenter] = [menuBar]
     private let audio = AudioController()
     /// The meeting apps whose own mute follows the microphone, and back.
-    private let sync = SyncController(adapters: [TeamsSyncAdapter()])
+    private let sync = SyncController(
+        adapters: [MuteControlAdapter(TeamsControl()), MuteControlAdapter(ZoomControl())],
+        enabled: Settings.syncedApps)
     private let feedback = Feedback()
     private lazy var windows = WindowCoordinator(actions: settingsActions)
 
@@ -130,6 +132,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         sync.onOpenSilenced = { [weak self] in self?.openSilenced() }
         sync.onNoticeMuteKept = { [weak self] in self?.noticeMuteKept() }
         sync.onGaveUp = { [weak self] app, target in self?.meetingAppWouldNotFollow(app, target) }
+        sync.onStatusChange = { [weak self] in self?.windows.model.refresh() }
         installSignalHandlers()
         observeSessionInterruptions()
         installMainMenu()
@@ -402,6 +405,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         hold.cancel()
         dropHoldOwner()
         stopHoldWatchdog()
+        sync.keysReleased()
     }
 
     /// What is holding the microphone, for telling the meeting apps where a hold came from.
@@ -416,6 +420,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// that call, even if it is released after capture stopped.
     private func settle(_ outcome: HoldGesture.Outcome, source: TriggerSource,
                         pressedAt: TimeInterval? = nil) {
+        defer { sync.keysReleased() }
         // A tap that stands has already been applied on the press edge. A hold that
         // reverts only puts back what was there, which says nothing about who owns it.
         guard case .revert(let previous) = outcome else {
@@ -522,7 +527,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         audio.setMuted(teamsMuted)
         if audible && teamsMuted { feedback.play(.mute) }
         render()
-        audio.logSnapshot("after following Teams", after: 0.5)
+        audio.logSnapshot("after following the meeting app", after: 0.5)
     }
 
     /// A microphone in use lost the mute we put on it, and the mute is already back on.
@@ -557,7 +562,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let now = ProcessInfo.processInfo.systemUptime
         guard now - lastNotice > 5 else { return }
         lastNotice = now
-        Timing.note("microphone opened from outside and muted again, no Teams to ask, telling the user")
+        Timing.note("the mute was kept, telling the user")
         feedback.play(.mute)
     }
 
@@ -772,20 +777,40 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     // MARK: - Presentation
 
-    // TODO(Phase 3): the sync coordinator fills in the meeting app and whether it agrees.
     private var indicatorState: MuteIndicatorState {
-        MuteIndicatorState(isMicActive: audio.isInputActive,
-                           isMuted: audio.isMuted || audio.hasLeftoverMute)
+        let muted = audio.isMuted || audio.hasLeftoverMute
+        // The meeting apps in a meeting, and whether each was last seen showing the same
+        // mute as the microphone.
+        let meeting = sync.coordinator.inMeeting
+        return MuteIndicatorState(
+            isMicActive: audio.isInputActive, isMuted: muted,
+            activePlatformName: meeting.isEmpty ? nil : meeting.map(\.displayName).joined(separator: ", "),
+            isSynced: !meeting.isEmpty && meeting.allSatisfy { sync.coordinator.seen[$0] == muted })
     }
 
     private func render() {
         let state = indicatorState
         for presenter in presenters { presenter.update(state) }
+        // Whether each meeting app agrees with the microphone changes with the microphone.
+        windows.model.refresh()
     }
 
-    private var teamsStatusText: String {
-        AX.isTrusted ? "Teams sync: on"
-                                     : "Teams sync: needs Accessibility"
+    /// One line on the meeting apps: which is in a meeting, which are synced, or what
+    /// is missing.
+    private var meetingStatusText: String {
+        guard AX.isTrusted else { return "Meeting sync: needs Accessibility" }
+        let status = sync.status
+        let meeting = status.filter { $0.enabled && $0.inMeeting && $0.keptInStep }
+        if !meeting.isEmpty {
+            let names = meeting.map(\.app.displayName).joined(separator: " and ")
+            if let off = meeting.first(where: { $0.agrees == false }) {
+                return "In a \(names) meeting · \(off.app.displayName) shows "
+                    + (off.shows == true ? "muted" : "live")
+            }
+            return "In a \(names) meeting" + (meeting.allSatisfy { $0.agrees == true } ? " · in sync" : "")
+        }
+        let on = status.filter(\.enabled).map(\.app.displayName)
+        return on.isEmpty ? "Meeting sync: off" : "Meeting sync: \(on.joined(separator: ", "))"
     }
 
     // MARK: - Menu
@@ -795,7 +820,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         status.isEnabled = false
         menu.addItem(status)
 
-        let teams = NSMenuItem(title: teamsStatusText, action: nil, keyEquivalent: "")
+        let teams = NSMenuItem(title: meetingStatusText, action: nil, keyEquivalent: "")
         teams.isEnabled = false
         menu.addItem(teams)
         menu.addItem(.separator())
@@ -957,16 +982,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             forceUnmute: { [weak self] in self?.forceUnmute() },
             showLog: { [weak self] in self?.showLog() },
             requestAccessibility: { [weak self] in self?.requestAccessibility() },
+            setSync: { [weak self] app, on in
+                Settings.setSyncs(app, on)
+                self?.sync.setEnabled(app, on)
+            },
             showWelcome: { [weak self] in self?.showWelcome() },
             openSettings: { [weak self] in self?.openSettings() },
             status: { [weak self] in
                 guard let self else {
                     return SettingsModel.Status(shortcut: .standard, shortcutRegistered: true,
-                                                singleKeyStatus: .off)
+                                                singleKeyStatus: .off, meetingApps: [])
                 }
                 return SettingsModel.Status(shortcut: self.shortcut,
                                             shortcutRegistered: self.shortcutRegistered,
-                                            singleKeyStatus: self.singleKeyStatus)
+                                            singleKeyStatus: self.singleKeyStatus,
+                                            meetingApps: self.sync.status)
             })
     }
 

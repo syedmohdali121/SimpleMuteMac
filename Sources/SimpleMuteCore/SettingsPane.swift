@@ -1,6 +1,6 @@
 /// The panes of the Settings window, in sidebar order.
 public enum SettingsPane: String, CaseIterable, Codable, Sendable {
-    case general, sound, permissions, troubleshooting, about
+    case general, meetingApps, sound, permissions, troubleshooting, about
 
     /// Panes with something the user has to act on: the shortcut is not registered or
     /// the single key cannot be watched (General), or the chosen single key is missing

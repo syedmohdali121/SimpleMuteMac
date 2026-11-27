@@ -5,6 +5,7 @@ extension SettingsPane {
     var title: String {
         switch self {
         case .general: return "General"
+        case .meetingApps: return "Meeting Apps"
         case .sound: return "Sound"
         case .permissions: return "Permissions"
         case .troubleshooting: return "Troubleshooting"
@@ -15,6 +16,7 @@ extension SettingsPane {
     var symbol: String {
         switch self {
         case .general: return "gearshape.fill"
+        case .meetingApps: return "video.fill"
         case .sound: return "speaker.wave.2.fill"
         case .permissions: return "hand.raised.fill"
         case .troubleshooting: return "wrench.and.screwdriver.fill"
@@ -26,6 +28,7 @@ extension SettingsPane {
     var tint: Color {
         switch self {
         case .general: return .gray
+        case .meetingApps: return .purple
         case .sound: return .pink
         case .permissions: return .green
         case .troubleshooting: return .orange
@@ -57,6 +60,7 @@ struct SettingsView: View {
     @ViewBuilder private var detail: some View {
         switch model.pane {
         case .general: GeneralPane(model: model)
+        case .meetingApps: MeetingAppsPane(model: model)
         case .sound: SoundPane(model: model)
         case .permissions: PermissionsPane(model: model)
         case .troubleshooting: TroubleshootingPane(model: model)
@@ -345,6 +349,56 @@ struct GeneralPane: View {
     }
 }
 
+// MARK: - Meeting apps
+
+struct MeetingAppsPane: View {
+    @ObservedObject var model: SettingsModel
+
+    var body: some View {
+        Pane(pane: .meetingApps,
+             summary: "SimpleMuteMac presses the app's own Mute button too, so others see you "
+                + "muted, and follows a mute you make inside the app.") {
+            Section {
+                ForEach(model.meetingApps, id: \.app) { status in
+                    SettingRow(title: status.app.displayName, caption: caption(status)) {
+                        RowSwitch(title: status.app.displayName, isOn: Binding(
+                            get: { status.enabled }, set: { model.setSync(status.app, $0) }))
+                    }
+                }
+            } header: {
+                HStack(spacing: 4) {
+                    GroupTitle("Apps")
+                        .fixedSize()
+                    InfoButton("With Teams and Zoom both in a meeting, the one that joined most "
+                               + "recently is kept in step. The shortcut still mutes the microphone "
+                               + "for both, but the other app's own button keeps its own setting.")
+                    Spacer()
+                }
+            }
+            if !model.accessibilityAllowed {
+                AttentionRow(message: "Needs Accessibility to read and press the apps' Mute buttons.",
+                             buttonTitle: "Allow…") { model.requestAccessibility() }
+            }
+        }
+    }
+
+    private func caption(_ status: SyncController.AppStatus) -> String {
+        guard status.enabled else { return "Not synced." }
+        if status.inMeeting {
+            guard status.keptInStep else {
+                return "In a meeting · not kept in step: another app joined a meeting more recently."
+            }
+            switch status.agrees {
+            case true?: return "In a meeting · in sync."
+            case false?: return "In a meeting · shows \(status.shows == true ? "muted" : "live"), "
+                + "microphone \(status.shows == true ? "live" : "muted")."
+            case nil: return "In a meeting."
+            }
+        }
+        return status.running ? "Running · no meeting detected." : "Not running."
+    }
+}
+
 // MARK: - Sound
 
 struct SoundPane: View {
@@ -403,8 +457,8 @@ struct PermissionsPane: View {
                              + "choose Quit & Reopen.")
             }
             SettingRow(title: "Accessibility",
-                       caption: "For Teams sync: to press and read the Mute button in "
-                           + "Microsoft Teams.") {
+                       caption: "For meeting app sync: to press and read the Mute button "
+                           + "in Teams and Zoom.") {
                 HStack(spacing: 10) {
                     PermissionBadge(allowed: model.accessibilityAllowed)
                     if !model.accessibilityAllowed {
@@ -436,7 +490,7 @@ struct TroubleshootingPane: View {
                        info: "For a microphone that is silent with nothing in macOS to "
                            + "explain it.\n\n"
                            + "Clears the mute on every input device, whatever put it there, "
-                           + "sets any input level left at zero back to full, and asks Teams "
+                           + "sets any input level left at zero back to full, and asks the meeting apps "
                            + "to unmute.") {
                 Button(model.forceUnmuteSent ? "Sent to Every Device" : "Force Unmute All") {
                     model.forceUnmute()

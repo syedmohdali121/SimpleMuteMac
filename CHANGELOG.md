@@ -10,6 +10,33 @@ TuanBT; its earlier history is in that repository.
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-11-27
+
+### Added
+- Zoom: SimpleMuteMac presses Zoom's **Meeting › Mute audio** / **Unmute audio** when you
+  mute or unmute, without opening the menu or bringing Zoom forward, and follows a mute
+  or unmute made inside Zoom.
+- Settings › Meeting Apps: a switch each for Teams and Zoom, both on, showing whether each
+  is running or in a meeting.
+- The menu says which meeting app you are in a meeting in, and whether it shows the same
+  mute as the microphone.
+
+### Changed
+- With Teams and Zoom both in a meeting, only the one that joined most recently is kept in
+  step; the microphone mute still covers both. When its meeting ends, the other app is
+  matched to the microphone and kept in step again.
+- A meeting that joins live while you are muted is now muted to match, rather than
+  unmuting you.
+- An app showing live is followed only if it was seen muted first; a "live" that was
+  never preceded by a mute, such as a press that never reached the app, keeps the mute
+  and plays the mute tone.
+- The welcome's step 4 and Settings › Permissions now say "meeting app sync" (Teams and
+  Zoom).
+
+### Fixed
+- Teams that follows the microphone's mute by itself — in one direction only, as Teams
+  26289 does — is no longer pressed on top of that and flipped back to live.
+
 ## [0.3.1] - 2026-11-27
 
 ### Changed
@@ -83,7 +110,8 @@ TuanBT; its earlier history is in that repository.
 ### Changed
 - Renamed from MacMute to SimpleMuteMac, with its own bundle identifier.
 
-[Unreleased]: https://github.com/syedmohdali121/SimpleMuteMac/compare/v0.3.1...HEAD
+[Unreleased]: https://github.com/syedmohdali121/SimpleMuteMac/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/syedmohdali121/SimpleMuteMac/compare/v0.3.1...v0.4.0
 [0.3.1]: https://github.com/syedmohdali121/SimpleMuteMac/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/syedmohdali121/SimpleMuteMac/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/syedmohdali121/SimpleMuteMac/compare/4be0879...v0.2.0

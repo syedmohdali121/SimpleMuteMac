@@ -1,0 +1,442 @@
+import AppKit
+import ApplicationServices
+import SimpleMuteCore
+
+/// How to find one meeting app's mute control through Accessibility. Queue confined:
+/// only ever called from its adapter's queue.
+protocol MuteControl: AnyObject {
+    var app: MeetingApp { get }
+    var process: AXApp { get }
+    /// What the log calls it, e.g. "teams".
+    var logName: String { get }
+    /// How long a press is given to show, with the app in front and behind another.
+    var settle: TimeInterval { get }
+    var backgroundSettle: TimeInterval { get }
+    /// The mute control, or nil when there is none: the app is not running or not in a
+    /// meeting. A scan can be slow; it is paced by the caller.
+    func find(in element: AXUIElement) -> AXUIElement?
+    /// Whether `label`, lowercased, is still the mute control's. A control found once is
+    /// read again from a cached element, which an app may reuse for something else.
+    func accepts(_ label: String) -> Bool
+}
+
+/// Reads and presses one meeting app's mute control through the Accessibility API.
+///
+/// Microsoft retired the local API that used to do this for Teams without any
+/// permission, and Zoom never had one, so this is the only way to make the app itself
+/// show the mute, and therefore the only way other people in a meeting see it rather
+/// than merely hearing silence. It always runs.
+///
+/// Without the permission it does nothing and muting is unaffected: the microphone is
+/// silenced by the audio device either way, which is the part that must never depend
+/// on a permission being granted.
+///
+/// It never runs on the main thread, never blocks a keypress, and never drives the
+/// menu bar icon. The icon follows the HAL, which is the layer that actually decides
+/// whether the microphone is live.
+///
+/// It works both ways. A command presses the control, and presses it again if the label
+/// shows the app did not follow. And for as long as anything has a microphone open the
+/// control is read twice a second, so a mute changed inside the app reaches this one.
+/// What each reading means is decided in `TeamsSync` and the `SyncCoordinator`; this
+/// type only talks to the app. The control's label names the action it performs, so a
+/// label containing "unmute" means the app is muted, for Teams ("unmute mic") and Zoom
+/// ("unmute audio") alike.
+final class MuteControlAdapter: MeetingSyncAdapter {
+
+    var app: MeetingApp { control.app }
+    var isRunning: Bool { control.process.isRunning }
+
+    /// How often the control is read while a microphone is open. From the cached element
+    /// that is two attribute reads; the scan that finds the element again runs far less
+    /// often, at the pace `TeamsSync.scanGap` sets.
+    private static let watchInterval: TimeInterval = 0.5
+    /// Scans in a row that found nothing before the app counts as out of its meeting.
+    /// One miss is not a leave: a busy app can fail to answer once.
+    private static let missesToLeave = 2
+    /// How long a command waits for a control that is not there before it is dropped:
+    /// long enough for a meeting that is joining to show its toolbar, short enough that
+    /// a command never reaches a meeting the user joins later.
+    private static let requestTTL: TimeInterval = 10
+
+    private let queue: DispatchQueue
+    // Everything below is queue confined.
+    private let control: MuteControl
+    private var log: String { control.logName }
+    private var name: String { control.app.displayName }
+    private var cachedButton: AXUIElement?
+    private var lastFailedScan = -TimeInterval.infinity
+    private var sync: TeamsSync
+    /// Scans in a row that found no control, and what was last reported to the main
+    /// thread about presence and state, so each change is reported once.
+    private var misses = 0
+    private var reported: Bool?? = nil
+    private var reportedSerial = -1
+    /// Bumped by every start and stop, so a tick left over from a watch that has ended
+    /// stops itself.
+    private var watch = 0
+    /// The latest press the main thread has told us about. It goes out with every
+    /// report, so a reading taken before a newer press is recognised there and dropped.
+    private var serial = 0
+    private var reportedMissing = false
+    /// Which watch a reading belongs to, on each side of the queue. The main thread
+    /// moves `mainSession` on at every start and stop, so a reading or check that was
+    /// already on its way when a call ended is dropped instead of acted on in the next.
+    private var mainSession = 0
+    /// Between `startWatching` and `stopWatching`, on the main thread.
+    private var watchingOnMain = false
+    private var session = 0
+    /// The caller's call this watch belongs to, sent back with every reading.
+    private var call = 0
+
+    var onChange: ((_ muted: Bool, _ serial: Int, _ call: Int, _ first: Bool) -> Void)?
+    var onGaveUp: ((_ target: Bool) -> Void)?
+    var onSeen: ((_ muted: Bool?, _ call: Int, _ serial: Int) -> Void)?
+
+    init(_ control: MuteControl) {
+        self.control = control
+        sync = TeamsSync(settle: control.settle, backgroundSettle: control.backgroundSettle)
+        queue = DispatchQueue(label: "io.github.syedmohdali121.simplemutemac.ax.\(control.logName)",
+                              qos: .userInitiated)
+    }
+
+    private var now: TimeInterval { ProcessInfo.processInfo.systemUptime }
+
+    /// Moves the app to where the user just sent the microphone. Fire and forget: returns
+    /// at once, and keeps at it in the background until the app shows it or gives up.
+    func setMuted(_ muted: Bool, serial: Int) {
+        guard AX.isTrusted else {
+            Log.write("\(log): no Accessibility permission, button not touched")
+            return
+        }
+        queue.async { [weak self] in
+            guard let self else { return }
+            self.serial = serial
+            self.sync.ask(muted, serial: serial, at: self.now, inBackground: self.inBackground)
+            self.reportedMissing = false
+            self.deliver()
+        }
+    }
+
+    /// Something opened a microphone. Reads the button until `stopWatching`. Calling it
+    /// again while watching does nothing: a new session would orphan the watch already
+    /// running, whose readings would then all be dropped as stale.
+    ///
+    /// `serial` is the caller's latest press. Readings carry it, and the caller drops
+    /// any that do not match: presses made while Accessibility was missing never
+    /// reached here, so without it every reading would look stale.
+    func startWatching(serial latest: Int, call: Int) {
+        guard AX.isTrusted, !watchingOnMain else { return }
+        watchingOnMain = true
+        mainSession += 1
+        let session = mainSession
+        queue.async { [weak self] in
+            guard let self, !self.sync.isWatching else { return }
+            self.session = session
+            self.call = call
+            self.serial = max(self.serial, latest)
+            self.sync.begin(at: self.now)
+            self.watch += 1
+            // A call starting is exactly what a scan that failed a moment ago would hide.
+            self.lastFailedScan = -.infinity
+            let watch = self.watch
+            // The meeting toolbar is not there the instant capture starts.
+            self.queue.asyncAfter(deadline: .now() + 0.4) { [weak self] in self?.tick(watch) }
+        }
+    }
+
+    /// A command this app is not told: its readings must still carry the new number, or
+    /// every one would be dropped as stale. A request of its own not yet pressed is about
+    /// a microphone that has moved on since, and is dropped.
+    func adopt(serial: Int) {
+        queue.async { [weak self] in
+            guard let self else { return }
+            self.serial = max(self.serial, serial)
+            self.sync.cancelUnpressed()
+        }
+    }
+
+    /// The app is no longer kept in step: the request it was working on, presses and
+    /// retries included, is dropped, and its readings carry the new number.
+    func release(serial: Int) {
+        queue.async { [weak self] in
+            guard let self else { return }
+            self.serial = max(self.serial, serial)
+            self.sync.cancel()
+        }
+    }
+
+    /// Nothing has had a microphone open for a while: the call is over, or the app is no
+    /// longer synced. A request made outside a call, such as Force Unmute All, has no
+    /// watch to end, but is dropped all the same, so a retry never presses the app.
+    func stopWatching() {
+        watchingOnMain = false
+        mainSession += 1
+        queue.async { [weak self] in
+            guard let self else { return }
+            self.sync.cancel()
+            guard self.sync.isWatching else { return }
+            self.sync.end()
+            self.watch += 1
+            self.misses = 0
+            self.reported = nil
+        }
+    }
+
+    /// Reads the app for a decision about a microphone whose mute just changed underneath
+    /// this one. Tries at each delay in turn, since the label flips some time after the
+    /// app does and the control may not be there yet; `.unknown` when it never turns up.
+    /// The completion runs on the main queue.
+    ///
+    /// A plain read: it reports what the app shows, and leaves telling a change made in
+    /// the app from a first reading to the watch, which sees every reading in order.
+    ///
+    /// Answers `.pressing` while a press of ours is on its way: that press is what the app
+    /// is about to show, whatever it shows this instant, and it may well be what moved the
+    /// device. A press still waiting for a control to appear is delivered if the control
+    /// is there now, and answers `.pressing` too.
+    func check(after delays: [TimeInterval], _ completion: @escaping (MeetingReading) -> Void) {
+        guard AX.isTrusted else {
+            DispatchQueue.main.async { completion(.unknown) }
+            return
+        }
+        let asked = mainSession
+        let current: (MeetingReading) -> Void = { [weak self] reading in
+            guard let self, asked == self.mainSession else { return }
+            completion(reading)
+        }
+        queue.async { [weak self] in
+            guard let self else { return }
+            self.attemptCheck(delays[...], watch: self.watch, current)
+        }
+    }
+
+    // MARK: - Work, entirely off the main thread
+
+    /// Moves Teams toward the standing request, or leaves the request standing for the
+    /// watch to deliver once the button can be found.
+    private func deliver() {
+        guard let request = sync.request else { return }
+        // Too old to press into whatever meeting is there now, found or not.
+        if sync.expire(at: now, after: Self.requestTTL) {
+            Log.write("\(log): request \(Int(Self.requestTTL)) s old and never pressed, dropping it")
+            return
+        }
+        let wait = sync.wait(at: now)
+        guard wait == 0 else {
+            // A press is still settling and its label has not flipped. Reading it now is
+            // how two presses 8 ms apart used to undo each other.
+            schedule(after: wait, for: request.serial)
+            return
+        }
+        guard let found = currentButton(scanGap: sync.scanGap(at: now)) else {
+            if !reportedMissing {
+                reportedMissing = true
+                Log.write("\(log): no mute button found (no call, or \(name) not running)")
+            }
+            return
+        }
+        let (button, label) = found
+        // The label names the action the button performs, so "unmute mic" means Teams
+        // is currently muted.
+        let teamsMuted = label.contains("unmute")
+        let waited = sync.followsDevice(toward: request.target)
+        let moving = sync.inFlight(at: now)
+        let step = sync.read(teamsMuted, at: now)
+        if sync.followsDevice(toward: request.target) && !waited {
+            Log.write("\(log): \(name) follows the microphone's own \(request.target ? "mute" : "unmute") "
+                      + "this call, waiting for it before pressing from now on")
+        }
+        switch step {
+        case .settled(let pressed):
+            if pressed {
+                Log.write("\(log): after press shows \"\(label)\"")
+            } else if waited {
+                Log.write("\(log): shows \"\(label)\", followed the microphone by itself, not pressed")
+            } else {
+                Log.write("\(log): shows \"\(label)\", already \(Self.state(teamsMuted)), not pressed")
+            }
+        case .gaveUp(let target):
+            Log.write("\(log): ⚠︎ still shows \"\(label)\" after \(TeamsSync.maxPresses) presses, giving up")
+            DispatchQueue.main.async { [weak self] in self?.onGaveUp?(target) }
+        case .press:
+            if request.presses > 0 {
+                Log.write("\(log): shows \"\(label)\" ⚠︎ \(name) did NOT follow, pressing again")
+            } else if let heading = moving, heading != request.target, !waited {
+                Log.write("\(log): last press is still moving \(name) to \(Self.state(heading)), "
+                          + "label \"\(label)\" is not to be trusted yet, pressing at once")
+            } else if waited {
+                Log.write("\(log): shows \"\(label)\", did not follow the microphone this time, pressing")
+            }
+            press(button, label, serial: request.serial)
+        case .nothing, .changed:
+            break
+        }
+    }
+
+    private func press(_ button: AXUIElement, _ label: String, serial: Int) {
+        let result = AXUIElementPerformAction(button, kAXPressAction as CFString)
+        let background = inBackground
+        let pressedAt = now
+        sync.pressed(at: pressedAt, inBackground: background, landed: result == .success)
+        if result == .success {
+            Log.write("\(log): pressed \"\(label)\"" + (background ? " with \(name) in the background" : ""))
+        } else {
+            Log.write("\(log): press on \"\(label)\" FAILED (AXError \(result.rawValue))")
+            cachedButton = nil
+        }
+        // Whether Teams followed is read once the label has had time to flip, and the
+        // button is pressed again if it did not.
+        schedule(after: sync.wait(at: pressedAt), for: serial)
+    }
+
+    private func schedule(after delay: TimeInterval, for serial: Int) {
+        queue.asyncAfter(deadline: .now() + delay) { [weak self] in
+            guard let self, self.sync.request?.serial == serial else { return }
+            self.deliver()
+        }
+    }
+
+    private func tick(_ watch: Int) {
+        guard watch == self.watch, sync.isWatching else { return }
+        defer {
+            queue.asyncAfter(deadline: .now() + Self.watchInterval) { [weak self] in self?.tick(watch) }
+        }
+        // A press waiting to be delivered has the button until it lands or gives up.
+        guard sync.request == nil else { return deliver() }
+        guard sync.wait(at: now) == 0,
+              let found = currentButton(scanGap: sync.scanGap(at: now)) else { return }
+        let label = found.1
+        guard case .changed(let muted, let first) = sync.read(label.contains("unmute"), at: now)
+        else { return }
+        Log.write(first ? "\(log): first reading \"\(label)\" -> \(name) is \(Self.state(muted))"
+                        : "\(log): now shows \"\(label)\", changed inside \(name)")
+        let serial = self.serial
+        let session = self.session
+        let call = self.call
+        DispatchQueue.main.async { [weak self] in
+            guard let self, session == self.mainSession else { return }
+            self.onChange?(muted, serial, call, first)
+        }
+    }
+
+    /// `watch` is the watch the check was asked during. Once a call starts or ends, a
+    /// retry still pending stops before it reads Teams: a reading it took would count
+    /// as the next call's first, which the watch would then never report.
+    private func attemptCheck(_ delays: ArraySlice<TimeInterval>, watch: Int,
+                              _ completion: @escaping (MeetingReading) -> Void) {
+        guard let delay = delays.first else {
+            Log.write("\(log): checked, no mute button to read")
+            DispatchQueue.main.async { completion(.unknown) }
+            return
+        }
+        queue.asyncAfter(deadline: .now() + delay) { [weak self] in
+            guard let self, watch == self.watch else { return }
+            let pressing = { DispatchQueue.main.async { completion(.pressing) } }
+            // An expired request is no press on its way; answer with a plain read instead.
+            if self.sync.expire(at: self.now, after: Self.requestTTL) {
+                Log.write("\(log): request \(Int(Self.requestTTL)) s old and never pressed, dropping it")
+            }
+            if let request = self.sync.request {
+                guard request.presses == 0 else { return pressing() }
+                if let found = self.currentButton(scanGap: 0) {
+                    self.deliver()
+                    // Still a request, or a press just made: on its way. Otherwise it
+                    // expired or was already shown, and the read stands as the answer.
+                    if self.sync.request != nil || self.sync.wait(at: self.now) > 0 { return pressing() }
+                    let muted = found.1.contains("unmute")
+                    Log.write("\(log): checked, shows \"\(found.1)\"")
+                    DispatchQueue.main.async { completion(muted ? .muted : .live) }
+                    return
+                }
+            } else if self.sync.wait(at: self.now) > 0 {
+                return pressing()
+            } else if let found = self.currentButton(scanGap: 0) {
+                let muted = found.1.contains("unmute")
+                Log.write("\(log): checked, shows \"\(found.1)\"")
+                DispatchQueue.main.async { completion(muted ? .muted : .live) }
+                return
+            }
+            self.attemptCheck(delays.dropFirst(), watch: watch, completion)
+        }
+    }
+
+    /// The button and what it says: from the cached element while it still answers,
+    /// otherwise from a scan, as long as the last scan that came back empty is at least
+    /// `scanGap` old.
+    ///
+    /// Every look that reached the app is also reported as presence: what the control
+    /// shows, or that a scan found none.
+    private func currentButton(scanGap: TimeInterval) -> (AXUIElement, String)? {
+        if let cached = cachedButton {
+            if let text = label(of: cached), control.accepts(text) {
+                report(text.contains("unmute"))
+                return (cached, text)
+            }
+            cachedButton = nil
+        }
+        // A control that was there a moment ago is looked for again at once, so a meeting
+        // left is noticed within a second rather than at the pace of an idle scan.
+        let wasPresent = reported.map { $0 != nil } ?? false
+        guard now - lastFailedScan >= (wasPresent ? 0 : scanGap) else { return nil }
+        guard let found = scan(), let text = label(of: found) else {
+            lastFailedScan = now
+            report(nil)
+            return nil
+        }
+        cachedButton = found
+        Log.write("\(log): found mute button \"\(text)\" in pid \(control.process.pid)")
+        report(text.contains("unmute"))
+        return (found, text)
+    }
+
+    private static func state(_ muted: Bool) -> String { muted ? "muted" : "live" }
+
+    /// Whether the app is behind another, where it may show a press late. Being the app
+    /// in front stands in for its meeting window being on screen, so an app in plain view
+    /// next to the one in front is only given longer than it needs.
+    private var inBackground: Bool { !control.process.isFrontmost }
+
+    private func scan() -> AXUIElement? {
+        guard let found = control.process.current() else { return nil }
+        if found.isNew { cachedButton = nil }
+        return control.find(in: found.element)
+    }
+
+    private func label(of element: AXUIElement) -> String? { AX.label(of: element) }
+
+    // MARK: - Presence
+
+    /// Tells the main thread what the app shows, or that its control is gone, when that
+    /// changes. A control missing from one scan is not yet a meeting left.
+    private func report(_ muted: Bool?) {
+        if muted == nil {
+            misses += 1
+            // Quitting is a leave at once; a control not answering once is not.
+            guard misses >= Self.missesToLeave || !control.process.isRunning else { return }
+        } else {
+            misses = 0
+        }
+        // Sent again under a new command, so the mute it shows counts as seen under it.
+        guard reported != .some(muted) || (muted != nil && reportedSerial != serial) else { return }
+        let wasPresent = reported.map { $0 != nil } ?? false
+        reported = .some(muted)
+        reportedSerial = serial
+        // Only a control that was there and is gone is a meeting left. One that has not
+        // shown up yet is a meeting still joining, and keeps the command waiting for it.
+        if muted == nil, wasPresent, sync.isWatching {
+            // Out of its meeting while the microphone stays open: the next meeting starts
+            // from nothing, and no command asked of this one carries into it.
+            Log.write("\(log): mute button gone, \(name) is out of its meeting")
+            sync.restart(at: now)
+            cachedButton = nil
+        }
+        let session = self.session
+        let call = self.call
+        let serial = self.serial
+        DispatchQueue.main.async { [weak self] in
+            guard let self, session == self.mainSession else { return }
+            self.onSeen?(muted, call, serial)
+        }
+    }
+}
