@@ -325,9 +325,15 @@ final class MuteControlAdapter: MeetingSyncAdapter {
             }
             if let request = self.sync.request {
                 guard request.presses == 0 else { return pressing() }
-                if self.currentButton(scanGap: 0) != nil {
+                if let found = self.currentButton(scanGap: 0) {
                     self.deliver()
-                    return pressing()
+                    // Still a request, or a press just made: on its way. Otherwise it
+                    // expired or was already shown, and the read stands as the answer.
+                    if self.sync.request != nil || self.sync.wait(at: self.now) > 0 { return pressing() }
+                    let muted = found.1.contains("unmute")
+                    Log.write("\(log): checked, shows \"\(found.1)\"")
+                    DispatchQueue.main.async { completion(muted ? .muted : .live) }
+                    return
                 }
             } else if self.sync.wait(at: self.now) > 0 {
                 return pressing()
