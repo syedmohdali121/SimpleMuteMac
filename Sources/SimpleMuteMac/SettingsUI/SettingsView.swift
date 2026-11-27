@@ -494,11 +494,10 @@ struct AboutPane: View {
                 SettingRow(title: "What's new") {
                     Button("Changelog") { model.open(AppInfo.changelog) }
                 }
-                SettingRow(title: "License", caption: "MIT. Based on MacMute by TuanBT.") {
-                    HStack {
-                        Button("MacMute") { model.open(AppInfo.upstream) }
-                        Button("License") { model.open(AppInfo.license) }
-                    }
+                // The MIT notice travels with the app, which does not bundle LICENSE.
+                SettingRow(title: "License",
+                           caption: "MIT License · © 2026 TuanBT, Syed Mohammad Ali") {
+                    Button("View") { model.open(AppInfo.license) }
                 }
             } header: {
                 GroupTitle("Links")

@@ -20,7 +20,7 @@ TuanBT; its earlier history is in that repository.
   stays).
 - Settings › Permissions: whether Input Monitoring and Accessibility are allowed, with a
   button for each.
-- Settings › About: version, source code, changelog, license and credits. Checking for
+- Settings › About: version, source code, changelog and the license notice. Checking for
   updates is shown as coming soon.
 
 ### Changed
