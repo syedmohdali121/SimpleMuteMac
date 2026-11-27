@@ -23,7 +23,8 @@ TuanBT; its earlier history is in that repository.
 
 ### Changed
 - With Teams and Zoom both in a meeting, only the one that joined most recently is kept in
-  step; the microphone mute still covers both.
+  step; the microphone mute still covers both. When its meeting ends, the other app is
+  matched to the microphone and kept in step again.
 - A meeting that joins live while you are muted is now muted to match, rather than
   unmuting you.
 - An app showing live is followed only if it was seen muted first; a "live" that was
