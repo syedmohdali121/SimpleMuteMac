@@ -15,8 +15,9 @@ TuanBT; its earlier history is in that repository.
 ### Added
 - Single-key mute: tap Right Option or Right Command on its own to mute or unmute, as
   well as the shortcut. Used with another key, a click, a drag, a scroll or a media key
-  it stays an ordinary modifier. Off by default.
-- Hold to Talk for the single key, as its own option, off by default.
+  it stays an ordinary modifier and does not toggle mute. Off by default.
+- Hold to Talk for the single key, as its own option, off by default. Once a hold has
+  started, pressing another key does not end it; letting go does.
 - Input Monitoring is explained before macOS asks, and only requested when a single key
   is chosen. The shortcut keeps working without it.
 - Settings shows a warning when the shortcut could not be registered.
@@ -31,7 +32,9 @@ TuanBT; its earlier history is in that repository.
 ### Added
 - The menu bar icon only appears while an app is using the microphone, or while
   something is still muted.
-- A mute is cleared about five seconds after the last app stops using the microphone.
+- When a call ends, the mute it left behind is cleared about five seconds after macOS
+  confirms nothing is using the microphone. A device that was already muted before the
+  call stays muted, and so does a mute set after the call ended.
 - Opening the app again, from Spotlight or a second launch, brings up Settings.
 - Settings is a normal window, with a Dock icon only while it is open, a Change
   Shortcut button, Launch at Login and Quit.

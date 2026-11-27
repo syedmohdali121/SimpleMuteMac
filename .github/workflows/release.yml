@@ -1,15 +1,11 @@
 name: Release
 
-# Runs when a vX.Y.Z tag is pushed. The tag must match the VERSION file, and the
-# release notes come from that version's section in CHANGELOG.md.
+# Runs only when a vX.Y.Z tag is pushed, so the binaries always come from the tagged
+# commit; to retry a failed run, use "Re-run jobs". The tag must match the VERSION file,
+# and the release notes come from that version's section in CHANGELOG.md.
 on:
   push:
     tags: ['v*']
-  workflow_dispatch:
-    inputs:
-      version:
-        description: 'Version to release; must match VERSION on the chosen ref, e.g. 0.2.0'
-        required: true
 
 permissions:
   contents: write
@@ -23,12 +19,11 @@ jobs:
       - name: Check version
         id: v
         env:
-          REQUESTED: ${{ github.event_name == 'workflow_dispatch' && inputs.version || github.ref_name }}
+          TAG: ${{ github.ref_name }}
         run: |
-          REQUESTED="${REQUESTED#v}"
           VERSION="$(tr -d '[:space:]' < VERSION)"
-          if [[ "$REQUESTED" != "$VERSION" ]]; then
-            echo "::error::Requested version $REQUESTED does not match VERSION ($VERSION). Bump VERSION in a PR, merge it, then tag that commit."
+          if [[ "$TAG" != "v$VERSION" ]]; then
+            echo "::error::Tag $TAG does not match VERSION ($VERSION). Bump VERSION in a PR, merge it, then tag that commit."
             exit 1
           fi
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
@@ -81,8 +76,16 @@ jobs:
           TAG: v${{ steps.v.outputs.version }}
           TITLE: SimpleMuteMac ${{ steps.v.outputs.version }} (build ${{ steps.v.outputs.build }})
         run: |
-          gh release delete "$TAG" --yes 2>/dev/null || true
-          gh release create "$TAG" --target "$GITHUB_SHA" \
+          # A published release is never replaced: changed binaries need a new version.
+          # A draft left behind by a failed run is deleted and created again.
+          DRAFT="$(gh release view "$TAG" --json isDraft --jq .isDraft 2>/dev/null || echo none)"
+          if [[ "$DRAFT" == "false" ]]; then
+            echo "::error::Release $TAG is already published. Release a new version instead."
+            exit 1
+          elif [[ "$DRAFT" == "true" ]]; then
+            gh release delete "$TAG" --yes
+          fi
+          gh release create "$TAG" \
             --title "$TITLE" \
             --notes-file notes.md \
             dist/*.dmg dist/*.zip dist/*.pkg
