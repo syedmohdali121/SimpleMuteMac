@@ -285,8 +285,10 @@ struct GeneralPane: View {
 
             Section {
                 SettingRow(title: "Hold the shortcut",
-                           caption: "Hold \(model.shortcut.displayString) to talk while muted, "
-                               + "or to mute while live; tap to toggle as usual.") {
+                           caption: "Hold \(model.shortcut.displayString) to talk while muted.",
+                           info: "Tap to toggle, as usual. Hold and the microphone only "
+                               + "changes while the keys are down: push-to-talk while muted, "
+                               + "push-to-mute while live.") {
                     RowSwitch(title: "Hold the shortcut", isOn: Binding(
                         get: { model.holdToTalk }, set: { model.setHoldToTalk($0) }))
                 }
