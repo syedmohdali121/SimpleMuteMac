@@ -19,7 +19,7 @@ final class SettingsPaneTests: XCTestCase {
     func testUnregisteredShortcutWinsOverTheLastPane() {
         let pane = SettingsPane.initial(last: "about", shortcutRegistered: false,
                                         singleKeyNeedsPermission: false)
-        XCTAssertEqual(pane, .keys)
+        XCTAssertEqual(pane, .general)
     }
 
     func testMissingPermissionOpensPermissions() {
@@ -28,19 +28,19 @@ final class SettingsPaneTests: XCTestCase {
         XCTAssertEqual(pane, .permissions)
     }
 
-    func testKeysComesBeforePermissionsWhenBothNeedAttention() {
-        let pane = SettingsPane.initial(last: "general", shortcutRegistered: false,
+    func testGeneralComesBeforePermissionsWhenBothNeedAttention() {
+        let pane = SettingsPane.initial(last: "sound", shortcutRegistered: false,
                                         singleKeyNeedsPermission: true)
-        XCTAssertEqual(pane, .keys)
+        XCTAssertEqual(pane, .general)
         XCTAssertEqual(SettingsPane.needingAttention(shortcutRegistered: false,
                                                      singleKeyNeedsPermission: true),
-                       [.keys, .permissions])
+                       [.general, .permissions])
     }
 
-    func testUnwatchableSingleKeyNeedsKeys() {
+    func testUnwatchableSingleKeyNeedsGeneral() {
         XCTAssertEqual(SettingsPane.needingAttention(shortcutRegistered: true,
                                                      singleKeyNeedsPermission: false,
-                                                     singleKeyUnavailable: true), [.keys])
+                                                     singleKeyUnavailable: true), [.general])
     }
 
     func testWelcomeOnlyOnAManualLaunchUntilSeen() {

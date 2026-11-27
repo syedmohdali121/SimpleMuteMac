@@ -148,15 +148,14 @@ calls; everything set once and then left alone lives in **Settings…**
 | **Settings…** | The window below |
 | **About SimpleMuteMac** | Opens **Settings › About** |
 
-**Settings** is a window with a sidebar, like System Settings. It opens where you left
+**Settings** is a window with a sidebar, like System Settings, with the app's icon and version at the top. It opens where you left
 it, unless something needs fixing: then it opens on that pane, which is marked with an
 orange dot. **Quit SimpleMuteMac** sits at the bottom of the sidebar, the way out while
 the menu bar icon is hidden. ⓘ buttons explain the less obvious settings.
 
 | Pane | What is there |
 |---|---|
-| **General** | What the shortcut does, Launch at Login, Show Welcome Again |
-| **Keys** | **Mute shortcut**: click **Change…**, then press any key combination, with a live modifier preview; Esc cancels; **Reset** goes back to ⌃⌥⌘M. ⌘W and ⌘Q cannot be bound. A red line says so if the shortcut could not be registered. **Single key**: None, Right Option or Right Command, tapped alone to mute or unmute; a row appears if it needs Input Monitoring. **Hold to Talk**: tap to toggle; hold to change the mic only while the key is down, for the shortcut and, separately, the single key. The single key is off by default: a modifier held while deciding on a shortcut would otherwise open a muted mic after 0.4 s |
+| **General** | **Mute shortcut**: click **Change…**, then press any key combination, with a live modifier preview; Esc cancels; **Reset** goes back to ⌃⌥⌘M. ⌘W and ⌘Q cannot be bound. A red line says so if the shortcut could not be registered. **Single key**: None, Right Option or Right Command, tapped alone to mute or unmute; a row appears if it needs Input Monitoring. **Hold to Talk**: tap to toggle; hold to change the mic only while the key is down, for the shortcut and, separately, the single key. The single key is off by default: a modifier held while deciding on a shortcut would otherwise open a muted mic after 0.4 s. Also **Launch at Login** and **Show Welcome Again** |
 | **Sound** | The feedback sound (Off, Click, Soft, Marimba, Chime), with a Preview button |
 | **Permissions** | Whether Input Monitoring and Accessibility are allowed, each with a button to allow it |
 | **Troubleshooting** | **Force Unmute All Devices** clears the mute on every input device, whatever put it there, sets any input level left at zero back to full, and asks Teams to unmute — the escape hatch for a microphone that is silent with nothing in macOS to explain it. The log file, **Show in Finder** and **Report a Problem…** |

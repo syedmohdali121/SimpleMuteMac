@@ -24,8 +24,8 @@ TuanBT; its earlier history is in that repository.
   updates is shown as coming soon.
 
 ### Changed
-- Settings is now a resizable window with a sidebar, like System Settings: General,
-  Keys, Sound, Permissions, Troubleshooting and About. It remembers its size and the
+- Settings is now a resizable window with a sidebar, like System Settings: General
+  (keys, Hold to Talk, Launch at Login), Sound, Permissions, Troubleshooting and About. It remembers its size and the
   last pane, and opens on a pane that needs attention, marked with an orange dot.
 - Longer explanations moved behind ⓘ buttons; warnings only appear when something needs
   fixing.

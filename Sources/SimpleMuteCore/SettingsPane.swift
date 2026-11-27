@@ -1,22 +1,22 @@
 /// The panes of the Settings window, in sidebar order.
 public enum SettingsPane: String, CaseIterable, Codable, Sendable {
-    case general, keys, sound, permissions, troubleshooting, about
+    case general, sound, permissions, troubleshooting, about
 
     /// Panes with something the user has to act on: the shortcut is not registered or
-    /// the single key cannot be watched (Keys), or the chosen single key is missing
+    /// the single key cannot be watched (General), or the chosen single key is missing
     /// Input Monitoring (Permissions).
     public static func needingAttention(shortcutRegistered: Bool,
                                         singleKeyNeedsPermission: Bool,
                                         singleKeyUnavailable: Bool = false) -> [SettingsPane] {
         var panes: [SettingsPane] = []
-        if !shortcutRegistered || singleKeyUnavailable { panes.append(.keys) }
+        if !shortcutRegistered || singleKeyUnavailable { panes.append(.general) }
         if singleKeyNeedsPermission { panes.append(.permissions) }
         return panes
     }
 
     /// The pane Settings opens on when nothing asked for a particular one: the first
     /// pane that needs attention, otherwise the one used last. `last` is the stored raw
-    /// value; a missing or unknown one, from a later version, falls back to General.
+    /// value; a missing or unknown one, from another version, falls back to General.
     public static func initial(last: String?, shortcutRegistered: Bool,
                                singleKeyNeedsPermission: Bool,
                                singleKeyUnavailable: Bool = false) -> SettingsPane {

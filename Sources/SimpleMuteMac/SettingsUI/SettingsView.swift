@@ -5,7 +5,6 @@ extension SettingsPane {
     var title: String {
         switch self {
         case .general: return "General"
-        case .keys: return "Keys"
         case .sound: return "Sound"
         case .permissions: return "Permissions"
         case .troubleshooting: return "Troubleshooting"
@@ -15,12 +14,22 @@ extension SettingsPane {
 
     var symbol: String {
         switch self {
-        case .general: return "gearshape"
-        case .keys: return "keyboard"
-        case .sound: return "speaker.wave.2"
-        case .permissions: return "lock.shield"
-        case .troubleshooting: return "wrench.and.screwdriver"
-        case .about: return "info.circle"
+        case .general: return "gearshape.fill"
+        case .sound: return "speaker.wave.2.fill"
+        case .permissions: return "hand.raised.fill"
+        case .troubleshooting: return "wrench.and.screwdriver.fill"
+        case .about: return "info.circle.fill"
+        }
+    }
+
+    /// The tile behind the symbol, as in System Settings.
+    var tint: Color {
+        switch self {
+        case .general: return .gray
+        case .sound: return .pink
+        case .permissions: return .green
+        case .troubleshooting: return .orange
+        case .about: return .blue
         }
     }
 }
@@ -42,36 +51,68 @@ struct SettingsView: View {
         List(selection: Binding<SettingsPane?>(
             get: { model.pane },
             set: { if let pane = $0 { model.pane = pane } })) {
-            ForEach(SettingsPane.allCases, id: \.self) { pane in
-                HStack {
-                    Label(pane.title, systemImage: pane.symbol)
-                    Spacer()
-                    if model.needingAttention.contains(pane) {
-                        Circle()
-                            .fill(Color.orange)
-                            .frame(width: 8, height: 8)
-                            .accessibilityLabel("Needs attention")
+            Section {
+                ForEach(SettingsPane.allCases, id: \.self) { pane in
+                    HStack(spacing: 8) {
+                        Image(systemName: pane.symbol)
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundColor(.white)
+                            .frame(width: 22, height: 22)
+                            .background(RoundedRectangle(cornerRadius: 6).fill(pane.tint.gradient))
+                        Text(pane.title)
+                        Spacer()
+                        if model.needingAttention.contains(pane) {
+                            Circle()
+                                .fill(Color.orange)
+                                .frame(width: 8, height: 8)
+                                .accessibilityLabel("Needs attention")
+                        }
                     }
+                    .tag(pane)
                 }
-                .tag(pane)
+            } header: {
+                brand
             }
         }
         .listStyle(.sidebar)
-        .navigationSplitViewColumnWidth(min: 180, ideal: 200, max: 260)
+        .navigationSplitViewColumnWidth(min: 190, ideal: 210, max: 260)
         .safeAreaInset(edge: .bottom) {
-            Button("Quit SimpleMuteMac") { NSApp.terminate(nil) }
+            VStack(spacing: 0) {
+                Divider()
+                Button { NSApp.terminate(nil) } label: {
+                    Label("Quit SimpleMuteMac", systemImage: "power")
+                }
                 .buttonStyle(.borderless)
                 .foregroundColor(.secondary)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 16)
                 .padding(.vertical, 12)
+            }
         }
+    }
+
+    /// The app's icon, name and version, at the top of the sidebar.
+    private var brand: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Image(nsImage: NSApp.applicationIconImage)
+                .resizable()
+                .frame(width: 56, height: 56)
+                .accessibilityHidden(true)
+            Text("SimpleMuteMac")
+                .font(.headline)
+                .foregroundColor(.primary)
+            Text("Version \(AppInfo.version)")
+                .font(.callout)
+                .foregroundColor(.secondary)
+        }
+        .textCase(nil)
+        .padding(.top, 4)
+        .padding(.bottom, 10)
     }
 
     @ViewBuilder private var detail: some View {
         switch model.pane {
         case .general: GeneralPane(model: model)
-        case .keys: KeysPane(model: model)
         case .sound: SoundPane(model: model)
         case .permissions: PermissionsPane(model: model)
         case .troubleshooting: TroubleshootingPane(model: model)
@@ -82,6 +123,7 @@ struct SettingsView: View {
 
 // MARK: - General
 
+/// Everything most people ever change: the keys, and whether the app starts at login.
 struct GeneralPane: View {
     @ObservedObject var model: SettingsModel
 
@@ -91,32 +133,14 @@ struct GeneralPane: View {
                 Text("Press \(model.shortcut.displayString) to mute or unmute from any app. "
                      + "Closing this window leaves SimpleMuteMac running.")
                     .fixedSize(horizontal: false, vertical: true)
+            } footer: {
                 Text("The menu bar icon only appears while an app is using the microphone, "
                      + "or while something is muted. To come back here, open SimpleMuteMac "
                      + "again from Spotlight or Applications.")
-                    .font(.callout)
-                    .foregroundColor(.secondary)
+                    .font(.callout).foregroundColor(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            Section {
-                Toggle("Launch at Login", isOn: Binding(
-                    get: { model.launchAtLogin }, set: { model.setLaunchAtLogin($0) }))
-                LabeledContent("Welcome") {
-                    Button("Show Welcome Again") { model.showWelcome() }
-                }
-            }
-        }
-        .formStyle(.grouped)
-    }
-}
 
-// MARK: - Keys
-
-struct KeysPane: View {
-    @ObservedObject var model: SettingsModel
-
-    var body: some View {
-        Form {
             Section {
                 LabeledContent("Mute shortcut") { ShortcutField(model: model) }
                 if !model.shortcutRegistered {
@@ -124,12 +148,6 @@ struct KeysPane: View {
                                  + "macOS or another app already uses it. Choose another.",
                                  color: .red)
                 }
-            } footer: {
-                Text("Works from any app. Needs at least one modifier, or a function key.")
-                    .font(.callout).foregroundColor(.secondary)
-            }
-
-            Section {
                 Picker(selection: Binding(get: { model.singleKey },
                                           set: { model.setSingleKey($0) })) {
                     Text("None").tag(SingleKey?.none)
@@ -149,6 +167,11 @@ struct KeysPane: View {
                     }
                 }
                 singleKeyStatus
+            } footer: {
+                Text("The shortcut works from any app and needs at least one modifier, or a "
+                     + "function key.")
+                    .font(.callout).foregroundColor(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
 
             Section {
@@ -172,6 +195,14 @@ struct KeysPane: View {
                      + "key is down: push-to-talk while muted, push-to-mute while live.")
                     .font(.callout).foregroundColor(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
+            }
+
+            Section {
+                Toggle("Launch at Login", isOn: Binding(
+                    get: { model.launchAtLogin }, set: { model.setLaunchAtLogin($0) }))
+                LabeledContent("Welcome") {
+                    Button("Show Welcome Again") { model.showWelcome() }
+                }
             }
         }
         .formStyle(.grouped)
