@@ -68,6 +68,8 @@ final class TeamsAccessibility {
     /// moves `mainSession` on at every start and stop, so a reading or check that was
     /// already on its way when a call ended is dropped instead of acted on in the next.
     private var mainSession = 0
+    /// Between `startWatching` and `stopWatching`, on the main thread.
+    private var watchingOnMain = false
     private var session = 0
 
     /// Teams showed something it was not asked to: a change made inside Teams, or the
@@ -98,9 +100,12 @@ final class TeamsAccessibility {
         }
     }
 
-    /// Something opened a microphone. Reads the button until `stopWatching`.
+    /// Something opened a microphone. Reads the button until `stopWatching`. Calling it
+    /// again while watching does nothing: a new session would orphan the watch already
+    /// running, whose readings would then all be dropped as stale.
     func startWatching() {
-        guard Self.isTrusted else { return }
+        guard Self.isTrusted, !watchingOnMain else { return }
+        watchingOnMain = true
         mainSession += 1
         let session = mainSession
         queue.async { [weak self] in
@@ -118,6 +123,7 @@ final class TeamsAccessibility {
 
     /// Nothing has had a microphone open for a while: the call is over.
     func stopWatching() {
+        watchingOnMain = false
         mainSession += 1
         queue.async { [weak self] in
             guard let self, self.sync.isWatching else { return }

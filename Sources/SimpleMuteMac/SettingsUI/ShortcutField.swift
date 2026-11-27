@@ -127,10 +127,11 @@ final class ShortcutRecording: ObservableObject {
         endListening()
         display = .captured(shortcut.displayString)
         // One turn later, so an alert saying the shortcut is taken is not run from
-        // inside the event monitor. The single key stays suspended until then.
+        // inside the event monitor. The single key is resumed first: nothing is being
+        // recorded any more, and the alert may sit there while the user is in a call.
         DispatchQueue.main.async { [weak self, weak model] in
-            let applied = model?.setShortcut(shortcut) ?? false
             model?.setRecording(false)
+            let applied = model?.setShortcut(shortcut) ?? false
             guard let self else { return }
             guard applied else {
                 self.display = .idle

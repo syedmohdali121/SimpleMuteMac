@@ -61,7 +61,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// latest one is about a state the user has already moved on from, and is dropped.
     private var teamsSerial = 0
     /// Whether Accessibility was allowed when last looked at, to notice it being granted.
-    private lazy var wasTrusted = TeamsAccessibility.isTrusted
+    /// Read at launch, so a grant made before the app is first activated still counts.
+    private var wasTrusted = TeamsAccessibility.isTrusted
 
     /// Whether a stretch of capture is under way, and since when. The first seconds of
     /// a call are Teams deciding how it starts, which is followed without a sound.

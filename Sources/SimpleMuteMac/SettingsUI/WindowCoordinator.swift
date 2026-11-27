@@ -166,7 +166,9 @@ final class WindowCoordinator: NSObject, NSWindowDelegate {
             cancel()
             // The Dock took it, as asked: take it back. Any other app is the user's
             // choice, and is left in front.
+            // Checked again now: the user may have moved on since the Dock took it.
             guard app?.processIdentifier == dock.processIdentifier,
+                  NSWorkspace.shared.frontmostApplication?.processIdentifier == dock.processIdentifier,
                   let window, self?.isCurrent(window) == true else { return }
             NSApp.activate(ignoringOtherApps: true)
             window.makeKeyAndOrderFront(nil)
