@@ -98,6 +98,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self?.accessibilityMayHaveChanged()
             self?.windows.model.refresh()
         }
+        // Access granted in System Settings and the user goes straight back to Teams,
+        // without SimpleMuteMac becoming active: noticed on that switch instead. A
+        // cheap check, and none at all once access is there.
+        NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            guard let self, !self.wasTrusted else { return }
+            self.accessibilityMayHaveChanged()
+        }
 
         // Nothing is polled while no microphone is open: CoreAudio reports capture
         // starting and stopping, and the Teams button is only read while it is open.
@@ -486,7 +495,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard !inCall else { return }
         inCall = true
         callBegan = ProcessInfo.processInfo.systemUptime
-        teamsAX.startWatching()
+        teamsAX.startWatching(serial: teamsSerial)
     }
 
     /// Teams showed something it was not asked to: the first reading of a call, or a
@@ -1114,7 +1123,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         defer { wasTrusted = trusted }
         guard trusted, !wasTrusted else { return }
         Log.write("accessibility: granted")
-        if inCall { teamsAX.startWatching() }
+        if inCall { teamsAX.startWatching(serial: teamsSerial) }
     }
 
     /// Asked for only when the user chooses Teams sync, in the welcome or in

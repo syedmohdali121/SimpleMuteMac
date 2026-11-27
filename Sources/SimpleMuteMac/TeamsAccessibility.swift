@@ -103,7 +103,11 @@ final class TeamsAccessibility {
     /// Something opened a microphone. Reads the button until `stopWatching`. Calling it
     /// again while watching does nothing: a new session would orphan the watch already
     /// running, whose readings would then all be dropped as stale.
-    func startWatching() {
+    ///
+    /// `serial` is the caller's latest press. Readings carry it, and the caller drops
+    /// any that do not match: presses made while Accessibility was missing never
+    /// reached here, so without it every reading would look stale.
+    func startWatching(serial latest: Int) {
         guard Self.isTrusted, !watchingOnMain else { return }
         watchingOnMain = true
         mainSession += 1
@@ -111,6 +115,7 @@ final class TeamsAccessibility {
         queue.async { [weak self] in
             guard let self, !self.sync.isWatching else { return }
             self.session = session
+            self.serial = max(self.serial, latest)
             self.sync.begin(at: self.now)
             self.watch += 1
             // A call starting is exactly what a scan that failed a moment ago would hide.

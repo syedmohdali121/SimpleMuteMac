@@ -124,11 +124,17 @@ final class WindowCoordinator: NSObject, NSWindowDelegate {
         // In the Dock and ⌘Tab only while a window is open, so one behind other apps
         // can be found again.
         let wasInDock = NSApp.activationPolicy() == .regular
+        // Which app was in front when the window was asked for, so a switch the user
+        // makes before the deferred activation runs is respected.
+        let frontBefore = NSWorkspace.shared.frontmostApplication?.processIdentifier
         NSApp.setActivationPolicy(.regular)
         window.makeKeyAndOrderFront(nil)
         // Activated once the policy change has landed: activating in the same turn is
         // not recorded as recent use, which left the app at the end of ⌘Tab.
         DispatchQueue.main.async { [weak self, weak window] in
+            let front = NSWorkspace.shared.frontmostApplication?.processIdentifier
+            let us = ProcessInfo.processInfo.processIdentifier
+            guard front == frontBefore || front == us else { return }
             self?.activate(showing: window, joiningDock: !wasInDock)
         }
         other?.performClose(nil)
@@ -155,26 +161,34 @@ final class WindowCoordinator: NSObject, NSWindowDelegate {
             window.makeKeyAndOrderFront(nil)
             return
         }
+        // Every activation is recorded in the order macOS reports it. Activation is
+        // only taken back if the Dock is still the last app activated once its own
+        // report has been handled, so a switch the user makes straight after is kept.
         let center = NSWorkspace.shared.notificationCenter
         var token: NSObjectProtocol?
+        var lastActivated: pid_t?
         let cancel = {
             if let pending = token { center.removeObserver(pending) }
             token = nil
         }
         token = center.addObserver(forName: NSWorkspace.didActivateApplicationNotification,
                                    object: nil, queue: .main) { [weak self, weak window] note in
-            let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
-            guard token != nil, app?.processIdentifier != ProcessInfo.processInfo.processIdentifier
+            guard token != nil,
+                  let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
             else { return }
-            cancel()
-            // The Dock took it, as asked: take it back. Any other app is the user's
-            // choice, and is left in front.
-            // Checked again now: the user may have moved on since the Dock took it.
-            guard app?.processIdentifier == dock.processIdentifier,
-                  NSWorkspace.shared.frontmostApplication?.processIdentifier == dock.processIdentifier,
-                  let window, self?.isCurrent(window) == true else { return }
-            NSApp.activate(ignoringOtherApps: true)
-            window.makeKeyAndOrderFront(nil)
+            lastActivated = app.processIdentifier
+            guard app.processIdentifier == dock.processIdentifier else {
+                // Any other app but this one is the user's choice, and is left in front.
+                if app.processIdentifier != ProcessInfo.processInfo.processIdentifier { cancel() }
+                return
+            }
+            DispatchQueue.main.async {
+                guard token != nil, lastActivated == dock.processIdentifier,
+                      let window, self?.isCurrent(window) == true else { return }
+                cancel()
+                NSApp.activate(ignoringOtherApps: true)
+                window.makeKeyAndOrderFront(nil)
+            }
         }
         // Not left waiting if the Dock never takes it; the window is in front already.
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { cancel() }
