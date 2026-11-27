@@ -10,6 +10,15 @@ TuanBT; its earlier history is in that repository.
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-11-27
+
+### Fixed
+- The app icon no longer has a light rim along its bottom and sides. It showed in the
+  README on GitHub's dark theme, in the Dock and in Finder (#7). The icon is now drawn as a
+  vector (`Resources/AppIcon.svg`) with flat colours, so every size is sharp and its edge
+  is clean.
+- The landing page and its favicon show the current app icon instead of MacMute's.
+
 ## [0.4.0] - 2026-11-27
 
 ### Added
@@ -110,7 +119,8 @@ TuanBT; its earlier history is in that repository.
 ### Changed
 - Renamed from MacMute to SimpleMuteMac, with its own bundle identifier.
 
-[Unreleased]: https://github.com/syedmohdali121/SimpleMuteMac/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/syedmohdali121/SimpleMuteMac/compare/v0.4.1...HEAD
+[0.4.1]: https://github.com/syedmohdali121/SimpleMuteMac/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/syedmohdali121/SimpleMuteMac/compare/v0.3.1...v0.4.0
 [0.3.1]: https://github.com/syedmohdali121/SimpleMuteMac/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/syedmohdali121/SimpleMuteMac/compare/v0.2.0...v0.3.0
