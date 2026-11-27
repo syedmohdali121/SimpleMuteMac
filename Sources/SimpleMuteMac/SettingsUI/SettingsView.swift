@@ -412,6 +412,11 @@ struct PermissionsPane: View {
                     }
                 }
             }
+            if !model.accessibilityAllowed {
+                AttentionRow(message: "Already switched on in System Settings? That entry is "
+                             + "from an older build. Remove it with −, then click Allow… again.",
+                             color: .secondary)
+            }
             }
         }
     }

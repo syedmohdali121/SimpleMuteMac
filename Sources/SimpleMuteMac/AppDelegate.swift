@@ -1118,18 +1118,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     /// Asked for only when the user chooses Teams sync, in the welcome or in
-    /// Permissions. The system prompt the first time; after that macOS will not show it
-    /// again, so System Settings is opened instead.
+    /// Permissions. Always through the system call with its prompt: besides the prompt,
+    /// which macOS only shows once, that call is what puts the app in the Accessibility
+    /// list, and it has to go back in after an entry left by an older build was
+    /// removed. From the second time on, the list itself is opened as well.
     private func requestAccessibility() {
         guard !TeamsAccessibility.isTrusted else { return }
-        Log.write("accessibility: requested by the user")
-        if !Settings.hasAskedForAccessibility {
-            Settings.hasAskedForAccessibility = true
-            let options = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true]
-            if !AXIsProcessTrustedWithOptions(options as CFDictionary) { return }
-        } else {
-            NSWorkspace.shared.open(AppInfo.accessibilitySettings)
-        }
+        let askedBefore = Settings.hasAskedForAccessibility
+        Settings.hasAskedForAccessibility = true
+        Log.write("accessibility: requested by the user (asked before: \(askedBefore))")
+        let options = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true]
+        if AXIsProcessTrustedWithOptions(options as CFDictionary) { return }
+        if askedBefore { NSWorkspace.shared.open(AppInfo.accessibilitySettings) }
     }
 }
 
