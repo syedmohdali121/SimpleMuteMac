@@ -36,6 +36,13 @@ TuanBT; its earlier history is in that repository.
   opens Settings › Permissions.
 - The license is now included inside the app.
 
+### Fixed
+- Opening the app again from Spotlight or Finder left it last in ⌘Tab.
+- Allow… for Teams sync puts SimpleMuteMac back in the Accessibility list after an entry
+  left by an older build was removed; Settings › Permissions explains that case.
+- Accessibility granted during a call starts Teams sync straight away, rather than at
+  the next call.
+
 ## [0.2.0] - 2026-11-27
 
 ### Added
