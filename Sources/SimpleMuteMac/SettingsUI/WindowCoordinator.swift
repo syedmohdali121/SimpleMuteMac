@@ -1,0 +1,147 @@
+import AppKit
+import Combine
+import SwiftUI
+import SimpleMuteCore
+
+/// Owns the Settings and welcome windows, and the app's Dock presence while either is
+/// open. One of them at a time: opening one closes the other, so two shortcut
+/// recorders can never run together.
+final class WindowCoordinator: NSObject, NSWindowDelegate {
+    let model: SettingsModel
+    private var settingsWindow: NSWindow?
+    private var welcomeWindow: NSWindow?
+    private var paneObserver: AnyCancellable?
+
+    init(actions: SettingsModel.Actions) {
+        model = SettingsModel(actions: actions)
+        super.init()
+    }
+
+    var isWelcomeOpen: Bool { welcomeWindow != nil }
+
+    // MARK: - Settings
+
+    /// Brings Settings forward, on `pane` if one is given. A window already open keeps
+    /// its pane unless one is asked for, rather than being rebuilt.
+    func showSettings(pane: SettingsPane? = nil) {
+        model.refresh()
+        if let window = settingsWindow {
+            if let pane { model.pane = pane }
+            bringForward(window)
+            return
+        }
+        model.pane = pane ?? model.initialPane
+        let window = makeWindow(title: model.pane.title,
+                                size: NSSize(width: 720, height: 520),
+                                autosave: "SimpleMuteMac.Settings",
+                                content: SettingsView(model: model))
+        window.styleMask.insert(.resizable)
+        window.styleMask.insert(.fullSizeContentView)
+        window.contentMinSize = NSSize(width: 640, height: 420)
+        // An empty unified toolbar gives the sidebar the full window height, as in
+        // System Settings.
+        let toolbar = NSToolbar(identifier: "SimpleMuteMac.Settings")
+        toolbar.displayMode = .iconOnly
+        window.toolbar = toolbar
+        window.toolbarStyle = .unified
+        paneObserver = model.$pane.sink { [weak window] pane in
+            window?.title = pane.title
+            Settings.lastSettingsPane = pane.rawValue
+        }
+        settingsWindow = window
+        present(window, replacing: welcomeWindow)
+    }
+
+    // MARK: - Welcome
+
+    func showWelcome() {
+        Settings.welcomeSeen = true
+        model.refresh()
+        if let window = welcomeWindow {
+            bringForward(window)
+            return
+        }
+        let window = makeWindow(title: "Welcome to SimpleMuteMac",
+                                size: NSSize(width: 520, height: 560),
+                                autosave: nil,
+                                content: WelcomeView(model: model, done: { [weak self] in
+                                    self?.welcomeWindow?.performClose(nil)
+                                }))
+        welcomeWindow = window
+        present(window, replacing: settingsWindow)
+    }
+
+    // MARK: - Windows
+
+    /// Whichever window is open, or Settings: for a reopen or a second launch.
+    func showFront() {
+        if let welcomeWindow { bringForward(welcomeWindow) } else { showSettings() }
+    }
+
+    private func makeWindow<Content: View>(title: String, size: NSSize, autosave: String?,
+                                           content: Content) -> NSWindow {
+        let hosting = NSHostingController(rootView: content)
+        // The window is sized by the user, not by the content's ideal size.
+        hosting.sizingOptions = []
+        let window = NSWindow(contentRect: NSRect(origin: .zero, size: size),
+                              styleMask: [.titled, .closable, .miniaturizable],
+                              backing: .buffered, defer: false)
+        window.contentViewController = hosting
+        window.setContentSize(size)
+        window.title = title
+        window.isReleasedWhenClosed = false
+        window.delegate = self
+        if let autosave {
+            if !window.setFrameUsingName(autosave) { window.center() }
+            window.setFrameAutosaveName(autosave)
+        } else {
+            window.center()
+        }
+        return window
+    }
+
+    /// Shows `window`, then closes `other`. In that order, so the Dock icon does not
+    /// disappear and come back in between.
+    private func present(_ window: NSWindow, replacing other: NSWindow?) {
+        // In the Dock and ⌘Tab only while a window is open, so one behind other apps
+        // can be found again.
+        NSApp.setActivationPolicy(.regular)
+        window.makeKeyAndOrderFront(nil)
+        // Activated once the policy change has landed: activating in the same turn is
+        // not recorded as recent use, which left the app at the end of ⌘Tab.
+        DispatchQueue.main.async { [weak window] in
+            NSApp.activate(ignoringOtherApps: true)
+            window?.makeKeyAndOrderFront(nil)
+        }
+        other?.performClose(nil)
+        // performClose does nothing to a window with no close button showing.
+        if let other, other.isVisible { other.close() }
+    }
+
+    private func bringForward(_ window: NSWindow) {
+        if window.isMiniaturized { window.deminiaturize(nil) }
+        NSApp.activate(ignoringOtherApps: true)
+        window.makeKeyAndOrderFront(nil)
+    }
+
+    func windowDidBecomeKey(_ notification: Notification) {
+        model.refresh()
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        guard let window = notification.object as? NSWindow else { return }
+        // Dropping the hosting view ends any recording through the field's onDisappear;
+        // the single key is resumed here too, in case that never comes.
+        window.contentViewController = nil
+        model.setRecording(false)
+        window.delegate = nil
+        if window === settingsWindow {
+            settingsWindow = nil
+            paneObserver = nil
+        }
+        if window === welcomeWindow { welcomeWindow = nil }
+        if settingsWindow == nil && welcomeWindow == nil {
+            NSApp.setActivationPolicy(.accessory)
+        }
+    }
+}

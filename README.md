@@ -107,9 +107,11 @@ Accessibility API is the remaining way to keep that indicator in sync.
    Alternatively: open SimpleMuteMac, let it be blocked, then go to
    **System Settings › Privacy & Security** and click **Open Anyway**.
 
-3. On first launch, macOS asks for **Accessibility** permission. Grant it so SimpleMuteMac can
-   press and read the Mute button inside Teams. Deny it and muting still works — you only
-   lose the visible mute indicator in Teams, and SimpleMuteMac following what you do there.
+3. On first launch, the welcome offers **Teams sync**. Allow it and macOS asks for
+   **Accessibility** permission, so SimpleMuteMac can press and read the Mute button inside
+   Teams. Skip it and muting still works — you only lose the visible mute indicator in
+   Teams, and SimpleMuteMac following what you do there. Allow it later from
+   **Settings › Permissions**.
 
    The ad-hoc signature changes on every release, so when upgrading, remove the old
    SimpleMuteMac entry from that list before granting it again. The same goes for
@@ -130,6 +132,9 @@ The icon appears only while an app is using your microphone, and shows its real 
 
 To reach **Settings** while the icon is hidden, open SimpleMuteMac again from Spotlight,
 Launchpad or Finder. Launching it by hand opens Settings too; launching at login does not.
+The first time you launch it by hand, a short **welcome** comes up instead: the shortcut,
+an optional single key, Launch at Login, and Teams sync. Show it again from
+**Settings › General**.
 
 Click the icon. The menu holds the mute itself and the two things worth changing between
 calls; everything set once and then left alone lives in **Settings…**
@@ -139,17 +144,23 @@ calls; everything set once and then left alone lives in **Settings…**
 | **Mute / Unmute** | The same toggle as the shortcut, for when the menu is already open |
 | **Sound** | Click, Soft, Marimba, Chime, or Off — hover to preview |
 | **Launch at Login** | Start with macOS |
-| **Settings…** | The panel below |
-| **About SimpleMuteMac** | Version info and GitHub link |
+| **Grant Accessibility Access…** | Only while Teams sync is not allowed; opens **Settings › Permissions** |
+| **Settings…** | The window below |
+| **About SimpleMuteMac** | Opens **Settings › About** |
 
-| Settings… | Description |
+**Settings** is a window with a sidebar, like System Settings. It opens where you left
+it, unless something needs fixing: then it opens on that pane, which is marked with an
+orange dot. **Quit SimpleMuteMac** sits at the bottom of the sidebar, the way out while
+the menu bar icon is hidden. ⓘ buttons explain the less obvious settings.
+
+| Pane | What is there |
 |---|---|
-| **Shortcut** | Click **Change Shortcut…**, then press any key combination, with a live modifier preview; or reset to default. ⌘W and ⌘Q cannot be bound. A red line says so if the shortcut could not be registered |
-| **Single Key** | None, Right Option or Right Command: tap it alone to mute or unmute. Shows whether Input Monitoring is allowed, with a button to the right System Settings pane |
-| **Hold to Talk** | Tap to toggle; hold to change the mic only while the key is down. Tick which keys this applies to: the shortcut, and the single key alone once one is chosen. The single key is off by default: a modifier held while deciding on a shortcut would otherwise open a muted mic after 0.4 s |
-| **Force Unmute All Devices** | Clears the mute on every input device, whatever put it there, sets any input level left at zero back to full, and asks Teams to unmute — the escape hatch for a microphone that is silent with nothing in macOS to explain it |
-| **Launch at Login** | Start with macOS (also in the menu) |
-| **Quit SimpleMuteMac** | The way out while the menu bar icon is hidden |
+| **General** | What the shortcut does, Launch at Login, Show Welcome Again |
+| **Keys** | **Mute shortcut**: click **Change…**, then press any key combination, with a live modifier preview; Esc cancels; **Reset** goes back to ⌃⌥⌘M. ⌘W and ⌘Q cannot be bound. A red line says so if the shortcut could not be registered. **Single key**: None, Right Option or Right Command, tapped alone to mute or unmute; a row appears if it needs Input Monitoring. **Hold to Talk**: tap to toggle; hold to change the mic only while the key is down, for the shortcut and, separately, the single key. The single key is off by default: a modifier held while deciding on a shortcut would otherwise open a muted mic after 0.4 s |
+| **Sound** | The feedback sound (Off, Click, Soft, Marimba, Chime), with a Preview button |
+| **Permissions** | Whether Input Monitoring and Accessibility are allowed, each with a button to allow it |
+| **Troubleshooting** | **Force Unmute All Devices** clears the mute on every input device, whatever put it there, sets any input level left at zero back to full, and asks Teams to unmute — the escape hatch for a microphone that is silent with nothing in macOS to explain it. The log file, **Show in Finder** and **Report a Problem…** |
+| **About** | Version, links to the source code, changelog and license. Checking for updates is coming later |
 
 ## FAQ
 

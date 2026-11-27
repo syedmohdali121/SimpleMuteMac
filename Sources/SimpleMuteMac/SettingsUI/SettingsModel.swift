@@ -1,0 +1,175 @@
+import AppKit
+import Combine
+import SimpleMuteCore
+
+/// What the Settings and welcome windows show, and the way back into the running app.
+///
+/// Everything is read from the app rather than kept here, so a change made from the
+/// menu, from System Settings or by macOS itself shows up on the next `refresh()`.
+final class SettingsModel: ObservableObject {
+
+    /// What the windows may do to the running app. Each one is the same code path the
+    /// menu uses, so Settings cannot drift from it.
+    struct Actions {
+        /// Applies a recorded shortcut; false when it could not be registered.
+        var setShortcut: (Shortcut) -> Bool
+        /// Recording a shortcut: the single key is part of it, not a mute.
+        var setRecording: (Bool) -> Void
+        var setSingleKey: (SingleKey?) -> Void
+        var setHoldToTalk: (Bool) -> Void
+        var setSingleKeyHold: (Bool) -> Void
+        /// nil switches the sound off.
+        var setSound: (Feedback.Pack?) -> Void
+        var previewSound: (Feedback.Pack) -> Void
+        var forceUnmute: () -> Void
+        var showLog: () -> Void
+        var requestAccessibility: () -> Void
+        var showWelcome: () -> Void
+        var openSettings: () -> Void
+        var status: () -> Status
+    }
+
+    struct Status {
+        var shortcut: Shortcut
+        var shortcutRegistered: Bool
+        var singleKeyStatus: SingleKeyStatus
+    }
+
+    let actions: Actions
+
+    @Published var pane: SettingsPane = .general
+    @Published private(set) var shortcut = Shortcut.standard
+    @Published private(set) var shortcutRegistered = true
+    @Published private(set) var singleKey: SingleKey?
+    @Published private(set) var singleKeyStatus = SingleKeyStatus.off
+    @Published private(set) var holdToTalk = false
+    @Published private(set) var singleKeyHold = false
+    @Published private(set) var sound: Feedback.Pack?
+    @Published private(set) var launchAtLogin = false
+    @Published private(set) var inputMonitoringAllowed = false
+    @Published private(set) var accessibilityAllowed = false
+    /// Briefly true after Force Unmute, so the click visibly did something.
+    @Published private(set) var forceUnmuteSent = false
+
+    init(actions: Actions) {
+        self.actions = actions
+        refresh()
+    }
+
+    func refresh() {
+        let status = actions.status()
+        set(\.shortcut, status.shortcut)
+        set(\.shortcutRegistered, status.shortcutRegistered)
+        set(\.singleKeyStatus, status.singleKeyStatus)
+        set(\.singleKey, Settings.singleKey)
+        set(\.holdToTalk, Settings.holdToTalk)
+        set(\.singleKeyHold, Settings.singleKeyHold)
+        set(\.sound, Settings.soundEnabled ? Settings.soundPack : nil)
+        set(\.launchAtLogin, LaunchAtLogin.isEnabled)
+        set(\.inputMonitoringAllowed, SingleKeyMonitor.hasPermission)
+        set(\.accessibilityAllowed, TeamsAccessibility.isTrusted)
+    }
+
+    /// Only publishes real changes, so a refresh on every activation does not redraw.
+    private func set<Value: Equatable>(_ path: ReferenceWritableKeyPath<SettingsModel, Value>,
+                                       _ value: Value) {
+        if self[keyPath: path] != value { self[keyPath: path] = value }
+    }
+
+    // MARK: - Attention
+
+    var needingAttention: [SettingsPane] {
+        SettingsPane.needingAttention(shortcutRegistered: shortcutRegistered,
+                                      singleKeyNeedsPermission: singleKeyStatus == .needsPermission,
+                                      singleKeyUnavailable: singleKeyStatus == .unavailable)
+    }
+
+    /// The pane to open on when nothing asked for a particular one.
+    var initialPane: SettingsPane {
+        SettingsPane.initial(last: Settings.lastSettingsPane,
+                             shortcutRegistered: shortcutRegistered,
+                             singleKeyNeedsPermission: singleKeyStatus == .needsPermission,
+                             singleKeyUnavailable: singleKeyStatus == .unavailable)
+    }
+
+    // MARK: - Changes
+
+    /// False when the shortcut could not be registered; the app has said why.
+    @discardableResult
+    func setShortcut(_ new: Shortcut) -> Bool {
+        let applied = actions.setShortcut(new)
+        refresh()
+        return applied
+    }
+
+    func setRecording(_ recording: Bool) { actions.setRecording(recording) }
+
+    func setSingleKey(_ key: SingleKey?) {
+        guard key != singleKey else { return }
+        // Shown at once; the app may still refuse it, after asking about Input
+        // Monitoring, and then the refresh puts the picker back.
+        singleKey = key
+        // Out of the control's own update: the app may show a modal alert first.
+        DispatchQueue.main.async { [weak self] in
+            self?.actions.setSingleKey(key)
+            self?.refresh()
+        }
+    }
+
+    func setHoldToTalk(_ enabled: Bool) {
+        actions.setHoldToTalk(enabled)
+        refresh()
+    }
+
+    func setSingleKeyHold(_ enabled: Bool) {
+        actions.setSingleKeyHold(enabled)
+        refresh()
+    }
+
+    func setSound(_ pack: Feedback.Pack?) {
+        actions.setSound(pack)
+        refresh()
+    }
+
+    func previewSound() {
+        actions.previewSound(sound ?? Settings.soundPack)
+    }
+
+    func setLaunchAtLogin(_ enabled: Bool) {
+        launchAtLogin = enabled
+        DispatchQueue.main.async { [weak self] in
+            if let message = LaunchAtLogin.set(enabled) {
+                let alert = NSAlert()
+                alert.messageText = "Could not update login item"
+                alert.informativeText = message
+                alert.runModal()
+            }
+            self?.refresh()
+        }
+    }
+
+    func forceUnmute() {
+        actions.forceUnmute()
+        forceUnmuteSent = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
+            self?.forceUnmuteSent = false
+        }
+    }
+
+    func showLog() { actions.showLog() }
+
+    func requestAccessibility() {
+        actions.requestAccessibility()
+        refresh()
+    }
+
+    func openInputMonitoringSettings() {
+        NSWorkspace.shared.open(AppInfo.inputMonitoringSettings)
+    }
+
+    func open(_ url: URL) { NSWorkspace.shared.open(url) }
+
+    func showWelcome() { actions.showWelcome() }
+
+    func openSettings() { actions.openSettings() }
+}

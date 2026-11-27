@@ -10,6 +10,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let audio = AudioController()
     private let teamsAX = TeamsAccessibility()
     private let feedback = Feedback()
+    private lazy var windows = WindowCoordinator(actions: settingsActions)
 
     private var shortcut = Settings.shortcut
     private var signalSources: [DispatchSourceSignal] = []
@@ -91,7 +92,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification,
                                                object: nil, queue: .main) { [weak self] _ in
             self?.configureSingleKey()
-            ShortcutRecorder.refresh()
+            self?.windows.model.refresh()
         }
 
         // Nothing is polled while no microphone is open: CoreAudio reports capture
@@ -119,22 +120,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         installSignalHandlers()
         observeSessionInterruptions()
         installMainMenu()
-        SingleInstance.observe { [weak self] in self?.openSettings() }
+        SingleInstance.observe { [weak self] in self?.showFront() }
         render()
         Timing.note("accessibility trusted: \(TeamsAccessibility.isTrusted)")
-        requestAccessibilityOnce()
         // Launched into a call already under way, which nothing will report starting.
         wasInputActive = audio.isInputActive
         if audio.isInputActive { captureStarted() }
         // The icon is hidden while nothing is listening, so a launch by hand would
-        // otherwise show nothing at all. A launch at login is meant to be silent.
-        if !atLogin { openSettings() }
+        // otherwise show nothing at all. A launch at login is meant to be silent. The
+        // first manual launch shows the welcome instead, which also asks about Teams
+        // sync: Accessibility is no longer requested on its own at launch.
+        if WelcomeGate.shouldShow(launchedAtLogin: atLogin, welcomeSeen: Settings.welcomeSeen) {
+            showWelcome()
+        } else if !atLogin {
+            openSettings()
+        }
     }
 
     /// Opening the app again from Spotlight, Launchpad or Finder while it runs. With
     /// no icon on screen this is the way back to Settings.
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        openSettings()
+        showFront()
         return false
     }
 
@@ -858,14 +864,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // to decide.
         if !TeamsAccessibility.isTrusted {
             let grant = NSMenuItem(title: "⚠︎ Grant Accessibility Access…",
-                                   action: #selector(grantAccessibility), keyEquivalent: "")
+                                   action: #selector(openPermissions), keyEquivalent: "")
             grant.target = self
             menu.addItem(grant)
         }
 
         menu.addItem(.separator())
 
-        let settings = NSMenuItem(title: "Settings…", action: #selector(openSettings),
+        let settings = NSMenuItem(title: "Settings…", action: #selector(openSettingsFromMenu),
                                   keyEquivalent: ",")
         settings.target = self
         menu.addItem(settings)
@@ -936,49 +942,77 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return alert.runModal() == .alertFirstButtonReturn
     }
 
-    @objc private func openSettings() {
+    private func setShortcut(_ new: Shortcut) -> Bool {
+        // Rebinding unregisters the key a hold may still be down on, so its release
+        // would never arrive.
+        endHold()
+        leftoverPress = nil
+        guard HotKeyManager.shared.register(new) else {
+            shortcutRegistered = HotKeyManager.shared.register(shortcut)
+            let alert = NSAlert()
+            alert.messageText = "Shortcut unavailable"
+            alert.informativeText = "\(new.displayString) is already claimed by macOS or another app. "
+                + (shortcutRegistered
+                   ? "The previous shortcut is still active."
+                   : "The previous shortcut could not be restored either. Choose another one.")
+            alert.runModal()
+            return false
+        }
+        shortcutRegistered = true
+        shortcut = new
+        Settings.shortcut = new
+        Log.write("shortcut set to \(new.displayString)")
+        return true
+    }
+
+    private var settingsActions: SettingsModel.Actions {
+        SettingsModel.Actions(
+            setShortcut: { [weak self] new in self?.setShortcut(new) ?? false },
+            setRecording: { [weak self] recording in self?.setRecordingShortcut(recording) },
+            setSingleKey: { [weak self] key in self?.setSingleKey(key) },
+            setHoldToTalk: { [weak self] enabled in self?.setHoldToTalk(enabled) },
+            setSingleKeyHold: { [weak self] enabled in self?.setSingleKeyHold(enabled) },
+            setSound: { [weak self] pack in self?.setSound(pack) },
+            previewSound: { [weak self] pack in self?.previewSound(pack) },
+            forceUnmute: { [weak self] in self?.forceUnmute() },
+            showLog: { [weak self] in self?.showLog() },
+            requestAccessibility: { [weak self] in self?.requestAccessibility() },
+            showWelcome: { [weak self] in self?.showWelcome() },
+            openSettings: { [weak self] in self?.openSettings() },
+            status: { [weak self] in
+                guard let self else {
+                    return SettingsModel.Status(shortcut: .standard, shortcutRegistered: true,
+                                                singleKeyStatus: .off)
+                }
+                return SettingsModel.Status(shortcut: self.shortcut,
+                                            shortcutRegistered: self.shortcutRegistered,
+                                            singleKeyStatus: self.singleKeyStatus)
+            })
+    }
+
+    /// Settings, on `pane` if given; otherwise an open window keeps its pane and a new
+    /// one opens where attention is needed, or where the user left it.
+    private func openSettings(pane: SettingsPane? = nil) {
         // Rebinding unregisters the key that is being held, so its release is gone.
         endHold()
         configureSingleKey()
-        let actions = ShortcutRecorder.Actions(
-            setHoldToTalk: { [weak self] enabled in self?.setHoldToTalk(enabled) },
-            forceUnmute: { [weak self] in self?.forceUnmute() },
-            showLog: { [weak self] in self?.showLog() },
-            setSingleKey: { [weak self] key in self?.setSingleKey(key) },
-            setSingleKeyHold: { [weak self] enabled in self?.setSingleKeyHold(enabled) },
-            setRecording: { [weak self] recording in self?.setRecordingShortcut(recording) },
-            status: { [weak self] in
-                guard let self else { return ShortcutRecorder.Status(shortcutRegistered: true, singleKey: nil,
-                                                                     singleKeyStatus: .off, singleKeyHold: false) }
-                return ShortcutRecorder.Status(shortcutRegistered: self.shortcutRegistered,
-                                               singleKey: Settings.singleKey,
-                                               singleKeyStatus: self.singleKeyStatus,
-                                               singleKeyHold: Settings.singleKeyHold)
-            })
-        ShortcutRecorder.present(current: shortcut, holdToTalk: Settings.holdToTalk,
-                                 actions: actions) { [weak self] new in
-            guard let self else { return false }
-            // Rebinding unregisters the key a hold may still be down on, so its release
-            // would never arrive.
-            self.endHold()
-            self.leftoverPress = nil
-            guard HotKeyManager.shared.register(new) else {
-                self.shortcutRegistered = HotKeyManager.shared.register(self.shortcut)
-                let alert = NSAlert()
-                alert.messageText = "Shortcut unavailable"
-                alert.informativeText = "\(new.displayString) is already claimed by macOS or another app. "
-                    + (self.shortcutRegistered
-                       ? "The previous shortcut is still active."
-                       : "The previous shortcut could not be restored either. Choose another one.")
-                alert.runModal()
-                return false
-            }
-            self.shortcutRegistered = true
-            self.shortcut = new
-            Settings.shortcut = new
-            return true
-        }
+        windows.showSettings(pane: pane)
     }
+
+    private func showWelcome() {
+        endHold()
+        configureSingleKey()
+        windows.showWelcome()
+    }
+
+    /// For a reopen or a second launch: whichever window is open, or Settings.
+    private func showFront() {
+        if windows.isWelcomeOpen { showWelcome() } else { openSettings() }
+    }
+
+    @objc private func openSettingsFromMenu() { openSettings() }
+
+    @objc private func openPermissions() { openSettings(pane: .permissions) }
 
     /// Takes a fresh reading first, so the file shows the state as it is now and not
     /// only as it was at the last keypress.
@@ -991,7 +1025,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc private func disableSound() {
-        Settings.soundEnabled = false
+        setSound(nil)
+    }
+
+    /// nil switches the sound off. A pack is played as it is chosen: picking a sound you
+    /// cannot hear first is a guess.
+    private func setSound(_ pack: Feedback.Pack?) {
+        guard let pack else {
+            Settings.soundEnabled = false
+            windows.model.refresh()
+            return
+        }
+        Settings.soundEnabled = true
+        Settings.soundPack = pack
+        feedback.play(.unmute, pack: pack)
+        windows.model.refresh()
+    }
+
+    /// Both tones of a pack, mute then unmute.
+    private func previewSound(_ pack: Feedback.Pack) {
+        stopPreview()
+        feedback.play(.mute, pack: pack)
+        previewTimer = Timer.scheduledTimer(withTimeInterval: 0.6, repeats: false) { [weak self] _ in
+            self?.feedback.play(.unmute, pack: pack)
+            self?.previewTimer = nil
+        }
     }
 
     /// Plays the pack as it is chosen — picking a sound you cannot hear first is a
@@ -999,30 +1057,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc private func changeSoundPack(_ sender: NSMenuItem) {
         guard let raw = sender.representedObject as? String,
               let pack = Feedback.Pack(rawValue: raw) else { return }
-        Settings.soundEnabled = true
-        Settings.soundPack = pack
-        feedback.play(.unmute, pack: pack)
+        setSound(pack)
     }
 
     @objc private func showAbout() {
-        let alert = NSAlert()
-        alert.messageText = "SimpleMuteMac"
-        alert.informativeText = """
-            Version \(ShortcutRecorder.versionString)
-
-            One shortcut to mute your mic from anywhere on macOS.
-            """
-        alert.addButton(withTitle: "GitHub")
-        alert.addButton(withTitle: "OK")
-
-        if let icon = NSImage(named: "AppIcon") ?? NSImage(named: NSImage.applicationIconName) {
-            alert.icon = icon
-        }
-
-        NSApp.activate(ignoringOtherApps: true)
-        if alert.runModal() == .alertFirstButtonReturn {
-            NSWorkspace.shared.open(URL(string: "https://github.com/syedmohdali121/SimpleMuteMac")!)
-        }
+        openSettings(pane: .about)
     }
 
     // MARK: - Sound preview
@@ -1053,36 +1092,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             alert.informativeText = message
             alert.runModal()
         }
+        windows.model.refresh()
     }
 
-    /// Asked once, at launch, using the system's own prompt. Pressing the Teams
-    /// button is not optional any more, so hiding the request behind a menu toggle
-    /// would just mean the feature silently never worked.
-    private func requestAccessibilityOnce() {
-        guard !TeamsAccessibility.isTrusted, !Settings.hasAskedForAccessibility else { return }
-        Settings.hasAskedForAccessibility = true
-        let options = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true]
-        _ = AXIsProcessTrustedWithOptions(options as CFDictionary)
-    }
-
-    @objc private func grantAccessibility() {
-        presentAccessibilityAlert()
-    }
-
-    private func presentAccessibilityAlert() {
-        let alert = NSAlert()
-        alert.messageText = "Accessibility access needed for this option"
-        alert.informativeText = """
-            SimpleMuteMac needs Accessibility to press the Mute button inside Teams \
-            so others see you as muted, not just silent.
-
-            After granting access, please restart SimpleMuteMac.
-            """
-        alert.addButton(withTitle: "Open System Settings")
-        alert.addButton(withTitle: "Later")
-        if alert.runModal() == .alertFirstButtonReturn {
-            let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!
-            NSWorkspace.shared.open(url)
+    /// Asked for only when the user chooses Teams sync, in the welcome or in
+    /// Permissions. The system prompt the first time; after that macOS will not show it
+    /// again, so System Settings is opened instead.
+    private func requestAccessibility() {
+        guard !TeamsAccessibility.isTrusted else { return }
+        Log.write("accessibility: requested by the user")
+        if !Settings.hasAskedForAccessibility {
+            Settings.hasAskedForAccessibility = true
+            let options = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true]
+            if !AXIsProcessTrustedWithOptions(options as CFDictionary) { return }
+        } else {
+            NSWorkspace.shared.open(AppInfo.accessibilitySettings)
         }
     }
 }
