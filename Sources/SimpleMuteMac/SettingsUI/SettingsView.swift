@@ -444,9 +444,9 @@ struct TroubleshootingPane: View {
                     Button("Show in Finder") { model.showLog() }
                 }
                 SettingRow(title: "Report a problem",
-                           caption: "Opens a new GitHub issue. Attach the log, with the time "
-                               + "it happened.",
-                           info: "The log holds device names and IDs, mute states, timestamps "
+                           caption: "Opens a new GitHub issue.",
+                           info: "Attach the log file, with the time it happened.\n\n"
+                               + "The log holds device names and IDs, mute states, timestamps "
                                + "and settings, never audio or anything you type. Look it over "
                                + "before posting it publicly.") {
                     Button("Report…") { model.open(AppInfo.newIssue) }
