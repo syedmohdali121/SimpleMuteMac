@@ -1,13 +1,11 @@
 name: Release
 
+# Runs only when a vX.Y.Z tag is pushed, so the binaries always come from the tagged
+# commit; to retry a failed run, use "Re-run jobs". The tag must match the VERSION file,
+# and the release notes come from that version's section in CHANGELOG.md.
 on:
   push:
     tags: ['v*']
-  workflow_dispatch:
-    inputs:
-      version:
-        description: 'Version to release, e.g. 1.0.1'
-        required: true
 
 permissions:
   contents: write
@@ -18,17 +16,56 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
-      - name: Resolve version
+      - name: Check version
         id: v
+        env:
+          TAG: ${{ github.ref_name }}
         run: |
-          if [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
-            VERSION="${{ inputs.version }}"
-          else
-            VERSION="${GITHUB_REF_NAME#v}"
+          VERSION="$(tr -d '[:space:]' < VERSION)"
+          if [[ "$TAG" != "v$VERSION" ]]; then
+            echo "::error::Tag $TAG does not match VERSION ($VERSION). Bump VERSION in a PR, merge it, then tag that commit."
+            exit 1
           fi
-          echo "$VERSION" > VERSION
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           echo "build=$(tr -d '[:space:]' < BUILD)" >> "$GITHUB_OUTPUT"
+
+      - name: Release notes
+        env:
+          VERSION: ${{ steps.v.outputs.version }}
+        run: |
+          # The section between "## [VERSION]" and the next "## [" heading.
+          awk -v v="$VERSION" '
+            index($0, "## [" v "]") == 1 { found = 1; next }
+            found && (/^## \[/ || /^\[[^]]+\]: /) { exit }
+            found { print }
+          ' CHANGELOG.md > changes.md
+          if ! grep -q '[^[:space:]]' changes.md; then
+            echo "::error::CHANGELOG.md has no entry for $VERSION."
+            exit 1
+          fi
+          {
+            cat changes.md
+            cat <<'NOTES'
+
+          ### Install
+
+          1. Download the `.dmg`, open it and drag **SimpleMuteMac** into Applications.
+          2. **macOS blocks the first launch**: SimpleMuteMac is signed ad-hoc rather than
+             with a paid Apple Developer ID. Either run
+             `xattr -cr /Applications/SimpleMuteMac.app` once in Terminal, or open the app,
+             let it be blocked, then click **Open Anyway** in
+             **System Settings › Privacy & Security**.
+          3. Muting needs no permission. Optional ones, under
+             **System Settings › Privacy & Security**:
+             - **Accessibility**, to keep the Mute button in Microsoft Teams in sync.
+             - **Input Monitoring**, only if you choose a single key (Right Option or Right
+               Command) to mute. If SimpleMuteMac is not in that list, add it with **+**
+               and choose **Quit & Reopen**.
+
+             The ad-hoc signature changes with every release, so when upgrading, remove the
+             old SimpleMuteMac entries from those lists and grant them again.
+          NOTES
+          } > notes.md
 
       - name: Build and package
         run: ./ReleaseUtils/build_release.sh
@@ -36,28 +73,19 @@ jobs:
       - name: Create release
         env:
           GH_TOKEN: ${{ github.token }}
+          TAG: v${{ steps.v.outputs.version }}
+          TITLE: SimpleMuteMac ${{ steps.v.outputs.version }} (build ${{ steps.v.outputs.build }})
         run: |
-          cat > notes.md <<'NOTES'
-          ### Install
-
-          1. Download the `.dmg`, open it, drag **SimpleMuteMac** into Applications.
-          2. **First launch is blocked by macOS** - SimpleMuteMac has no paid Apple Developer
-             signature. To allow it:
-             - **macOS 15 and later**: open SimpleMuteMac once, let it be blocked, then go to
-               **System Settings > Privacy & Security**, scroll down and click
-               **Open Anyway**.
-             - **macOS 13-14**: right-click the app and choose **Open**.
-             - Or from Terminal, on any version: `xattr -cr /Applications/SimpleMuteMac.app`
-          3. Grant **System Settings > Privacy & Security > Accessibility** so SimpleMuteMac can
-             press the Teams mute button. When upgrading, remove the old SimpleMuteMac entry
-             there first: the signature changes on every build, so macOS treats each
-             build as a new app.
-
-          Without Accessibility permission SimpleMuteMac still works; it falls back to muting
-          the default input device through CoreAudio.
-          NOTES
-          gh release delete "v${{ steps.v.outputs.version }}" --yes 2>/dev/null || true
-          gh release create "v${{ steps.v.outputs.version }}" \
-            --title "SimpleMuteMac ${{ steps.v.outputs.version }} (build ${{ steps.v.outputs.build }})" \
+          # A published release is never replaced: changed binaries need a new version.
+          # A draft left behind by a failed run is deleted and created again.
+          DRAFT="$(gh release view "$TAG" --json isDraft --jq .isDraft 2>/dev/null || echo none)"
+          if [[ "$DRAFT" == "false" ]]; then
+            echo "::error::Release $TAG is already published. Release a new version instead."
+            exit 1
+          elif [[ "$DRAFT" == "true" ]]; then
+            gh release delete "$TAG" --yes
+          fi
+          gh release create "$TAG" \
+            --title "$TITLE" \
             --notes-file notes.md \
             dist/*.dmg dist/*.zip dist/*.pkg

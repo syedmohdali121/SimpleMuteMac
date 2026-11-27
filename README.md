@@ -297,6 +297,13 @@ instead:
 ./ReleaseUtils/make-local-signing-identity.sh
 ```
 
+## Versioning
+
+SimpleMuteMac follows [Semantic Versioning](https://semver.org). Until 1.0.0, a release
+with new features raises the minor version (0.2.0 → 0.3.0) and a release with only fixes
+raises the patch version (0.3.0 → 0.3.1). What changed in each version is in
+[CHANGELOG.md](CHANGELOG.md).
+
 ## License
 
 [MIT](LICENSE)
