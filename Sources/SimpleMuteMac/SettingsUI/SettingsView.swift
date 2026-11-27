@@ -427,8 +427,10 @@ struct TroubleshootingPane: View {
              summary: "For a microphone that will not behave, and for reporting a problem.") {
             Section {
             SettingRow(title: "Force unmute",
-                       caption: "For a microphone that is silent with nothing to explain it.",
-                       info: "Clears the mute on every input device, whatever put it there, "
+                       caption: "For a silent microphone.",
+                       info: "For a microphone that is silent with nothing in macOS to "
+                           + "explain it.\n\n"
+                           + "Clears the mute on every input device, whatever put it there, "
                            + "sets any input level left at zero back to full, and asks Teams "
                            + "to unmute.") {
                 Button(model.forceUnmuteSent ? "Sent to Every Device" : "Force Unmute All") {
