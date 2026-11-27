@@ -19,14 +19,12 @@ if ! xcode-select -p &> /dev/null; then
     exit 1
 fi
 
-# Icon: rebuilt only when the render is newer than the generated .icns.
-if [[ -f Resources/AppIcon.source.jpg || -f Resources/AppIcon.source.png ]]; then
-    if [[ ! -f Resources/AppIcon.icns ]] \
-       || [[ Resources/AppIcon.source.jpg -nt Resources/AppIcon.icns ]] \
-       || [[ Resources/AppIcon.source.png -nt Resources/AppIcon.icns ]]; then
-        echo "🎨 Rebuilding app icon"
-        ./ReleaseUtils/make-icon.sh
-    fi
+# Icon: rebuilt when the .icns is missing, or locally when the SVG is newer. CI ships the
+# committed .icns: a fresh checkout's file times say nothing about which file changed last.
+if [[ ! -f Resources/AppIcon.icns ]] \
+   || { [[ -z "${CI:-}" ]] && [[ Resources/AppIcon.svg -nt Resources/AppIcon.icns ]]; }; then
+    echo "🎨 Rebuilding app icon"
+    ./ReleaseUtils/make-icon.sh
 fi
 
 echo "🧹 Cleaning dist/"

@@ -28,7 +28,7 @@ cp -R Resources/Sounds "$APP/Contents/Resources/Sounds"
 # Finder and Settings › About open it in a text editor.
 cp LICENSE "$APP/Contents/Resources/LICENSE.txt"
 
-# Optional app icon. Generate it with ./make-icon.sh; the build works without one.
+# Optional app icon. Generate it with ./ReleaseUtils/make-icon.sh; the build works without one.
 if [[ -f Resources/AppIcon.icns ]]; then
     cp Resources/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
 else
