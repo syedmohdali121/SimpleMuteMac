@@ -105,17 +105,46 @@ final class WindowCoordinator: NSObject, NSWindowDelegate {
     private func present(_ window: NSWindow, replacing other: NSWindow?) {
         // In the Dock and ⌘Tab only while a window is open, so one behind other apps
         // can be found again.
+        let wasInDock = NSApp.activationPolicy() == .regular
         NSApp.setActivationPolicy(.regular)
         window.makeKeyAndOrderFront(nil)
         // Activated once the policy change has landed: activating in the same turn is
         // not recorded as recent use, which left the app at the end of ⌘Tab.
-        DispatchQueue.main.async { [weak window] in
-            NSApp.activate(ignoringOtherApps: true)
-            window?.makeKeyAndOrderFront(nil)
+        DispatchQueue.main.async { [weak self, weak window] in
+            self?.activate(showing: window, joiningDock: !wasInDock)
         }
         other?.performClose(nil)
         // performClose does nothing to a window with no close button showing.
         if let other, other.isVisible { other.close() }
+    }
+
+    /// Makes this the most recently used app in ⌘Tab.
+    ///
+    /// Reopening the app from Spotlight, Finder or `open` activates it while it is still
+    /// a menu bar app, before Settings is asked for. Becoming a Dock app afterwards does
+    /// not count as a new activation, and activating again while already active does
+    /// nothing, so ⌘Tab kept it last. Handing activation to the Dock for a moment and
+    /// taking it back is recorded like any other switch; it takes a few milliseconds.
+    private func activate(showing window: NSWindow?, joiningDock: Bool) {
+        let activate = {
+            NSApp.activate(ignoringOtherApps: true)
+            window?.makeKeyAndOrderFront(nil)
+        }
+        guard joiningDock, NSApp.isActive,
+              let dock = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.dock").first
+        else { return activate() }
+        var token: NSObjectProtocol?
+        let finish = {
+            guard let pending = token else { return }
+            token = nil
+            NotificationCenter.default.removeObserver(pending)
+            activate()
+        }
+        token = NotificationCenter.default.addObserver(forName: NSApplication.didResignActiveNotification,
+                                                       object: nil, queue: .main) { _ in finish() }
+        // Never left waiting: if the Dock does not take activation, take it back anyway.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { finish() }
+        if !dock.activate() { finish() }
     }
 
     private func bringForward(_ window: NSWindow) {
