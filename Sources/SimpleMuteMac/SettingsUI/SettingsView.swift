@@ -84,6 +84,7 @@ struct SettingsSidebar: View {
             }
             .listStyle(.sidebar)
             .scrollContentBackground(.hidden)
+            .ignoresSafeArea(.container, edges: .top)
             Divider()
                 .padding(.horizontal, 12)
             Button { NSApp.terminate(nil) } label: {
@@ -157,13 +158,16 @@ struct Pane<Content: View>: View {
                 }
                 .textCase(nil)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                // Lines up with the window's traffic lights, as in System Settings.
-                .padding(.top, 20)
+                // Clears the title bar, level with the sidebar's app name.
+                .padding(.top, 36)
                 .padding(.bottom, 2)
             }
             content()
         }
         .formStyle(.grouped)
+        // Fixed spacing under the transparent title bar, rather than whatever safe area
+        // the scroll view picks up, which varied between launches.
+        .ignoresSafeArea(.container, edges: .top)
     }
 }
 
@@ -208,6 +212,9 @@ struct SettingRow<Control: View>: View {
             control()
                 .fixedSize()
         }
+        // Every row as tall as one with a caption: the grouped form estimated rows of
+        // mixed heights wrongly, squashing some and shifting the pane down.
+        .frame(minHeight: 36)
         .padding(.vertical, 2)
     }
 }
@@ -468,7 +475,6 @@ struct AboutPane: View {
                     Text("SimpleMuteMac").font(.title3.weight(.semibold))
                     Text("Version \(AppInfo.versionString)")
                         .foregroundColor(.secondary)
-                        .textSelection(.enabled)
                 }
                 Spacer()
             }
@@ -488,15 +494,14 @@ struct AboutPane: View {
             }
 
             Section {
-                SettingRow(title: "Source code", caption: "github.com/syedmohdali121/SimpleMuteMac") {
+                SettingRow(title: "Source code") {
                     Button("GitHub") { model.open(AppInfo.repository) }
                 }
                 SettingRow(title: "What's new") {
                     Button("Changelog") { model.open(AppInfo.changelog) }
                 }
-                // The MIT notice travels with the app, which does not bundle LICENSE.
-                SettingRow(title: "License",
-                           caption: "MIT License · © 2026 TuanBT, Syed Mohammad Ali") {
+                // The full notice, with every copyright holder, is bundled as LICENSE.txt.
+                SettingRow(title: "License", caption: "MIT License") {
                     Button("View") { model.open(AppInfo.license) }
                 }
             } header: {

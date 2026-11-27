@@ -20,7 +20,7 @@ TuanBT; its earlier history is in that repository.
   stays).
 - Settings › Permissions: whether Input Monitoring and Accessibility are allowed, with a
   button for each.
-- Settings › About: version, source code, changelog and the license notice. Checking for
+- Settings › About: version, source code, changelog and license. Checking for
   updates is shown as coming soon.
 
 ### Changed
@@ -33,6 +33,7 @@ TuanBT; its earlier history is in that repository.
   ask for it when you choose Teams sync.
 - The menu's About SimpleMuteMac opens Settings › About, and Grant Accessibility Access…
   opens Settings › Permissions.
+- The license is now included inside the app.
 
 ## [0.2.0] - 2026-11-27
 
