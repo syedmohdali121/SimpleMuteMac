@@ -37,11 +37,16 @@ struct WelcomeView: View {
                         step(2, "Single key (optional)",
                              "Tap one key on its own to mute. Needs Input Monitoring.")
                     }
-                    if model.singleKeyStatus == .needsPermission {
+                    switch model.singleKeyStatus {
+                    case .needsPermission:
                         AttentionRow(message: "Needs Input Monitoring.",
                                      buttonTitle: "Open System Settings…") {
                             model.openInputMonitoringSettings()
                         }
+                    case .unavailable:
+                        AttentionRow(message: "Could not watch the key. Quit and reopen SimpleMuteMac.")
+                    case .off, .active:
+                        EmptyView()
                     }
                 }
                 Section {
@@ -81,7 +86,7 @@ struct WelcomeView: View {
                 .frame(width: 56, height: 56)
             VStack(alignment: .leading, spacing: 4) {
                 Text("Welcome to SimpleMuteMac").font(.title2.weight(.semibold))
-                Text("The menu bar icon only appears while an app is using the microphone. "
+                Text("The menu bar icon appears while the microphone is in use or muted. "
                      + "Open SimpleMuteMac again from Spotlight to change anything later.")
                     .font(.callout).foregroundColor(.secondary)
                     .fixedSize(horizontal: false, vertical: true)

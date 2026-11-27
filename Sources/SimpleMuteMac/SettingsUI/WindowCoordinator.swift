@@ -33,26 +33,25 @@ final class WindowCoordinator: NSObject, NSWindowDelegate {
             return
         }
         model.pane = pane ?? model.initialPane
+        // As System Settings: no visible title bar, the sidebar runs up under the
+        // traffic lights, the pane names itself in large type, and the width is fixed:
+        // only the height can change.
         let window = makeWindow(title: model.pane.title,
                                 size: NSSize(width: Self.settingsWidth, height: 560),
+                                style: [.fullSizeContentView, .resizable],
                                 autosave: "SimpleMuteMac.Settings",
-                                content: SettingsView(model: model))
-        // As System Settings: no visible title bar, the sidebar runs up under the
-        // traffic lights, and the pane names itself in large type.
-        window.styleMask.insert(.fullSizeContentView)
-        window.titlebarAppearsTransparent = true
-        window.titleVisibility = .hidden
-        window.isMovableByWindowBackground = true
-        // Also as System Settings: a fixed width, and only the height can change.
-        window.styleMask.insert(.resizable)
-        window.contentMinSize = NSSize(width: Self.settingsWidth, height: 440)
-        window.contentMaxSize = NSSize(width: Self.settingsWidth, height: .greatestFiniteMagnitude)
+                                content: SettingsView(model: model)) { window in
+            window.contentMinSize = NSSize(width: Self.settingsWidth, height: 440)
+            window.contentMaxSize = NSSize(width: Self.settingsWidth, height: .greatestFiniteMagnitude)
+        }
+        // A frame saved by an earlier, wider build, or for a display no longer there.
         var frame = window.frame
         let content = window.contentRect(forFrameRect: frame)
         if content.width != Self.settingsWidth {
             frame.size.width += Self.settingsWidth - content.width
-            window.setFrame(frame, display: false)
         }
+        window.setFrame(window.constrainFrameRect(frame, to: window.screen ?? NSScreen.main),
+                        display: false)
         paneObserver = model.$pane.sink { [weak window] pane in
             window?.title = pane.title
             Settings.lastSettingsPane = pane.rawValue
@@ -70,41 +69,43 @@ final class WindowCoordinator: NSObject, NSWindowDelegate {
             bringForward(window)
             return
         }
+        // The heading inside says what the title bar would.
         let window = makeWindow(title: "Welcome to SimpleMuteMac",
                                 size: NSSize(width: 520, height: 560),
+                                style: [.fullSizeContentView],
                                 autosave: nil,
                                 content: WelcomeView(model: model, done: { [weak self] in
                                     self?.welcomeWindow?.performClose(nil)
                                 }))
-        // The heading inside says it already.
-        window.styleMask.insert(.fullSizeContentView)
-        window.titlebarAppearsTransparent = true
-        window.titleVisibility = .hidden
-        window.isMovableByWindowBackground = true
         welcomeWindow = window
         present(window, replacing: settingsWindow)
     }
 
     // MARK: - Windows
 
-    /// Whichever window is open, or Settings: for a reopen or a second launch.
-    func showFront() {
-        if let welcomeWindow { bringForward(welcomeWindow) } else { showSettings() }
-    }
+    var hasOpenWindow: Bool { settingsWindow != nil || welcomeWindow != nil }
 
-    private func makeWindow<Content: View>(title: String, size: NSSize, autosave: String?,
-                                           content: Content) -> NSWindow {
+    /// Built with its final style and limits before a saved frame is applied: AppKit
+    /// only restores the size of a window that is already resizable.
+    private func makeWindow<Content: View>(title: String, size: NSSize,
+                                           style: NSWindow.StyleMask, autosave: String?,
+                                           content: Content,
+                                           configure: (NSWindow) -> Void = { _ in }) -> NSWindow {
         let hosting = NSHostingController(rootView: content)
         // The window is sized by the user, not by the content's ideal size.
         hosting.sizingOptions = []
         let window = NSWindow(contentRect: NSRect(origin: .zero, size: size),
-                              styleMask: [.titled, .closable, .miniaturizable],
+                              styleMask: NSWindow.StyleMask([.titled, .closable, .miniaturizable]).union(style),
                               backing: .buffered, defer: false)
         window.contentViewController = hosting
         window.setContentSize(size)
         window.title = title
+        window.titlebarAppearsTransparent = true
+        window.titleVisibility = .hidden
+        window.isMovableByWindowBackground = true
         window.isReleasedWhenClosed = false
         window.delegate = self
+        configure(window)
         if let autosave {
             if !window.setFrameUsingName(autosave) { window.center() }
             window.setFrameAutosaveName(autosave)
@@ -139,26 +140,44 @@ final class WindowCoordinator: NSObject, NSWindowDelegate {
     /// not count as a new activation, and activating again while already active does
     /// nothing, so ⌘Tab kept it last. Handing activation to the Dock for a moment and
     /// taking it back is recorded like any other switch; it takes a few milliseconds.
+    ///
+    /// Only ever completed for the window still being shown, and dropped if the user
+    /// switches to another app meanwhile: it must never pull them back.
     private func activate(showing window: NSWindow?, joiningDock: Bool) {
-        let activate = {
-            NSApp.activate(ignoringOtherApps: true)
-            window?.makeKeyAndOrderFront(nil)
-        }
+        guard let window, isCurrent(window) else { return }
         guard joiningDock, NSApp.isActive,
               let dock = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.dock").first
-        else { return activate() }
-        var token: NSObjectProtocol?
-        let finish = {
-            guard let pending = token else { return }
-            token = nil
-            NotificationCenter.default.removeObserver(pending)
-            activate()
+        else {
+            NSApp.activate(ignoringOtherApps: true)
+            window.makeKeyAndOrderFront(nil)
+            return
         }
-        token = NotificationCenter.default.addObserver(forName: NSApplication.didResignActiveNotification,
-                                                       object: nil, queue: .main) { _ in finish() }
-        // Never left waiting: if the Dock does not take activation, take it back anyway.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { finish() }
-        if !dock.activate() { finish() }
+        let center = NSWorkspace.shared.notificationCenter
+        var token: NSObjectProtocol?
+        let cancel = {
+            if let pending = token { center.removeObserver(pending) }
+            token = nil
+        }
+        token = center.addObserver(forName: NSWorkspace.didActivateApplicationNotification,
+                                   object: nil, queue: .main) { [weak self, weak window] note in
+            let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
+            guard token != nil, app?.processIdentifier != ProcessInfo.processInfo.processIdentifier
+            else { return }
+            cancel()
+            // The Dock took it, as asked: take it back. Any other app is the user's
+            // choice, and is left in front.
+            guard app?.processIdentifier == dock.processIdentifier,
+                  let window, self?.isCurrent(window) == true else { return }
+            NSApp.activate(ignoringOtherApps: true)
+            window.makeKeyAndOrderFront(nil)
+        }
+        // Not left waiting if the Dock never takes it; the window is in front already.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { cancel() }
+        if !dock.activate() { cancel() }
+    }
+
+    private func isCurrent(_ window: NSWindow) -> Bool {
+        (window === settingsWindow || window === welcomeWindow) && window.isVisible
     }
 
     private func bringForward(_ window: NSWindow) {

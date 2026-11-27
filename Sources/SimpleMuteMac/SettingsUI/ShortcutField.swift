@@ -8,9 +8,12 @@ import SimpleMuteCore
 ///   cannot become the global mute shortcut;
 /// - Esc cancels; ⌘W and ⌘Q keep their usual meaning and end the recording;
 /// - only keys meant for this window count, so an alert keeps its own Return and Esc;
+///   every other key pressed while recording is swallowed;
 /// - every recording is numbered, so a key captured by one that has since ended cannot
 ///   apply in a later one;
-/// - the single key is suspended while recording, as it is part of the shortcut.
+/// - the single key is suspended while recording, as it is part of the shortcut, and
+///   recording ends as soon as the window is minimised or the app loses focus, so the
+///   single key is never left off behind the user's back.
 final class ShortcutRecording: ObservableObject {
 
     enum Display: Equatable {
@@ -22,13 +25,13 @@ final class ShortcutRecording: ObservableObject {
     }
 
     @Published private(set) var display = Display.idle
-    var isRecording: Bool { keyMonitor != nil }
+    @Published private(set) var isRecording = false
 
     /// The window the field is in. Set once it is on screen.
     weak var window: NSWindow?
     private weak var model: SettingsModel?
-    private var keyMonitor: Any?
-    private var flagsMonitor: Any?
+    private var monitors: [Any] = []
+    private var observers: [NSObjectProtocol] = []
     private var recording = 0
 
     func attach(_ model: SettingsModel) { self.model = model }
@@ -36,35 +39,55 @@ final class ShortcutRecording: ObservableObject {
     func start() {
         guard !isRecording, let model else { return }
         recording += 1
+        isRecording = true
         display = .listening("")
         model.setRecording(true)
-        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-            self?.handle(event) ?? event
-        }
-        flagsMonitor = NSEvent.addLocalMonitorForEvents(matching: .flagsChanged) { [weak self] event in
-            self?.preview(event)
-            return event
-        }
+        monitors = [
+            NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+                guard let self else { return event }
+                return self.handle(event)
+            },
+            NSEvent.addLocalMonitorForEvents(matching: .flagsChanged) { [weak self] event in
+                self?.preview(event)
+                return event
+            },
+        ].compactMap { $0 }
+        let center = NotificationCenter.default
+        observers = [
+            center.addObserver(forName: NSApplication.didResignActiveNotification, object: nil,
+                               queue: .main) { [weak self] _ in self?.stop() },
+            center.addObserver(forName: NSWindow.willMiniaturizeNotification, object: window,
+                               queue: .main) { [weak self] _ in self?.stop() },
+        ]
     }
 
     /// Ends the recording without applying anything.
     func stop() {
         guard isRecording else { return }
         recording += 1
-        if let keyMonitor { NSEvent.removeMonitor(keyMonitor) }
-        if let flagsMonitor { NSEvent.removeMonitor(flagsMonitor) }
-        keyMonitor = nil
-        flagsMonitor = nil
+        endListening()
         model?.setRecording(false)
         display = .idle
     }
 
+    /// Back to the standard shortcut; also retries it when it could not be registered.
     func reset() {
         stop()
         model?.setShortcut(.standard)
     }
 
-    deinit { stop() }
+    deinit {
+        if isRecording { model?.setRecording(false) }
+        endListening()
+    }
+
+    private func endListening() {
+        monitors.forEach(NSEvent.removeMonitor)
+        monitors = []
+        observers.forEach(NotificationCenter.default.removeObserver)
+        observers = []
+        isRecording = false
+    }
 
     private func preview(_ event: NSEvent) {
         guard event.window === window, case .listening = display else { return }
@@ -85,6 +108,7 @@ final class ShortcutRecording: ObservableObject {
         }
         guard let shortcut = Shortcut.from(event: event) else {
             display = .rejected("Needs a modifier")
+            announce("Needs a modifier")
             let captured = recording
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [weak self] in
                 guard let self, self.recording == captured, case .rejected = self.display else { return }
@@ -92,17 +116,40 @@ final class ShortcutRecording: ObservableObject {
             }
             return nil
         }
-        display = .captured(shortcut.displayString)
-        // A brief pause so what was captured is seen before it is applied.
-        let captured = recording
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in
-            guard let self, self.isRecording, self.recording == captured else { return }
-            // Applied before the recording ends, as before: the single key stays
-            // suspended while an alert says the shortcut is taken.
-            self.model?.setShortcut(shortcut)
-            self.stop()
-        }
+        capture(shortcut)
         return nil
+    }
+
+    /// Applies the shortcut at once, so neither a pane switch nor Done can lose it or
+    /// apply it late; the green keycap is only feedback, shown afterwards.
+    private func capture(_ shortcut: Shortcut) {
+        recording += 1
+        endListening()
+        display = .captured(shortcut.displayString)
+        // One turn later, so an alert saying the shortcut is taken is not run from
+        // inside the event monitor. The single key stays suspended until then.
+        DispatchQueue.main.async { [weak self, weak model] in
+            let applied = model?.setShortcut(shortcut) ?? false
+            model?.setRecording(false)
+            guard let self else { return }
+            guard applied else {
+                self.display = .idle
+                return
+            }
+            self.announce("Shortcut set to \(shortcut.displayString)")
+            let shown = self.recording
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in
+                guard let self, self.recording == shown, !self.isRecording else { return }
+                self.display = .idle
+            }
+        }
+    }
+
+    /// For VoiceOver, which does not notice a label changing under it.
+    private func announce(_ text: String) {
+        NSAccessibility.post(element: window as Any, notification: .announcementRequested,
+                             userInfo: [.announcement: text,
+                                        .priority: NSAccessibilityPriorityLevel.high.rawValue])
     }
 
     private static func symbols(_ flags: NSEvent.ModifierFlags) -> String {
@@ -128,8 +175,11 @@ struct ShortcutField: View {
                 if recording.isRecording { recording.stop() } else { recording.start() }
             }
             if showsReset {
+                // Also a retry when the shortcut could not be registered, even if it is
+                // already the standard one.
                 Button("Reset") { recording.reset() }
-                    .disabled(recording.isRecording || model.shortcut == .standard)
+                    .disabled(recording.isRecording
+                              || (model.shortcut == .standard && model.shortcutRegistered))
                     .help("Back to \(Shortcut.standard.displayString)")
             }
         }
@@ -157,7 +207,9 @@ struct ShortcutField: View {
             .background(RoundedRectangle(cornerRadius: 6).fill(Color(nsColor: .quaternaryLabelColor).opacity(0.5)))
             .overlay(RoundedRectangle(cornerRadius: 6)
                 .strokeBorder(recording.isRecording ? Color.accentColor : .clear, lineWidth: 1.5))
-            .accessibilityLabel(recording.isRecording ? "Recording shortcut" : "Shortcut \(text)")
+            .accessibilityElement()
+            .accessibilityLabel("Mute shortcut")
+            .accessibilityValue(recording.isRecording ? "Recording. \(text)" : text)
     }
 }
 

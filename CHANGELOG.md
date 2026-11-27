@@ -13,10 +13,10 @@ TuanBT; its earlier history is in that repository.
 ## [0.3.0] - 2026-11-27
 
 ### Added
-- A welcome window on the first launch made by hand, including after an update: the
-  shortcut, an optional single key, Launch at Login and Teams sync, each optional. Show
-  it again from Settings › General.
-- Settings › Sound: the feedback sound with a Preview button (the menu's Sound submenu
+- A welcome window the first time the app is opened by hand, shown once, including to
+  anyone upgrading to this version: the shortcut, an optional single key, Launch at
+  Login and Teams sync, each optional. Show it again from Settings › General.
+- Settings › Sound: the feedback sound, with a preview (the menu's Sound submenu
   stays).
 - Settings › Permissions: whether Input Monitoring and Accessibility are allowed, with a
   button for each.
@@ -24,9 +24,10 @@ TuanBT; its earlier history is in that repository.
   updates is shown as coming soon.
 
 ### Changed
-- Settings is now a resizable window with a sidebar, like System Settings: General
-  (keys, Hold to Talk, Launch at Login), Sound, Permissions, Troubleshooting and About. It remembers its size and the
-  last pane, and opens on a pane that needs attention, marked with an orange dot.
+- Settings is now a window with a sidebar, like System Settings: General (keys, Hold to
+  Talk, Launch at Login), Sound, Permissions, Troubleshooting and About. Like System
+  Settings it has a fixed width and only its height can change. It remembers its height
+  and the last pane, and opens on a pane that needs attention, marked with an orange dot.
 - Longer explanations moved behind ⓘ buttons; warnings only appear when something needs
   fixing.
 - Accessibility is no longer requested at launch: the welcome and Settings › Permissions

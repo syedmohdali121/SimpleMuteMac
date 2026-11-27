@@ -48,4 +48,16 @@ final class SettingsPaneTests: XCTestCase {
         XCTAssertFalse(WelcomeGate.shouldShow(launchedAtLogin: true, welcomeSeen: false))
         XCTAssertFalse(WelcomeGate.shouldShow(launchedAtLogin: false, welcomeSeen: true))
     }
+
+    func testReopenAfterASilentLoginLaunchStillShowsTheWelcome() {
+        // Login launch: nothing shown, welcome not seen.
+        XCTAssertFalse(WelcomeGate.shouldShow(launchedAtLogin: true, welcomeSeen: false))
+        // Then opened from Spotlight.
+        XCTAssertTrue(WelcomeGate.shouldShowOnReopen(windowOpen: false, welcomeSeen: false))
+    }
+
+    func testReopenBringsForwardAWindowAlreadyOpenOrGoesToSettings() {
+        XCTAssertFalse(WelcomeGate.shouldShowOnReopen(windowOpen: true, welcomeSeen: false))
+        XCTAssertFalse(WelcomeGate.shouldShowOnReopen(windowOpen: false, welcomeSeen: true))
+    }
 }

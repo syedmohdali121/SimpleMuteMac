@@ -35,4 +35,12 @@ public enum WelcomeGate {
     public static func shouldShow(launchedAtLogin: Bool, welcomeSeen: Bool) -> Bool {
         !launchedAtLogin && !welcomeSeen
     }
+
+    /// Opening the app again while it runs (Spotlight, Finder, a second launch) is a
+    /// manual open too. The first launch may have been at login, silently, so the
+    /// welcome is still owed if it was never seen. A window already open is brought
+    /// forward instead.
+    public static func shouldShowOnReopen(windowOpen: Bool, welcomeSeen: Bool) -> Bool {
+        !windowOpen && !welcomeSeen
+    }
 }

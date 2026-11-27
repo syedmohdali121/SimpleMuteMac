@@ -60,6 +60,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Counts the presses Teams has been told about. A reading of Teams taken before the
     /// latest one is about a state the user has already moved on from, and is dropped.
     private var teamsSerial = 0
+    /// Whether Accessibility was allowed when last looked at, to notice it being granted.
+    private lazy var wasTrusted = TeamsAccessibility.isTrusted
 
     /// Whether a stretch of capture is under way, and since when. The first seconds of
     /// a call are Teams deciding how it starts, which is followed without a sound.
@@ -92,6 +94,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification,
                                                object: nil, queue: .main) { [weak self] _ in
             self?.configureSingleKey()
+            self?.accessibilityMayHaveChanged()
             self?.windows.model.refresh()
         }
 
@@ -1005,9 +1008,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         windows.showWelcome()
     }
 
-    /// For a reopen or a second launch: whichever window is open, or Settings.
+    /// For a reopen or a second launch: whichever window is open; otherwise the
+    /// welcome if it has not been seen (the app may have started at login, silently),
+    /// else Settings.
     private func showFront() {
-        if windows.isWelcomeOpen { showWelcome() } else { openSettings() }
+        if windows.isWelcomeOpen
+            || WelcomeGate.shouldShowOnReopen(windowOpen: windows.hasOpenWindow,
+                                              welcomeSeen: Settings.welcomeSeen) {
+            showWelcome()
+        } else {
+            openSettings()
+        }
     }
 
     @objc private func openSettingsFromMenu() { openSettings() }
@@ -1093,6 +1104,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             alert.runModal()
         }
         windows.model.refresh()
+    }
+
+    /// Accessibility granted in System Settings during a call: the watcher that
+    /// capture starting could not install is started now, rather than at the next call.
+    private func accessibilityMayHaveChanged() {
+        let trusted = TeamsAccessibility.isTrusted
+        defer { wasTrusted = trusted }
+        guard trusted, !wasTrusted else { return }
+        Log.write("accessibility: granted")
+        if inCall { teamsAX.startWatching() }
     }
 
     /// Asked for only when the user chooses Teams sync, in the welcome or in
