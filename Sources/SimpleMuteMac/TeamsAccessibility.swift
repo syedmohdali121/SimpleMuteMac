@@ -68,6 +68,8 @@ final class TeamsAccessibility {
     /// moves `mainSession` on at every start and stop, so a reading or check that was
     /// already on its way when a call ended is dropped instead of acted on in the next.
     private var mainSession = 0
+    /// Between `startWatching` and `stopWatching`, on the main thread.
+    private var watchingOnMain = false
     private var session = 0
 
     /// Teams showed something it was not asked to: a change made inside Teams, or the
@@ -98,14 +100,22 @@ final class TeamsAccessibility {
         }
     }
 
-    /// Something opened a microphone. Reads the button until `stopWatching`.
-    func startWatching() {
-        guard Self.isTrusted else { return }
+    /// Something opened a microphone. Reads the button until `stopWatching`. Calling it
+    /// again while watching does nothing: a new session would orphan the watch already
+    /// running, whose readings would then all be dropped as stale.
+    ///
+    /// `serial` is the caller's latest press. Readings carry it, and the caller drops
+    /// any that do not match: presses made while Accessibility was missing never
+    /// reached here, so without it every reading would look stale.
+    func startWatching(serial latest: Int) {
+        guard Self.isTrusted, !watchingOnMain else { return }
+        watchingOnMain = true
         mainSession += 1
         let session = mainSession
         queue.async { [weak self] in
             guard let self, !self.sync.isWatching else { return }
             self.session = session
+            self.serial = max(self.serial, latest)
             self.sync.begin(at: self.now)
             self.watch += 1
             // A call starting is exactly what a scan that failed a moment ago would hide.
@@ -118,6 +128,7 @@ final class TeamsAccessibility {
 
     /// Nothing has had a microphone open for a while: the call is over.
     func stopWatching() {
+        watchingOnMain = false
         mainSession += 1
         queue.async { [weak self] in
             guard let self, self.sync.isWatching else { return }

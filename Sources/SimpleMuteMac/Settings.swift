@@ -9,6 +9,8 @@ enum Settings {
     private static let holdKey = "holdToTalk"
     private static let singleKeyKey = "singleKey"
     private static let singleKeyHoldKey = "singleKeyHold"
+    private static let welcomeSeenKey = "welcomeSeen"
+    private static let lastPaneKey = "lastSettingsPane"
 
     static var shortcut: Shortcut {
         get {
@@ -62,8 +64,20 @@ enum Settings {
         set { UserDefaults.standard.set(newValue, forKey: singleKeyHoldKey) }
     }
 
-    /// So the permission is asked for once, at the moment it would first have made a
-    /// difference, rather than in a dialog on first launch.
+    /// The first-run welcome has been shown, so it is not shown again on its own.
+    static var welcomeSeen: Bool {
+        get { UserDefaults.standard.bool(forKey: welcomeSeenKey) }
+        set { UserDefaults.standard.set(newValue, forKey: welcomeSeenKey) }
+    }
+
+    /// The Settings pane last looked at, as a raw `SettingsPane` value.
+    static var lastSettingsPane: String? {
+        get { UserDefaults.standard.string(forKey: lastPaneKey) }
+        set { UserDefaults.standard.set(newValue, forKey: lastPaneKey) }
+    }
+
+    /// So the system prompt is shown once, when the user asks for Teams sync; after
+    /// that the button opens System Settings instead.
     static var hasAskedForAccessibility: Bool {
         get { UserDefaults.standard.bool(forKey: askedKey) }
         set { UserDefaults.standard.set(newValue, forKey: askedKey) }

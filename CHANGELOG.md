@@ -10,6 +10,39 @@ TuanBT; its earlier history is in that repository.
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-11-27
+
+### Added
+- A welcome window the first time the app is opened by hand, shown once, including to
+  anyone upgrading to this version: the shortcut, an optional single key, Launch at
+  Login and Teams sync, each optional. Show it again from Settings › General.
+- Settings › Sound: the feedback sound, with a preview (the menu's Sound submenu
+  stays).
+- Settings › Permissions: whether Input Monitoring and Accessibility are allowed, with a
+  button for each.
+- Settings › About: version, source code, changelog and license. Checking for
+  updates is shown as coming soon.
+
+### Changed
+- Settings is now a window with a sidebar, like System Settings: General (keys, Hold to
+  Talk, Launch at Login), Sound, Permissions, Troubleshooting and About. Like System
+  Settings it has a fixed width and only its height can change. It remembers its height
+  and the last pane, and opens on a pane that needs attention, marked with an orange dot.
+- Longer explanations moved behind ⓘ buttons; warnings only appear when something needs
+  fixing.
+- Accessibility is no longer requested at launch: the welcome and Settings › Permissions
+  ask for it when you choose Teams sync.
+- The menu's About SimpleMuteMac opens Settings › About, and Grant Accessibility Access…
+  opens Settings › Permissions.
+- The license is now included inside the app.
+
+### Fixed
+- Opening the app again from Spotlight or Finder left it last in ⌘Tab.
+- Allow… for Teams sync puts SimpleMuteMac back in the Accessibility list after an entry
+  left by an older build was removed; Settings › Permissions explains that case.
+- Accessibility granted during a call starts Teams sync straight away, rather than at
+  the next call.
+
 ## [0.2.0] - 2026-11-27
 
 ### Added
@@ -43,6 +76,7 @@ TuanBT; its earlier history is in that repository.
 ### Changed
 - Renamed from MacMute to SimpleMuteMac, with its own bundle identifier.
 
-[Unreleased]: https://github.com/syedmohdali121/SimpleMuteMac/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/syedmohdali121/SimpleMuteMac/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/syedmohdali121/SimpleMuteMac/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/syedmohdali121/SimpleMuteMac/compare/4be0879...v0.2.0
 [0.1.0]: https://github.com/syedmohdali121/SimpleMuteMac/tree/4be0879

@@ -7,7 +7,7 @@ SingleInstance.claimOrHandOff()
 // Before the delegate exists: building it already reads the devices and logs them.
 let system = ProcessInfo.processInfo.operatingSystemVersionString
 let hotkey = Settings.shortcut.displayString
-Log.write("===== SimpleMuteMac \(ShortcutRecorder.versionString) on macOS \(system), "
+Log.write("===== SimpleMuteMac \(AppInfo.versionString) on macOS \(system), "
           + "shortcut \(hotkey), holdToTalk=\(Settings.holdToTalk), "
           + "singleKey=\(Settings.singleKey?.rawValue ?? "none")")
 
