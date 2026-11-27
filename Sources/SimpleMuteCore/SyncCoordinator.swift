@@ -242,7 +242,11 @@ public struct SyncCoordinator {
                          + "muting \(name) to match")
         }
         // Not the first reading, so the adapter saw this app muted just before: an unmute
-        // made inside it.
+        // made inside it — unless that change was already refused, by a question that
+        // read it first.
+        guard mutedAt[app] != nil else {
+            return .unmuteRefused("\(name) went live, but that unmute was already refused", apps: [app])
+        }
         if othersInMeeting(than: app) {
             mutedAt[app] = nil
             return .unmuteRefused("\(name) went live, but another meeting app is in a meeting; "

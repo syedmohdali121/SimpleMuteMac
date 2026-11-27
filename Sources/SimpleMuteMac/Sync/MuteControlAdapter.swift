@@ -319,6 +319,10 @@ final class MuteControlAdapter: MeetingSyncAdapter {
         queue.asyncAfter(deadline: .now() + delay) { [weak self] in
             guard let self, watch == self.watch else { return }
             let pressing = { DispatchQueue.main.async { completion(.pressing) } }
+            // An expired request is no press on its way; answer with a plain read instead.
+            if self.sync.expire(at: self.now, after: Self.requestTTL) {
+                Log.write("\(log): request \(Int(Self.requestTTL)) s old and never pressed, dropping it")
+            }
             if let request = self.sync.request {
                 guard request.presses == 0 else { return pressing() }
                 if self.currentButton(scanGap: 0) != nil {

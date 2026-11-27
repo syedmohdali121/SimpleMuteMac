@@ -389,4 +389,17 @@ final class SyncCoordinatorTests: XCTestCase {
         XCTAssertTrue(isRefused(decide(.reopenedWhileMuted, [.teams: .live], mic: true, observe: false)),
                       "the refused unmute must not be followed once Zoom has gone")
     }
+
+    func testAnUnmuteRefusedByAQuestionIsNotFollowedByTheWatchLater() {
+        bothInMeeting(muted: true)
+        mutedByShortcut([.teams, .zoom])
+        // The question reads Teams live first and refuses it.
+        XCTAssertTrue(isRefused(decide(.reopenedWhileMuted, [.teams: .live], asked: [.teams], mic: true)))
+        if case .unmuteRefused(_, let apps) = decide(.reopenedWhileMuted, [.teams: .live], asked: [.teams], mic: true) {
+            sync.refused(apps)
+        }
+        // Zoom leaves; the watch's report of the same change arrives after.
+        sync.seen(.zoom, muted: nil, call: sync.call)
+        XCTAssertTrue(isRefused(change(.teams, muted: false, mic: true)))
+    }
 }
