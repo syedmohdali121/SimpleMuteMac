@@ -166,12 +166,16 @@ final class MuteControlAdapter: MeetingSyncAdapter {
         }
     }
 
-    /// Nothing has had a microphone open for a while: the call is over.
+    /// Nothing has had a microphone open for a while: the call is over, or the app is no
+    /// longer synced. A request made outside a call, such as Force Unmute All, has no
+    /// watch to end, but is dropped all the same, so a retry never presses the app.
     func stopWatching() {
         watchingOnMain = false
         mainSession += 1
         queue.async { [weak self] in
-            guard let self, self.sync.isWatching else { return }
+            guard let self else { return }
+            self.sync.cancel()
+            guard self.sync.isWatching else { return }
             self.sync.end()
             self.watch += 1
             self.misses = 0
