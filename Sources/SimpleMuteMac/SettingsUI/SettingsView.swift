@@ -494,7 +494,7 @@ struct AboutPane: View {
             }
 
             Section {
-                SettingRow(title: "Source code") {
+                SettingRow(title: "Source code", caption: "Issues, ideas and contributions welcome.") {
                     Button("GitHub") { model.open(AppInfo.repository) }
                 }
                 SettingRow(title: "What's new") {
