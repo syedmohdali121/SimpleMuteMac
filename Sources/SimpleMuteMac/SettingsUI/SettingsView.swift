@@ -251,8 +251,7 @@ struct GeneralPane: View {
     var body: some View {
         Pane(pane: .general,
              summary: "Press \(model.shortcut.displayString) to mute or unmute from any app. "
-                + "The menu bar icon only appears while the microphone is in use; open "
-                + "SimpleMuteMac from Spotlight to come back here.") {
+                + "The menu bar icon only appears while the microphone is in use.") {
             Section {
             SettingRow(title: "Mute shortcut",
                        caption: "Works from any app.") {
