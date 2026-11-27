@@ -29,9 +29,10 @@ import SimpleMuteCore
 /// into "unmute mic" only around 100 ms later. Reading it back straight after the press
 /// — which an earlier version did — therefore always returned the previous value, and
 /// that is what used to leave the icon showing the opposite of reality.
-final class TeamsAccessibility {
+final class TeamsSyncAdapter: MeetingSyncAdapter {
 
-    enum Reading { case muted, live, unknown }
+    let app = MeetingApp.teams
+    var isRunning: Bool { teams.isRunning }
 
     private static let bundleIDs = ["com.microsoft.teams2", "com.microsoft.teams"]
     private static let strongLabels: Set<String> = ["mute mic", "unmute mic"]
@@ -52,8 +53,17 @@ final class TeamsAccessibility {
     private let queue = DispatchQueue(label: "io.github.syedmohdali121.simplemutemac.ax", qos: .userInitiated)
 
     // Everything below is queue confined.
-    private var appElement: AXUIElement?
-    private var appPID: pid_t = 0
+    private let teams = AXApp(bundleIDs: TeamsSyncAdapter.bundleIDs) { element in
+        // Chromium-backed views only build a full AX tree once a client asks, and
+        // Teams needs both switches: with AXManualAccessibility alone, build 26213
+        // exposes 20 nodes per window and no mute button at all. With
+        // AXEnhancedUserInterface as well it exposes about 380 and the button
+        // appears as an AXButton described "Mute mic".
+        AXUIElementSetAttributeValue(element, "AXManualAccessibility" as CFString, kCFBooleanTrue)
+        AXUIElementSetAttributeValue(element, "AXEnhancedUserInterface" as CFString, kCFBooleanTrue)
+        // Without this a busy Teams can hang each call for the six second default.
+        AXUIElementSetMessagingTimeout(element, 0.25)
+    }
     private var cachedButton: AXUIElement?
     private var lastFailedScan = -TimeInterval.infinity
     private var sync = TeamsSync()
@@ -71,23 +81,22 @@ final class TeamsAccessibility {
     /// Between `startWatching` and `stopWatching`, on the main thread.
     private var watchingOnMain = false
     private var session = 0
+    /// The caller's call this watch belongs to, sent back with every reading.
+    private var call = 0
 
     /// Teams showed something it was not asked to: a change made inside Teams, or the
     /// first reading of a call. Main queue.
-    var onChange: ((_ teamsMuted: Bool, _ serial: Int, _ first: Bool) -> Void)?
+    var onChange: ((_ teamsMuted: Bool, _ serial: Int, _ call: Int, _ first: Bool) -> Void)?
 
     /// Teams would not follow the shortcut, however often it was pressed. Main queue.
     var onGaveUp: ((_ target: Bool) -> Void)?
-
-    /// True once the user has granted Accessibility. Never prompts.
-    static var isTrusted: Bool { AXIsProcessTrusted() }
 
     private var now: TimeInterval { ProcessInfo.processInfo.systemUptime }
 
     /// Moves Teams to where the user just sent the microphone. Fire and forget: returns
     /// at once, and keeps at it in the background until Teams shows it or gives up.
     func setMuted(_ muted: Bool, serial: Int) {
-        guard Self.isTrusted else {
+        guard AX.isTrusted else {
             Log.write("teams: no Accessibility permission, button not touched")
             return
         }
@@ -107,14 +116,15 @@ final class TeamsAccessibility {
     /// `serial` is the caller's latest press. Readings carry it, and the caller drops
     /// any that do not match: presses made while Accessibility was missing never
     /// reached here, so without it every reading would look stale.
-    func startWatching(serial latest: Int) {
-        guard Self.isTrusted, !watchingOnMain else { return }
+    func startWatching(serial latest: Int, call: Int) {
+        guard AX.isTrusted, !watchingOnMain else { return }
         watchingOnMain = true
         mainSession += 1
         let session = mainSession
         queue.async { [weak self] in
             guard let self, !self.sync.isWatching else { return }
             self.session = session
+            self.call = call
             self.serial = max(self.serial, latest)
             self.sync.begin(at: self.now)
             self.watch += 1
@@ -147,13 +157,13 @@ final class TeamsAccessibility {
     /// moved the device. A press still waiting for a button to appear is another
     /// matter — it is delivered if the button is there now, and otherwise this answers
     /// `.unknown` like any other look that found nothing.
-    func check(after delays: [TimeInterval], _ completion: @escaping (Reading) -> Void) {
-        guard Self.isTrusted else {
+    func check(after delays: [TimeInterval], _ completion: @escaping (MeetingReading) -> Void) {
+        guard AX.isTrusted else {
             DispatchQueue.main.async { completion(.unknown) }
             return
         }
         let asked = mainSession
-        let current: (Reading) -> Void = { [weak self] reading in
+        let current: (MeetingReading) -> Void = { [weak self] reading in
             guard let self, asked == self.mainSession else { return }
             completion(reading)
         }
@@ -260,9 +270,10 @@ final class TeamsAccessibility {
                         : "teams: now shows \"\(label)\", changed inside Teams")
         let serial = self.serial
         let session = self.session
+        let call = self.call
         DispatchQueue.main.async { [weak self] in
             guard let self, session == self.mainSession else { return }
-            self.onChange?(muted, serial, first)
+            self.onChange?(muted, serial, call, first)
         }
     }
 
@@ -270,7 +281,7 @@ final class TeamsAccessibility {
     /// retry still pending stops before it reads Teams: a reading it took would count
     /// as the next call's first, which the watch would then never report.
     private func attemptCheck(_ delays: ArraySlice<TimeInterval>, watch: Int,
-                              _ completion: @escaping (Reading) -> Void) {
+                              _ completion: @escaping (MeetingReading) -> Void) {
         guard let delay = delays.first else {
             Log.write("teams: checked, no mute button to read")
             DispatchQueue.main.async { completion(.unknown) }
@@ -307,7 +318,7 @@ final class TeamsAccessibility {
             return nil
         }
         cachedButton = found
-        Log.write("teams: found mute button \"\(text)\" in pid \(appPID)")
+        Log.write("teams: found mute button \"\(text)\" in pid \(teams.pid)")
         return (found, text)
     }
 
@@ -316,36 +327,12 @@ final class TeamsAccessibility {
     /// Whether Teams is behind another app, where it shows a press late. Being the app
     /// in front stands in for its meeting window being on screen, so a Teams in plain
     /// view next to the app in front is only given longer than it needs.
-    private var inBackground: Bool {
-        let front = NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? ""
-        return !Self.bundleIDs.contains(front)
-    }
+    private var inBackground: Bool { !teams.isFrontmost }
 
     private func teamsApp() -> AXUIElement? {
-        let running = Self.bundleIDs
-            .flatMap { NSRunningApplication.runningApplications(withBundleIdentifier: $0) }
-            .first
-        guard let running else {
-            appElement = nil
-            appPID = 0
-            return nil
-        }
-        if running.processIdentifier != appPID || appElement == nil {
-            appPID = running.processIdentifier
-            let element = AXUIElementCreateApplication(appPID)
-            // Chromium-backed views only build a full AX tree once a client asks, and
-            // Teams needs both switches: with AXManualAccessibility alone, build 26213
-            // exposes 20 nodes per window and no mute button at all. With
-            // AXEnhancedUserInterface as well it exposes about 380 and the button
-            // appears as an AXButton described "Mute mic".
-            AXUIElementSetAttributeValue(element, "AXManualAccessibility" as CFString, kCFBooleanTrue)
-            AXUIElementSetAttributeValue(element, "AXEnhancedUserInterface" as CFString, kCFBooleanTrue)
-            // Without this a busy Teams can hang each call for the six second default.
-            AXUIElementSetMessagingTimeout(element, 0.25)
-            appElement = element
-            cachedButton = nil
-        }
-        return appElement
+        guard let found = teams.current() else { return nil }
+        if found.isNew { cachedButton = nil }
+        return found.element
     }
 
     /// Walks every window rather than guessing from the title. The previous version
@@ -356,10 +343,7 @@ final class TeamsAccessibility {
     /// control in another: the Settings window contains checkboxes mentioning mute, and
     /// window order is not guaranteed to put the meeting first.
     private func scan() -> AXUIElement? {
-        guard let app = teamsApp() else { return nil }
-        var value: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(app, kAXWindowsAttribute as CFString, &value) == .success,
-              let windows = value as? [AXUIElement] else { return nil }
+        guard let app = teamsApp(), let windows = AX.windows(of: app) else { return nil }
 
         var fallback: AXUIElement?
         for window in windows {
@@ -399,36 +383,7 @@ final class TeamsAccessibility {
         return fallback
     }
 
-    // MARK: - AX helpers
-
-    /// Title and description, the same text once. Teams gives the button its label as
-    /// both, and read twice it came out "mute mic mute mic", which no strong label
-    /// matches: the button was only ever found by the fallback pass, after every window
-    /// had already been walked once for nothing. The watch scans far more often than
-    /// presses ever did, so that walk is worth not paying.
-    private func label(of element: AXUIElement) -> String? {
-        var parts: [String] = []
-        for attribute in [kAXTitleAttribute as String, kAXDescriptionAttribute as String] {
-            guard let text = string(element, attribute), !text.isEmpty,
-                  !parts.contains(where: { $0.caseInsensitiveCompare(text) == .orderedSame })
-            else { continue }
-            parts.append(text)
-        }
-        guard !parts.isEmpty else { return nil }
-        return parts.joined(separator: " ").lowercased()
-    }
-
-    private func string(_ element: AXUIElement, _ attribute: String) -> String? {
-        var value: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(element, attribute as CFString, &value) == .success
-        else { return nil }
-        return value as? String
-    }
-
-    private func children(of element: AXUIElement) -> [AXUIElement] {
-        var value: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(element, kAXChildrenAttribute as CFString, &value) == .success
-        else { return [] }
-        return (value as? [AXUIElement]) ?? []
-    }
+    private func label(of element: AXUIElement) -> String? { AX.label(of: element) }
+    private func string(_ element: AXUIElement, _ attribute: String) -> String? { AX.string(element, attribute) }
+    private func children(of element: AXUIElement) -> [AXUIElement] { AX.children(of: element) }
 }

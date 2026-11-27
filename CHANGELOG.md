@@ -10,6 +10,13 @@ TuanBT; its earlier history is in that repository.
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-11-27
+
+### Changed
+- Internal: keeping Teams' mute in step with the microphone now goes through a general
+  sync engine with one adapter per meeting app, ready for Zoom. Teams behaves exactly as
+  before. The log now says what made each mute (shortcut, single key, menu, a hold).
+
 ## [0.3.0] - 2026-11-27
 
 ### Added
@@ -76,7 +83,8 @@ TuanBT; its earlier history is in that repository.
 ### Changed
 - Renamed from MacMute to SimpleMuteMac, with its own bundle identifier.
 
-[Unreleased]: https://github.com/syedmohdali121/SimpleMuteMac/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/syedmohdali121/SimpleMuteMac/compare/v0.3.1...HEAD
+[0.3.1]: https://github.com/syedmohdali121/SimpleMuteMac/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/syedmohdali121/SimpleMuteMac/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/syedmohdali121/SimpleMuteMac/compare/4be0879...v0.2.0
 [0.1.0]: https://github.com/syedmohdali121/SimpleMuteMac/tree/4be0879

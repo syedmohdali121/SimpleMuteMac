@@ -67,7 +67,7 @@ final class SettingsModel: ObservableObject {
         set(\.sound, Settings.soundEnabled ? Settings.soundPack : nil)
         set(\.launchAtLogin, LaunchAtLogin.isEnabled)
         set(\.inputMonitoringAllowed, SingleKeyMonitor.hasPermission)
-        set(\.accessibilityAllowed, TeamsAccessibility.isTrusted)
+        set(\.accessibilityAllowed, AX.isTrusted)
     }
 
     /// Only publishes real changes, so a refresh on every activation does not redraw.
