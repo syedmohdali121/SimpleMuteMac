@@ -274,6 +274,22 @@ final class TeamsSyncTests: XCTestCase {
         XCTAssertTrue(sync.followsDevice, "it did it again, so it is still left to")
     }
 
+    /// A press dropped when another app took over, showing afterwards: the app did that,
+    /// not the user, so it is reported as a first reading.
+    func testADroppedPressShowingIsAFirstReading() {
+        var sync = TeamsSync()
+        sync.begin(at: 0)
+        _ = sync.read(true, at: 0.4)
+        sync.ask(false, serial: 1, at: 10)
+        XCTAssertEqual(sync.read(true, at: 10), .press)
+        sync.pressed(at: 10)
+        sync.cancel(at: 10.1)
+        XCTAssertEqual(sync.read(true, at: 10 + settle), .nothing, "not there yet")
+        XCTAssertEqual(sync.read(false, at: 11 + settle), .changed(muted: false, first: true))
+        XCTAssertEqual(sync.read(true, at: 12 + settle), .changed(muted: true, first: false),
+                       "only that once")
+    }
+
     /// An unmute pressed straight away, with nothing known, says nothing about following
     /// the device: a mute press undone later still teaches both directions.
     func testARequestThatNeverWaitedTeachesNothing() {

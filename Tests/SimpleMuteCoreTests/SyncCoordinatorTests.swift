@@ -349,6 +349,19 @@ final class SyncCoordinatorTests: XCTestCase {
         XCTAssertTrue(isRefused(decide(.reopenedWhileMuted, [.teams: .live], mic: true)))
     }
 
+    func testAnAppKeptInStepAgainWhileAKeyIsDownIsMatchedOnRelease() {
+        bothInMeeting(muted: true)
+        _ = change(.teams, muted: false, mic: true)
+        sync.seen(.zoom, muted: nil, call: sync.call)
+        XCTAssertTrue(isIgnored(sync.tookOver(.teams, micMuted: true, holding: true)))
+        XCTAssertEqual(sync.awaitingMatch, .teams)
+        guard case .tell(.teams, muted: true, _) = sync.keysReleased(micMuted: true) else {
+            return XCTFail("matched once the key is up")
+        }
+        XCTAssertNil(sync.awaitingMatch)
+        XCTAssertEqual(sync.keysReleased(micMuted: true), .nothing)
+    }
+
     func testAnAppKeptInStepAgainThatShowsMutedMutesTheMicrophone() {
         bothInMeeting(muted: false)
         sync.seen(.teams, muted: true, call: sync.call)

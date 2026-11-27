@@ -405,6 +405,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         hold.cancel()
         dropHoldOwner()
         stopHoldWatchdog()
+        sync.keysReleased()
     }
 
     /// What is holding the microphone, for telling the meeting apps where a hold came from.
@@ -419,6 +420,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// that call, even if it is released after capture stopped.
     private func settle(_ outcome: HoldGesture.Outcome, source: TriggerSource,
                         pressedAt: TimeInterval? = nil) {
+        defer { sync.keysReleased() }
         // A tap that stands has already been applied on the press edge. A hold that
         // reverts only puts back what was there, which says nothing about who owns it.
         guard case .revert(let previous) = outcome else {

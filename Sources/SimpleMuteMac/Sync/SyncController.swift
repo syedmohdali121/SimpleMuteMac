@@ -145,6 +145,12 @@ final class SyncController {
         coordinator.settled(command)
     }
 
+    /// The keys are up, a tap or a hold settled: an app kept in step again meanwhile is
+    /// matched to the microphone now.
+    func keysReleased() {
+        carryOut(coordinator.keysReleased(micMuted: micMuted()))
+    }
+
     /// Something opened a microphone. False when a call was already under way.
     @discardableResult
     func callStarted() -> Bool {

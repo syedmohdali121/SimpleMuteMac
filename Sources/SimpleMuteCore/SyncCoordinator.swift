@@ -134,6 +134,8 @@ public struct SyncCoordinator {
     /// command: otherwise the mute may simply never have reached it.
     public private(set) var mutedAt: [MeetingApp: Int] = [:]
     public private(set) var lastCommand: UserCommand?
+    /// An app kept in step again while a key was down, to be matched once it is up.
+    public private(set) var awaitingMatch: MeetingApp?
 
     public init() {}
 
@@ -160,6 +162,7 @@ public struct SyncCoordinator {
         inMeeting = []
         seen = [:]
         mutedAt = [:]
+        awaitingMatch = nil
     }
 
     /// Numbers a command, which makes any reading taken before it stale. `target` is
@@ -207,16 +210,32 @@ public struct SyncCoordinator {
         inMeeting.removeAll { $0 == app }
         seen[app] = nil
         mutedAt[app] = nil
+        if awaitingMatch == app { awaitingMatch = nil }
     }
 
     /// `app` is kept in step again: the app that joined a meeting after it has left. What
     /// it did meanwhile was not followed, so it is no evidence of an unmute made inside
     /// it: what it shows now counts as a first reading, matched to the microphone.
+    /// While a key is down, even for what turns out to be a tap, that waits for the key.
     public mutating func tookOver(_ app: MeetingApp, micMuted: Bool, holding: Bool) -> Decision {
         mutedAt[app] = nil
+        guard !holding else {
+            awaitingMatch = app
+            return .ignore("\(app.displayName) is kept in step again while a key is down; "
+                           + "matched to the microphone once it is up")
+        }
+        awaitingMatch = nil
         guard let shows = seen[app] else { return .nothing }
         return changed(app, muted: shows, first: true, serial: serial, call: call,
                        micMuted: micMuted, holding: holding)
+    }
+
+    /// The keys are up: an app kept in step again while they were down is matched now.
+    public mutating func keysReleased(micMuted: Bool) -> Decision {
+        guard let app = awaitingMatch else { return .nothing }
+        awaitingMatch = nil
+        guard synced == app else { return .nothing }
+        return tookOver(app, micMuted: micMuted, holding: false)
     }
 
     /// An app showed something it was not asked to: the first reading of its meeting, or
