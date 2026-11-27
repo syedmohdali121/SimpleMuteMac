@@ -1,0 +1,29 @@
+import Foundation
+import SimpleMuteCore
+
+/// Talks to one meeting app: presses its mute, watches it while a microphone is in use,
+/// and answers one-off questions about it. What the readings mean is decided by the
+/// `SyncCoordinator`; an adapter only reports them.
+///
+/// Every reading goes out with the command number it was taken under, so the
+/// coordinator can drop one taken before a newer command. Callbacks run on the main
+/// queue.
+protocol MeetingSyncAdapter: AnyObject {
+    var app: MeetingApp { get }
+    var isRunning: Bool { get }
+
+    /// The app showed something it was not asked to: a change made inside it, or the
+    /// first reading of its meeting.
+    var onChange: ((_ muted: Bool, _ serial: Int, _ first: Bool) -> Void)? { get set }
+    /// The app would not follow a command, however often it was pressed.
+    var onGaveUp: ((_ target: Bool) -> Void)? { get set }
+
+    /// Moves the app to `muted`, in the background, until it shows it or gives up.
+    func setMuted(_ muted: Bool, serial: Int)
+    /// A microphone opened. Watches the app until `stopWatching`; `serial` is the
+    /// latest command.
+    func startWatching(serial: Int)
+    func stopWatching()
+    /// One look at the app, tried after each delay in turn.
+    func check(after delays: [TimeInterval], _ completion: @escaping (MeetingReading) -> Void)
+}

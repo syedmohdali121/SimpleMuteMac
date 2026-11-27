@@ -8,7 +8,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// an SDK lets it start a Live Activity.
     private lazy var presenters: [MuteIndicatorPresenter] = [menuBar]
     private let audio = AudioController()
-    private let teamsAX = TeamsAccessibility()
+    /// The meeting apps whose own mute follows the microphone, and back.
+    private let sync = SyncController(adapters: [TeamsSyncAdapter()])
     private let feedback = Feedback()
     private lazy var windows = WindowCoordinator(actions: settingsActions)
 
@@ -57,16 +58,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// refused, and with the icon hidden nothing else would say so.
     private var shortcutRegistered = true
 
-    /// Counts the presses Teams has been told about. A reading of Teams taken before the
-    /// latest one is about a state the user has already moved on from, and is dropped.
-    private var teamsSerial = 0
     /// Whether Accessibility was allowed when last looked at, to notice it being granted.
     /// Read at launch, so a grant made before the app is first activated still counts.
-    private var wasTrusted = TeamsAccessibility.isTrusted
+    private var wasTrusted = AX.isTrusted
 
-    /// Whether a stretch of capture is under way, and since when. The first seconds of
-    /// a call are Teams deciding how it starts, which is followed without a sound.
-    private var inCall = false
+    /// When the current stretch of capture began (`sync.inCall` says whether one is under
+    /// way). The first seconds of a call are the meeting app deciding how it starts,
+    /// which is followed without a sound.
     private var callBegan = -TimeInterval.infinity
 
     /// When the mute tone last said that a mute was kept against something opening the
@@ -126,16 +124,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         audio.onSilencedWhileLive = { [weak self] in self?.silencedWhileLive() }
         // A leftover mute undone or redone elsewhere has to reach the icon.
         audio.onMuteChange = { [weak self] in self?.render() }
-        teamsAX.onChange = { [weak self] teamsMuted, serial, first in
-            self?.teamsChanged(teamsMuted, serial: serial, first: first)
-        }
-        teamsAX.onGaveUp = { [weak self] target in self?.teamsWouldNotFollow(target) }
+        sync.micMuted = { [weak self] in self?.audio.isMuted ?? false }
+        sync.holding = { [weak self] in self?.hold.isHolding ?? false }
+        sync.onFollow = { [weak self] muted, reason in self?.follow(muted, reason) }
+        sync.onOpenSilenced = { [weak self] in self?.openSilenced() }
+        sync.onNoticeMuteKept = { [weak self] in self?.noticeMuteKept() }
+        sync.onGaveUp = { [weak self] app, target in self?.meetingAppWouldNotFollow(app, target) }
         installSignalHandlers()
         observeSessionInterruptions()
         installMainMenu()
         SingleInstance.observe { [weak self] in self?.showFront() }
         render()
-        Timing.note("accessibility trusted: \(TeamsAccessibility.isTrusted)")
+        Timing.note("accessibility trusted: \(AX.isTrusted)")
         // Launched into a call already under way, which nothing will report starting.
         wasInputActive = audio.isInputActive
         if audio.isInputActive { captureStarted() }
@@ -231,12 +231,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return
         }
         leftoverPress = nil
-        guard Settings.holdToTalk else { return toggleMute() }
+        guard Settings.holdToTalk else { return toggle(pressedAt: nil, source: .shortcut) }
         // One hold at a time: a press while the single key holds the microphone would
         // otherwise toggle it underneath that hold.
         guard holdOwner == nil, !hold.isHolding else { return }
         let before = audio.isMuted
-        apply(!before, since: t0)
+        apply(!before, since: t0, .holdBegan(.shortcut))
         hold.began(stateBefore: before, at: ProcessInfo.processInfo.systemUptime)
         holdOwner = .shortcut
         startHoldWatchdog()
@@ -264,6 +264,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Ends a hold on its release, from the shortcut or the single key.
     private func finishHold(at now: TimeInterval) {
         let elapsed = hold.held(at: now)
+        let source = holdSource
         holdOwner = nil
         guard let outcome = hold.ended(at: now) else {
             Timing.note("release with no press in flight")
@@ -273,7 +274,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                            (elapsed ?? 0) * 1000,
                            outcome == .keep ? "tap, toggle stands" : "hold, reverting"))
         stopHoldWatchdog()
-        settle(outcome, pressedAt: now - (elapsed ?? 0))
+        settle(outcome, source: source, pressedAt: now - (elapsed ?? 0))
     }
 
     // MARK: - Single key
@@ -297,7 +298,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             else { return Timing.note("single key tap dropped, the microphone changed during it") }
             return clearLeftoverMute()
         }
-        toggle(pressedAt: pressedAt)
+        toggle(pressedAt: pressedAt, source: .singleKey)
     }
 
     private func singleKeyPressed(at pressedAt: TimeInterval) {
@@ -313,7 +314,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         Timing.note("single key hold")
         leftoverPress = nil
         let before = audio.isMuted
-        apply(!before, since: DispatchTime.now().uptimeNanoseconds)
+        apply(!before, since: DispatchTime.now().uptimeNanoseconds, .holdBegan(.singleKey))
         hold.began(stateBefore: before, at: pressedAt)
         holdOwner = .singleKey
         startHoldWatchdog()
@@ -378,12 +379,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return "physical=[" + (out.isEmpty ? "none" : out) + "]"
     }
 
-    @objc func toggleMute() { toggle(pressedAt: nil) }
+    @objc func toggleMute() { toggle(pressedAt: nil, source: .menu) }
 
     /// `pressedAt` is when the key behind the toggle went down, if one did: a mute
     /// pressed during a call belongs to that call even when it lands after capture
     /// stopped.
-    private func toggle(pressedAt: TimeInterval?) {
+    private func toggle(pressedAt: TimeInterval?, source: TriggerSource) {
         if audio.hasLeftoverMute && !audio.isMuted { return clearLeftoverMute() }
         let t0 = DispatchTime.now().uptimeNanoseconds
         // The menu names an absolute state, so a press still in flight has nothing left
@@ -391,7 +392,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         cancelHold()
         let target = !audio.isMuted
         if target, (pressedAt ?? ProcessInfo.processInfo.systemUptime) >= idleAt { userMuted() }
-        apply(target, since: t0)
+        apply(target, since: t0, .tap(source))
     }
 
     /// Drops the hold in flight without acting on it, whichever trigger owns it, and the
@@ -402,6 +403,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         stopHoldWatchdog()
     }
 
+    /// What is holding the microphone, for telling the meeting apps where a hold came from.
+    private var holdSource: TriggerSource { holdOwner == .singleKey ? .singleKey : .shortcut }
+
     private func dropHoldOwner() {
         if holdOwner == .singleKey { singleKeyMonitor?.reset(silently: true) }
         holdOwner = nil
@@ -409,14 +413,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// `pressedAt` is when the key went down: a tap pressed during a call belongs to
     /// that call, even if it is released after capture stopped.
-    private func settle(_ outcome: HoldGesture.Outcome, pressedAt: TimeInterval? = nil) {
+    private func settle(_ outcome: HoldGesture.Outcome, source: TriggerSource,
+                        pressedAt: TimeInterval? = nil) {
         // A tap that stands has already been applied on the press edge. A hold that
         // reverts only puts back what was there, which says nothing about who owns it.
         guard case .revert(let previous) = outcome else {
             if audio.isMuted, (pressedAt ?? ProcessInfo.processInfo.systemUptime) >= idleAt { userMuted() }
             return
         }
-        apply(previous, since: DispatchTime.now().uptimeNanoseconds)
+        apply(previous, since: DispatchTime.now().uptimeNanoseconds, .holdEnded(source))
     }
 
     /// A mute the user committed to, which is theirs to keep even if it lands in the
@@ -436,7 +441,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     ///
     /// `t0` comes from the caller so the stopwatch still covers the state read that
     /// chose `target`.
-    private func apply(_ target: Bool, since t0: UInt64) {
+    private func apply(_ target: Bool, since t0: UInt64, _ command: UserCommand) {
         let t1 = DispatchTime.now().uptimeNanoseconds
 
         // Play before unmuting and after muting, so the tone always happens while the
@@ -444,9 +449,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if !target { feedback.play(.unmute) }
         let t2 = DispatchTime.now().uptimeNanoseconds
 
-        Log.write("apply -> \(target ? "MUTE" : "UNMUTE")")
+        Log.write("apply -> \(target ? "MUTE" : "UNMUTE") (\(command.label))")
         let applied = audio.setMuted(target)
-        tellTeams(target)
+        sync.tell(target, command)
         let t3 = DispatchTime.now().uptimeNanoseconds
         if !applied { Log.write("⚠︎ no device accepted the \(target ? "mute" : "unmute")") }
 
@@ -478,33 +483,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         alert.runModal()
     }
 
-    // MARK: - Following Teams
-
-    /// Tells Teams where the user just sent the microphone. Every reading of Teams taken
-    /// before this carries an older number, and is dropped when it arrives.
-    private func tellTeams(_ muted: Bool) {
-        teamsSerial += 1
-        teamsAX.setMuted(muted, serial: teamsSerial)
-    }
+    // MARK: - Following the meeting apps
 
     /// Something opened a microphone, which is what a call starting looks like from
-    /// here. Teams is watched from now until nothing has captured for a moment.
+    /// here. The meeting apps are watched from now until nothing has captured for a moment.
     private func captureStarted() {
         releaseToken += 1   // a call starting settles nothing that was owed to the last one
         captureChangedAt = ProcessInfo.processInfo.systemUptime
-        guard !inCall else { return }
-        inCall = true
+        guard !sync.inCall else { return }
         callBegan = ProcessInfo.processInfo.systemUptime
-        teamsAX.startWatching(serial: teamsSerial)
-    }
-
-    /// Teams showed something it was not asked to: the first reading of a call, or a
-    /// mute changed inside Teams itself.
-    private func teamsChanged(_ teamsMuted: Bool, serial: Int, first: Bool) {
-        // Read before the latest press, so about a state the user has moved on from.
-        guard serial == teamsSerial else { return }
-        let state = teamsMuted ? "muted" : "live"
-        follow(teamsMuted, first ? "call started with Teams \(state)" : "Teams went \(state) inside Teams")
+        sync.callStarted()
     }
 
     /// Moves the microphone to where Teams is, which is the side other participants see.
@@ -518,17 +506,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     ///
     /// Whatever Teams sets lasts for the call: Teams' own mute ends when the call does
     /// and a HAL mute does not, so the mute is cleared once the microphone goes idle.
+    ///
+    /// Whether to follow at all — not a stale reading, not after the call, not under a
+    /// held key, not an unmute while another meeting app is in a meeting — is the
+    /// `SyncCoordinator`'s to decide; this only carries it out.
     private func follow(_ teamsMuted: Bool, _ reason: String) {
-        // A reading still in flight when the call ended describes a call that is over,
-        // and acting on it would mute the microphone after its mute was cleared.
-        guard inCall else { return }
-        // A key held down is the user steering the microphone this very moment.
-        guard !hold.isHolding else { return }
-        guard teamsMuted != audio.isMuted else {
-            // Both say live, so the microphone the call is using had better be live too.
-            if !teamsMuted { openSilenced() }
-            return
-        }
         Timing.note("\(reason), following it")
         // The first seconds of a call are Teams deciding how it starts, followed quietly
         // as they always were. After that it is someone acting inside Teams, and the
@@ -561,19 +543,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// often not on screen yet — five seconds after capture began, in one log. Asked too
     /// early, every such call would play the tone for a mute Teams agrees with.
     private func reopenedWhileMuted() {
-        let serial = teamsSerial
         // Two statements, not a ternary: two array literals either side of `?:` took the
         // type checker over twelve minutes.
         var delays: [TimeInterval] = [0.25, 0.5, 1.0]
         if ProcessInfo.processInfo.systemUptime - callBegan < 10 { delays += [1.5, 1.5, 1.5, 2.0] }
-        teamsAX.check(after: delays) { [weak self] reading in
-            guard let self, serial == self.teamsSerial, self.audio.isMuted else { return }
-            switch reading {
-            case .live: self.follow(false, "microphone opened from outside while Teams shows live")
-            case .muted: break
-            case .unknown: self.noticeMuteKept()
-            }
-        }
+        sync.ask(.reopenedWhileMuted, after: delays)
     }
 
     /// Whatever opened the microphone was most likely the user, unmuting somewhere this
@@ -590,15 +564,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// which writes that into the device as well, or left muted by something else on
     /// the device a call has just moved to. Teams says which.
     private func silencedWhileLive() {
-        let serial = teamsSerial
-        teamsAX.check(after: [0.6, 1]) { [weak self] reading in
-            guard let self, serial == self.teamsSerial, !self.audio.isMuted else { return }
-            switch reading {
-            case .muted: self.follow(true, "microphone muted from outside while Teams shows muted")
-            case .live: self.openSilenced()
-            case .unknown: break
-            }
-        }
+        sync.ask(.silencedWhileLive, after: [0.6, 1])
     }
 
     private func openSilenced() {
@@ -619,8 +585,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Teams ignored the button however often it was pressed — an organiser's hard mute
     /// does exactly that. The microphone did what was asked and Teams shows otherwise,
     /// and only the user can say which of the two they meant.
-    private func teamsWouldNotFollow(_ target: Bool) {
-        Timing.note("Teams would not \(target ? "mute" : "unmute"), it no longer matches the microphone")
+    private func meetingAppWouldNotFollow(_ app: MeetingApp, _ target: Bool) {
+        Timing.note("\(app.displayName) would not \(target ? "mute" : "unmute"), it no longer matches the microphone")
         feedback.play(.error)
     }
 
@@ -693,9 +659,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Stops reading Teams for a call that has ended, or that cannot be confirmed to be
     /// going on.
     private func endCallWatch() {
-        guard inCall else { return }
-        inCall = false
-        teamsAX.stopWatching()
+        sync.callEnded()
     }
 
     /// The icon says a device the last call used is still muted, and the user asked to
@@ -705,7 +669,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         Log.write("clearing a mute left on a device after the call")
         cancelHold()
         audio.forceUnmuteEverything()
-        if inCall { tellTeams(false) }
+        if sync.inCall { sync.tell(false, .tap(.leftoverClear)) }
         // Read back: a device that refused stays on the icon, and the tone says so.
         feedback.play(audio.hasLeftoverMute ? .error : .unmute)
         render()
@@ -760,14 +724,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if let outcome = hold.expired(at: ProcessInfo.processInfo.systemUptime) {
             Timing.note("hold: hit the \(Int(HoldGesture.maxHold))s ceiling")
             stopHoldWatchdog()
+            let source = holdSource
             dropHoldOwner()
-            settle(outcome)
+            settle(outcome, source: source)
         }
     }
 
     /// Gives up on a press macOS is never going to report the end of, and returns the
     /// microphone to where it was.
     private func endHold() {
+        let source = holdSource
         dropHoldOwner()
         // A single-key press still waiting on the hold threshold has no owner yet, but
         // must not go on to start a hold after sleep, a lock or a rebinding.
@@ -775,7 +741,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         singleKeyPress = nil
         guard let outcome = hold.abandon() else { return }
         stopHoldWatchdog()
-        settle(outcome)
+        settle(outcome, source: source)
     }
 
 
@@ -817,7 +783,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private var teamsStatusText: String {
-        TeamsAccessibility.isTrusted ? "Teams sync: on"
+        AX.isTrusted ? "Teams sync: on"
                                      : "Teams sync: needs Accessibility"
     }
 
@@ -875,7 +841,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         // Only worth a menu entry while it is missing; once granted there is nothing
         // to decide.
-        if !TeamsAccessibility.isTrusted {
+        if !AX.isTrusted {
             let grant = NSMenuItem(title: "⚠︎ Grant Accessibility Access…",
                                    action: #selector(openPermissions), keyEquivalent: "")
             grant.target = self
@@ -906,7 +872,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func forceUnmute() {
         cancelHold()
         audio.forceUnmuteEverything()
-        tellTeams(false)
+        sync.tell(false, .tap(.forceUnmute))
         render()
     }
 
@@ -1119,11 +1085,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Accessibility granted in System Settings during a call: the watcher that
     /// capture starting could not install is started now, rather than at the next call.
     private func accessibilityMayHaveChanged() {
-        let trusted = TeamsAccessibility.isTrusted
+        let trusted = AX.isTrusted
         defer { wasTrusted = trusted }
         guard trusted, !wasTrusted else { return }
         Log.write("accessibility: granted")
-        if inCall { teamsAX.startWatching(serial: teamsSerial) }
+        sync.accessibilityGranted()
     }
 
     /// Asked for only when the user chooses Teams sync, in the welcome or in
@@ -1132,7 +1098,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// list, and it has to go back in after an entry left by an older build was
     /// removed. From the second time on, the list itself is opened as well.
     private func requestAccessibility() {
-        guard !TeamsAccessibility.isTrusted else { return }
+        guard !AX.isTrusted else { return }
         let askedBefore = Settings.hasAskedForAccessibility
         Settings.hasAskedForAccessibility = true
         Log.write("accessibility: requested by the user (asked before: \(askedBefore))")
