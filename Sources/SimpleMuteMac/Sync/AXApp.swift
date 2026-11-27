@@ -65,10 +65,16 @@ final class AXApp {
         bundleIDs.contains(NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "")
     }
 
+    /// The first bundle identifier with a running process, in preference order. Each
+    /// lookup is read once: a lazy chain looked the winner up twice, and an app quitting
+    /// in between left the second lookup empty and the subscript out of range.
     private var running: NSRunningApplication? {
-        bundleIDs.lazy
-            .flatMap { NSRunningApplication.runningApplications(withBundleIdentifier: $0) }
-            .first
+        for id in bundleIDs {
+            if let app = NSRunningApplication.runningApplications(withBundleIdentifier: id).first {
+                return app
+            }
+        }
+        return nil
     }
 
     /// The app's element, and whether it belongs to a different process than last time,

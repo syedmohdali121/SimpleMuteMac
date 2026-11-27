@@ -81,10 +81,12 @@ final class TeamsSyncAdapter: MeetingSyncAdapter {
     /// Between `startWatching` and `stopWatching`, on the main thread.
     private var watchingOnMain = false
     private var session = 0
+    /// The caller's call this watch belongs to, sent back with every reading.
+    private var call = 0
 
     /// Teams showed something it was not asked to: a change made inside Teams, or the
     /// first reading of a call. Main queue.
-    var onChange: ((_ teamsMuted: Bool, _ serial: Int, _ first: Bool) -> Void)?
+    var onChange: ((_ teamsMuted: Bool, _ serial: Int, _ call: Int, _ first: Bool) -> Void)?
 
     /// Teams would not follow the shortcut, however often it was pressed. Main queue.
     var onGaveUp: ((_ target: Bool) -> Void)?
@@ -114,7 +116,7 @@ final class TeamsSyncAdapter: MeetingSyncAdapter {
     /// `serial` is the caller's latest press. Readings carry it, and the caller drops
     /// any that do not match: presses made while Accessibility was missing never
     /// reached here, so without it every reading would look stale.
-    func startWatching(serial latest: Int) {
+    func startWatching(serial latest: Int, call: Int) {
         guard AX.isTrusted, !watchingOnMain else { return }
         watchingOnMain = true
         mainSession += 1
@@ -122,6 +124,7 @@ final class TeamsSyncAdapter: MeetingSyncAdapter {
         queue.async { [weak self] in
             guard let self, !self.sync.isWatching else { return }
             self.session = session
+            self.call = call
             self.serial = max(self.serial, latest)
             self.sync.begin(at: self.now)
             self.watch += 1
@@ -267,9 +270,10 @@ final class TeamsSyncAdapter: MeetingSyncAdapter {
                         : "teams: now shows \"\(label)\", changed inside Teams")
         let serial = self.serial
         let session = self.session
+        let call = self.call
         DispatchQueue.main.async { [weak self] in
             guard let self, session == self.mainSession else { return }
-            self.onChange?(muted, serial, first)
+            self.onChange?(muted, serial, call, first)
         }
     }
 

@@ -26,14 +26,19 @@ final class SyncController {
         self.adapters = adapters
         for adapter in adapters {
             let app = adapter.app
-            adapter.onChange = { [weak self] muted, serial, first in
-                self?.changed(app, muted: muted, serial: serial, first: first)
+            adapter.onChange = { [weak self] muted, serial, call, first in
+                self?.changed(app, muted: muted, serial: serial, call: call, first: first)
             }
             adapter.onGaveUp = { [weak self] target in self?.onGaveUp?(app, target) }
         }
     }
 
     var inCall: Bool { coordinator.inCall }
+
+    /// A press turned out to be a tap: recorded, nothing new is sent.
+    func settled(_ command: UserCommand) {
+        coordinator.settled(command)
+    }
 
     /// The user sent the microphone to `muted`; every meeting app is told.
     func tell(_ muted: Bool, _ command: UserCommand) {
@@ -45,7 +50,7 @@ final class SyncController {
     @discardableResult
     func callStarted() -> Bool {
         guard coordinator.callStarted() else { return false }
-        for adapter in adapters { adapter.startWatching(serial: coordinator.serial) }
+        for adapter in adapters { adapter.startWatching(serial: coordinator.serial, call: coordinator.call) }
         return true
     }
 
@@ -59,25 +64,26 @@ final class SyncController {
     /// rather than at the next call. An adapter already watching ignores this.
     func accessibilityGranted() {
         guard inCall else { return }
-        for adapter in adapters { adapter.startWatching(serial: coordinator.serial) }
+        for adapter in adapters { adapter.startWatching(serial: coordinator.serial, call: coordinator.call) }
     }
 
     /// Asks the meeting apps about a microphone whose mute changed underneath the app,
     /// trying after each delay in turn.
     func ask(_ question: SyncCoordinator.Question, after delays: [TimeInterval]) {
         let serial = coordinator.serial
+        let call = coordinator.call
         for adapter in adapters {
             let app = adapter.app
             adapter.check(after: delays) { [weak self] reading in
                 guard let self else { return }
-                self.carryOut(self.coordinator.answered(question, by: app, reading, serial: serial,
+                self.carryOut(self.coordinator.answered(question, by: app, reading, serial: serial, call: call,
                                                         micMuted: self.micMuted(), holding: self.holding()))
             }
         }
     }
 
-    private func changed(_ app: MeetingApp, muted: Bool, serial: Int, first: Bool) {
-        carryOut(coordinator.changed(app, muted: muted, first: first, serial: serial,
+    private func changed(_ app: MeetingApp, muted: Bool, serial: Int, call: Int, first: Bool) {
+        carryOut(coordinator.changed(app, muted: muted, first: first, serial: serial, call: call,
                                      micMuted: micMuted(), holding: holding()))
     }
 

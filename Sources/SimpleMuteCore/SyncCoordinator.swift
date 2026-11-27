@@ -28,6 +28,9 @@ public enum TriggerSource: String, Sendable {
 public enum UserCommand: Equatable, Sendable {
     /// A tap, a menu choice, or one of the app's own repairs.
     case tap(TriggerSource)
+    /// A key that can be held went down. Acted on at once; whether it was a tap or a
+    /// hold is only known on release, and recorded then with `settled(_:)`.
+    case pressed(TriggerSource)
     /// A key held past the threshold: the microphone changes while it is down.
     case holdBegan(TriggerSource)
     /// That key let go: the microphone goes back.
@@ -35,13 +38,15 @@ public enum UserCommand: Equatable, Sendable {
 
     public var source: TriggerSource {
         switch self {
-        case .tap(let source), .holdBegan(let source), .holdEnded(let source): return source
+        case .tap(let source), .pressed(let source), .holdBegan(let source), .holdEnded(let source):
+            return source
         }
     }
 
     public var label: String {
         switch self {
         case .tap(let source): return "tap from \(source.rawValue)"
+        case .pressed(let source): return "press from \(source.rawValue), tap or hold decided on release"
         case .holdBegan(let source): return "hold from \(source.rawValue)"
         case .holdEnded(let source): return "hold released from \(source.rawValue)"
         }
@@ -121,16 +126,25 @@ public struct SyncCoordinator {
         return serial
     }
 
+    /// A press turned out to be a tap, which stands as it was applied: recorded for what
+    /// it was, without telling the meeting apps anything new.
+    public mutating func settled(_ command: UserCommand) {
+        lastCommand = command
+    }
+
     /// An app reported it is no longer in a meeting.
     public mutating func meetingEnded(_ app: MeetingApp) {
         inMeeting.removeAll { $0 == app }
     }
 
     /// An app showed something it was not asked to: the first reading of its meeting, or
-    /// a mute changed inside it. `serial` is the command number its reading was taken
-    /// under; `micMuted` and `holding` are the microphone and the keys right now.
+    /// a mute changed inside it. `serial` and `call` are the command and call its reading
+    /// was taken under; `micMuted` and `holding` are the microphone and the keys right now.
     public mutating func changed(_ app: MeetingApp, muted: Bool, first: Bool, serial: Int,
-                                 micMuted: Bool, holding: Bool) -> Decision {
+                                 call: Int, micMuted: Bool, holding: Bool) -> Decision {
+        guard call == self.call else {
+            return .ignore("\(app.displayName) reading from an earlier call, dropped")
+        }
         guard serial == self.serial else {
             return .ignore("\(app.displayName) reading taken before the latest command, dropped")
         }
@@ -142,10 +156,10 @@ public struct SyncCoordinator {
         return follow(app, muted, reason: reason, micMuted: micMuted, holding: holding)
     }
 
-    /// An app's answer to `question`, asked under command `serial`.
+    /// An app's answer to `question`, asked under command `serial` during call `call`.
     public func answered(_ question: Question, by app: MeetingApp, _ reading: MeetingReading,
-                         serial: Int, micMuted: Bool, holding: Bool) -> Decision {
-        guard serial == self.serial else { return .nothing }
+                         serial: Int, call: Int, micMuted: Bool, holding: Bool) -> Decision {
+        guard serial == self.serial, call == self.call else { return .nothing }
         let name = app.displayName
         switch question {
         case .reopenedWhileMuted:
@@ -169,7 +183,9 @@ public struct SyncCoordinator {
                 return follow(app, true, reason: "microphone muted from outside while \(name) shows muted",
                               micMuted: micMuted, holding: holding)
             case .live:
-                return .openSilenced
+                // Opening the device is an unmute too, and not one app's to make while
+                // another is in a meeting.
+                return othersInMeeting(than: app) ? .nothing : .openSilenced
             case .unknown:
                 return .nothing
             }
@@ -188,8 +204,10 @@ public struct SyncCoordinator {
         // A key held down is the user steering the microphone this very moment.
         guard !holding else { return .ignore("\(app.displayName) changed while a key is held, not followed") }
         guard muted != micMuted else {
-            // Both say live, so the microphone the call is using had better be live too.
-            return muted ? .nothing : .openSilenced
+            // Both say live, so the microphone the call is using had better be live too —
+            // unless another meeting is going on, for which a muted device may be right.
+            if muted { return .nothing }
+            return othersInMeeting(than: app) ? .nothing : .openSilenced
         }
         if !muted, othersInMeeting(than: app) {
             return .ignore("\(app.displayName) went live, but another meeting app is in a meeting; "

@@ -236,7 +236,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // otherwise toggle it underneath that hold.
         guard holdOwner == nil, !hold.isHolding else { return }
         let before = audio.isMuted
-        apply(!before, since: t0, .holdBegan(.shortcut))
+        apply(!before, since: t0, .pressed(.shortcut))
         hold.began(stateBefore: before, at: ProcessInfo.processInfo.systemUptime)
         holdOwner = .shortcut
         startHoldWatchdog()
@@ -274,6 +274,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                            (elapsed ?? 0) * 1000,
                            outcome == .keep ? "tap, toggle stands" : "hold, reverting"))
         stopHoldWatchdog()
+        if outcome == .keep { sync.settled(.tap(source)) }
         settle(outcome, source: source, pressedAt: now - (elapsed ?? 0))
     }
 

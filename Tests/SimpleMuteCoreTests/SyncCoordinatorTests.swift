@@ -11,10 +11,17 @@ final class SyncCoordinatorTests: XCTestCase {
 
     @discardableResult
     private func change(_ app: MeetingApp = .teams, muted: Bool, first: Bool = false,
-                        serial: Int? = nil, mic: Bool, holding: Bool = false)
+                        serial: Int? = nil, call: Int? = nil, mic: Bool, holding: Bool = false)
         -> SyncCoordinator.Decision {
         sync.changed(app, muted: muted, first: first, serial: serial ?? sync.serial,
-                     micMuted: mic, holding: holding)
+                     call: call ?? sync.call, micMuted: mic, holding: holding)
+    }
+
+    private func answer(_ question: SyncCoordinator.Question, _ app: MeetingApp = .teams,
+                        _ reading: MeetingReading, serial: Int? = nil, call: Int? = nil,
+                        mic: Bool) -> SyncCoordinator.Decision {
+        sync.answered(question, by: app, reading, serial: serial ?? sync.serial,
+                      call: call ?? sync.call, micMuted: mic, holding: false)
     }
 
     // MARK: - One app: today's Teams behaviour
@@ -96,36 +103,28 @@ final class SyncCoordinatorTests: XCTestCase {
     func testReopenedWhileMuted() {
         sync.callStarted()
         let serial = sync.serial
-        XCTAssertEqual(sync.answered(.reopenedWhileMuted, by: .teams, .live, serial: serial,
-                                     micMuted: true, holding: false),
+        XCTAssertEqual(answer(.reopenedWhileMuted, .teams, .live, serial: serial, mic: true),
                        .follow(muted: false, reason: "microphone opened from outside while Teams shows live"))
-        XCTAssertEqual(sync.answered(.reopenedWhileMuted, by: .teams, .muted, serial: serial,
-                                     micMuted: true, holding: false), .nothing)
-        XCTAssertEqual(sync.answered(.reopenedWhileMuted, by: .teams, .unknown, serial: serial,
-                                     micMuted: true, holding: false), .noticeMuteKept)
+        XCTAssertEqual(answer(.reopenedWhileMuted, .teams, .muted, serial: serial, mic: true), .nothing)
+        XCTAssertEqual(answer(.reopenedWhileMuted, .teams, .unknown, serial: serial, mic: true), .noticeMuteKept)
         // Already unmuted by something else by the time the answer came.
-        XCTAssertEqual(sync.answered(.reopenedWhileMuted, by: .teams, .live, serial: serial,
-                                     micMuted: false, holding: false), .nothing)
+        XCTAssertEqual(answer(.reopenedWhileMuted, .teams, .live, serial: serial, mic: false), .nothing)
     }
 
     func testSilencedWhileLive() {
         sync.callStarted()
         let serial = sync.serial
-        XCTAssertEqual(sync.answered(.silencedWhileLive, by: .teams, .muted, serial: serial,
-                                     micMuted: false, holding: false),
+        XCTAssertEqual(answer(.silencedWhileLive, .teams, .muted, serial: serial, mic: false),
                        .follow(muted: true, reason: "microphone muted from outside while Teams shows muted"))
-        XCTAssertEqual(sync.answered(.silencedWhileLive, by: .teams, .live, serial: serial,
-                                     micMuted: false, holding: false), .openSilenced)
-        XCTAssertEqual(sync.answered(.silencedWhileLive, by: .teams, .unknown, serial: serial,
-                                     micMuted: false, holding: false), .nothing)
+        XCTAssertEqual(answer(.silencedWhileLive, .teams, .live, serial: serial, mic: false), .openSilenced)
+        XCTAssertEqual(answer(.silencedWhileLive, .teams, .unknown, serial: serial, mic: false), .nothing)
     }
 
     func testAnAnswerToAQuestionOvertakenByACommandIsDropped() {
         sync.callStarted()
         let asked = sync.serial
         _ = sync.command(.tap(.menu))
-        XCTAssertEqual(sync.answered(.silencedWhileLive, by: .teams, .muted, serial: asked,
-                                     micMuted: false, holding: false), .nothing)
+        XCTAssertEqual(answer(.silencedWhileLive, .teams, .muted, serial: asked, mic: false), .nothing)
     }
 
     // MARK: - Two apps in a meeting
@@ -169,8 +168,7 @@ final class SyncCoordinatorTests: XCTestCase {
         sync.callStarted()
         change(.teams, muted: true, first: true, mic: true)
         change(.zoom, muted: true, first: true, mic: true)
-        XCTAssertEqual(sync.answered(.reopenedWhileMuted, by: .zoom, .live, serial: sync.serial,
-                                     micMuted: true, holding: false), .noticeMuteKept)
+        XCTAssertEqual(answer(.reopenedWhileMuted, .zoom, .live, serial: sync.serial, mic: true), .noticeMuteKept)
     }
 
     func testANewCallForgetsWhichAppsWereInAMeeting() {
@@ -183,5 +181,40 @@ final class SyncCoordinatorTests: XCTestCase {
         change(.zoom, muted: true, first: true, mic: true)
         XCTAssertEqual(change(.zoom, muted: false, mic: true),
                        .follow(muted: false, reason: "Zoom went live inside Zoom"))
+    }
+
+    // MARK: - Review fixes
+
+    func testAReadingFromAnEarlierCallIsDroppedEvenWithNoCommandSince() {
+        sync.callStarted()
+        let earlier = sync.call
+        sync.callEnded()
+        sync.callStarted()
+        guard case .ignore = change(muted: true, call: earlier, mic: false) else {
+            return XCTFail("a reading from the last call must not act on this one")
+        }
+    }
+
+    func testAnAnswerFromAnEarlierCallIsDropped() {
+        sync.callStarted()
+        let earlier = sync.call
+        sync.callEnded()
+        sync.callStarted()
+        XCTAssertEqual(answer(.reopenedWhileMuted, .teams, .live, call: earlier, mic: true), .nothing)
+    }
+
+    func testBothLiveDoesNotOpenTheDeviceWhileAnotherAppIsInAMeeting() {
+        sync.callStarted()
+        change(.teams, muted: true, first: true, mic: true)
+        change(.zoom, muted: true, first: true, mic: true)
+        XCTAssertEqual(change(.zoom, muted: false, mic: false), .nothing)
+        XCTAssertEqual(answer(.silencedWhileLive, .zoom, .live, mic: false), .nothing)
+    }
+
+    func testAPressThatTurnsOutATapIsRecordedWithoutANewCommand() {
+        let serial = sync.command(.pressed(.shortcut))
+        sync.settled(.tap(.shortcut))
+        XCTAssertEqual(sync.serial, serial)
+        XCTAssertEqual(sync.lastCommand, .tap(.shortcut))
     }
 }
