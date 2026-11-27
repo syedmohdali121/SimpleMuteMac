@@ -369,11 +369,9 @@ struct MeetingAppsPane: View {
                 HStack(spacing: 4) {
                     GroupTitle("Apps")
                         .fixedSize()
-                    InfoButton("With two apps in a meeting at once, the shortcut mutes and unmutes "
-                               + "both, and a mute made in either is followed. An unmute made in one "
-                               + "is not, while the other is in a meeting: being live in one meeting "
-                               + "is no reason to open your microphone to the other. Unmute with the "
-                               + "shortcut.")
+                    InfoButton("With Teams and Zoom both in a meeting, the one that joined most "
+                               + "recently is kept in step. The shortcut still mutes the microphone "
+                               + "for both, but the other app's own button keeps its own setting.")
                     Spacer()
                 }
             }
@@ -387,6 +385,9 @@ struct MeetingAppsPane: View {
     private func caption(_ status: SyncController.AppStatus) -> String {
         guard status.enabled else { return "Not synced." }
         if status.inMeeting {
+            guard status.keptInStep else {
+                return "In a meeting · not kept in step: another app joined a meeting more recently."
+            }
             switch status.agrees {
             case true?: return "In a meeting · in sync."
             case false?: return "In a meeting · shows \(status.shows == true ? "muted" : "live"), "

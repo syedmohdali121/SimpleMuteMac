@@ -22,9 +22,8 @@ TuanBT; its earlier history is in that repository.
   mute as the microphone.
 
 ### Changed
-- With Teams and Zoom both in a meeting, a mute in either mutes the microphone and the
-  other app; an unmute in one is not followed while the other is in a meeting: the mute
-  tone says you are still muted, and that app is muted again to match.
+- With Teams and Zoom both in a meeting, only the one that joined most recently is kept in
+  step; the microphone mute still covers both.
 - A meeting that joins live while you are muted is now muted to match, rather than
   unmuting you.
 - An app showing live is followed only if it was seen muted first; a "live" that was
@@ -32,6 +31,10 @@ TuanBT; its earlier history is in that repository.
   and plays the mute tone.
 - The welcome's step 4 and Settings › Permissions now say "meeting app sync" (Teams and
   Zoom).
+
+### Fixed
+- Teams that follows the microphone's mute by itself — in one direction only, as Teams
+  26289 does — is no longer pressed on top of that and flipped back to live.
 
 ## [0.3.1] - 2026-11-27
 

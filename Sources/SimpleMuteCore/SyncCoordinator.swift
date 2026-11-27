@@ -122,6 +122,11 @@ public struct SyncCoordinator {
     public private(set) var call = 0
     /// Meeting apps in a meeting this call, in the order they joined.
     public private(set) var inMeeting: [MeetingApp] = []
+
+    /// The one app kept in step: the one that joined a meeting most recently. With two in
+    /// a meeting at once the other keeps its own mute for now — they share the device,
+    /// each reacts to its mute, and kept in step with each other they fought over it.
+    public var synced: MeetingApp? { inMeeting.last }
     /// What each app last showed this call: true for muted. Absent until read.
     public private(set) var seen: [MeetingApp: Bool] = [:]
     /// The command each app was last seen muted under. An app showing live is only
@@ -222,6 +227,10 @@ public struct SyncCoordinator {
             return .ignore("\(name) reading taken before the latest command, dropped")
         }
         guard inCall else { return .ignore("\(name) reading arrived after the call ended") }
+        if let synced, synced != app {
+            return .ignore("\(name) changed, but \(synced.displayName) joined a meeting more recently "
+                           + "and is the one kept in step")
+        }
         guard !holding else { return .ignore("\(name) changed while a key is held, not followed") }
         let state = muted ? "muted" : "live"
         let reason = first ? "call started with \(name) \(state)" : "\(name) went \(state) inside \(name)"
@@ -263,7 +272,7 @@ public struct SyncCoordinator {
     }
 
     private func required(_ asked: Set<MeetingApp>) -> Set<MeetingApp> {
-        let meeting = asked.intersection(inMeeting)
+        let meeting = asked.intersection(synced.map { [$0] } ?? [])
         return meeting.isEmpty ? asked : meeting
     }
 
@@ -275,7 +284,8 @@ public struct SyncCoordinator {
                        micMuted: Bool, holding: Bool) -> Decision {
         guard serial == self.serial, call == self.call else { return .nothing }
         var latest: [MeetingApp: MeetingReading] = [:]
-        for (app, reading) in readings where asked.contains(app) {
+        // Only the app kept in step has a say once one is in a meeting.
+        for (app, reading) in readings where asked.contains(app) && (synced == nil || synced == app) {
             switch reading {
             case .pressing, .unknown:
                 // Not a reading: nothing the app showed since replaces it.
@@ -320,23 +330,15 @@ public struct SyncCoordinator {
                                reason: "microphone muted from outside while \(app.displayName) shows muted",
                                from: app)
             }
-            // Opening the device is an unmute too: only when every app in a meeting says live.
-            guard !live.isEmpty, inMeeting.allSatisfy({ live.contains($0) }) else { return .nothing }
+            // Opening the device is an unmute too: only when the app kept in step says live.
+            guard let synced, live.contains(synced) else { return .nothing }
             return .openSilenced
         }
     }
 
-    private func othersInMeeting(than app: MeetingApp) -> Bool {
-        inMeeting.contains { $0 != app }
-    }
-
-    /// Every other app in a meeting was last seen live.
-    private func othersLive(than app: MeetingApp) -> Bool {
-        inMeeting.allSatisfy { $0 == app || seen[$0] == false }
-    }
-
-    /// The other apps in a meeting last seen live.
-    public func othersSeenLive(than app: MeetingApp) -> [MeetingApp] {
-        inMeeting.filter { $0 != app && seen[$0] == false }
-    }
+    // One app is kept in step, so there is no other app to weigh against it. These stay
+    // as the seam where syncing two at once goes back in.
+    private func othersInMeeting(than app: MeetingApp) -> Bool { false }
+    private func othersLive(than app: MeetingApp) -> Bool { true }
+    public func othersSeenLive(than app: MeetingApp) -> [MeetingApp] { [] }
 }

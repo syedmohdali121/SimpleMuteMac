@@ -798,7 +798,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var meetingStatusText: String {
         guard AX.isTrusted else { return "Meeting sync: needs Accessibility" }
         let status = sync.status
-        let meeting = status.filter { $0.enabled && $0.inMeeting }
+        let meeting = status.filter { $0.enabled && $0.inMeeting && $0.keptInStep }
         if !meeting.isEmpty {
             let names = meeting.map(\.app.displayName).joined(separator: " and ")
             if let off = meeting.first(where: { $0.agrees == false }) {

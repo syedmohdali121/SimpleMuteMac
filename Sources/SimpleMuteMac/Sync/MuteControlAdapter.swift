@@ -226,12 +226,12 @@ final class MuteControlAdapter: MeetingSyncAdapter {
         // The label names the action the button performs, so "unmute mic" means Teams
         // is currently muted.
         let teamsMuted = label.contains("unmute")
-        let waited = sync.followsDevice
+        let waited = sync.followsDevice(toward: request.target)
         let moving = sync.inFlight(at: now)
         let step = sync.read(teamsMuted, at: now)
-        if sync.followsDevice && !waited {
-            Log.write("\(log): \(name) follows the microphone's own mute this call, "
-                      + "waiting for it before pressing from now on")
+        if sync.followsDevice(toward: request.target) && !waited {
+            Log.write("\(log): \(name) follows the microphone's own \(request.target ? "mute" : "unmute") "
+                      + "this call, waiting for it before pressing from now on")
         }
         switch step {
         case .settled(let pressed):

@@ -290,13 +290,42 @@ final class TeamsSyncTests: XCTestCase {
 
         sync.ask(false, serial: 2, at: 20)
         XCTAssertEqual(sync.read(true, at: 20 + settle), .press)
-        XCTAssertFalse(sync.followsDevice)
+        XCTAssertFalse(sync.followsDevice(toward: false))
         sync.pressed(at: 20.5)
         XCTAssertEqual(sync.read(false, at: 20.5 + settle), .settled(pressed: true))
 
-        sync.ask(true, serial: 3, at: 30)
+        sync.ask(false, serial: 3, at: 30)
         XCTAssertEqual(sync.wait(at: 30), 0)
-        XCTAssertEqual(sync.read(false, at: 30), .press, "straight away, as before")
+        XCTAssertEqual(sync.read(true, at: 30), .press, "an unmute straight away, as before")
+    }
+
+    /// Teams 26289 follows a device mute within 200 ms, but an unmute a second later or
+    /// not at all. An unmute it does not follow must not stop the mutes being waited for:
+    /// pressing on top of Teams following the device toggled it back to live.
+    func testTeamsFollowingOnlyMutesKeepsMutesWaitedFor() {
+        var sync = TeamsSync()
+        sync.begin(at: 0)
+        // Learned on a mute: the press undid Teams following the device.
+        sync.ask(true, serial: 1, at: 10)
+        _ = sync.read(false, at: 10)
+        sync.pressed(at: 10)
+        _ = sync.read(false, at: 10 + settle)
+        XCTAssertTrue(sync.followsDevice(toward: true))
+        sync.pressed(at: 10.5)
+        _ = sync.read(true, at: 10.5 + settle)
+
+        // An unmute it does not follow: pressed, and only that direction is forgotten.
+        sync.ask(false, serial: 2, at: 20)
+        XCTAssertEqual(sync.read(true, at: 20 + settle), .press)
+        sync.pressed(at: 20.5)
+        _ = sync.read(false, at: 20.5 + settle)
+        XCTAssertFalse(sync.followsDevice(toward: false))
+        XCTAssertTrue(sync.followsDevice(toward: true))
+
+        // The next mute still waits for Teams to follow the device, and is not pressed.
+        sync.ask(true, serial: 3, at: 30)
+        XCTAssertGreaterThan(sync.wait(at: 30), 0)
+        XCTAssertEqual(sync.read(true, at: 30 + settle), .settled(pressed: false))
     }
 
     /// Several keypresses inside the wait are one request: Teams is read once the last

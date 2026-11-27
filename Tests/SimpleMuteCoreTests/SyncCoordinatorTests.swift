@@ -167,62 +167,13 @@ final class SyncCoordinatorTests: XCTestCase {
         XCTAssertEqual(sync.seen, [:])
     }
 
-    // MARK: - Two apps
+    // MARK: - Two apps: only the most recent is kept in step
 
     private func bothInMeeting(muted: Bool) {
         sync.callStarted()
         sync.seen(.teams, muted: muted, call: sync.call)
         sync.seen(.zoom, muted: muted, call: sync.call)
     }
-
-    func testMuteInEitherAppIsFollowed() {
-        bothInMeeting(muted: false)
-        XCTAssertEqual(change(.zoom, muted: true, mic: false),
-                       .follow(muted: true, reason: "Zoom went muted inside Zoom", from: .zoom))
-    }
-
-    func testUnmuteInOneOfTwoAppsIsRefusedAndThatAppIsMutedAgain() {
-        bothInMeeting(muted: true)
-        guard case .unmuteRefused(_, apps: [.zoom]) = change(.zoom, muted: false, mic: true) else {
-            return XCTFail("the unmute must be refused, and Zoom muted again")
-        }
-        XCTAssertEqual(sync.seen[.zoom], false, "what Zoom shows is still recorded")
-    }
-
-    func testAMuteInOneAppReachesAnAppStillLiveEvenWithTheMicrophoneMuted() {
-        bothInMeeting(muted: true)
-        sync.seen(.zoom, muted: false, call: sync.call)
-        guard case .inStep(muted: true, _, from: .teams) = change(.teams, muted: true, mic: true) else {
-            return XCTFail("Zoom, still live, must be muted to match")
-        }
-    }
-
-    func testOnceTheOtherAppLeavesAnUnmuteIsFollowedAgain() {
-        bothInMeeting(muted: true)
-        sync.seen(.teams, muted: nil, call: sync.call)
-        XCTAssertEqual(change(.zoom, muted: false, mic: true),
-                       .follow(muted: false, reason: "Zoom went live inside Zoom", from: .zoom))
-    }
-
-    func testARefusedUnmuteIsNotReplayedWhenTheOtherAppLeaves() {
-        bothInMeeting(muted: true)
-        XCTAssertTrue(isRefused(change(.zoom, muted: false, mic: true)))
-        sync.seen(.teams, muted: nil, call: sync.call)
-        // Zoom stays live with nothing new to report: the microphone stays muted.
-        XCTAssertEqual(sync.seen[.zoom], false)
-        XCTAssertEqual(sync.inMeeting, [.zoom])
-    }
-
-    func testBothLiveOpensTheDeviceOnlyWhenTheOtherAppIsLiveToo() {
-        sync.callStarted()
-        sync.seen(.teams, muted: true, call: sync.call)
-        sync.seen(.zoom, muted: false, call: sync.call)
-        XCTAssertEqual(change(.zoom, muted: false, first: false, mic: false), .nothing)
-        sync.seen(.teams, muted: false, call: sync.call)
-        XCTAssertEqual(change(.zoom, muted: false, mic: false), .openSilenced)
-    }
-
-    // MARK: - Questions
 
     func testReopenedWhileMutedFollowsOnlyASeenUnmute() {
         sync.callStarted()
@@ -275,15 +226,6 @@ final class SyncCoordinatorTests: XCTestCase {
                        .nothing)
     }
 
-    func testReopenedWhileMutedWithTwoAppsKeepsTheMuteAndMutesTheLiveApp() {
-        bothInMeeting(muted: true)
-        sync.seen(.zoom, muted: false, call: sync.call)
-        guard case .unmuteRefused(_, apps: [.zoom]) =
-            decide(.reopenedWhileMuted, [.teams: .muted, .zoom: .live], mic: true) else {
-            return XCTFail("Zoom unmuted while Teams is in a meeting: refused, Zoom muted again")
-        }
-    }
-
     func testAnAnswerIsReplacedByWhatTheAppShowedSince() {
         sync.callStarted()
         mutedByShortcut([.teams])
@@ -322,17 +264,6 @@ final class SyncCoordinatorTests: XCTestCase {
                                from: .teams))
         XCTAssertEqual(decide(.silencedWhileLive, [.teams: .live], mic: false), .openSilenced)
         XCTAssertEqual(decide(.silencedWhileLive, [.teams: .unknown], mic: false), .nothing)
-    }
-
-    func testSilencedWhileLiveAMuteVetoesReopening() {
-        bothInMeeting(muted: false)
-        guard case .follow(muted: true, _, from: .zoom) =
-            decide(.silencedWhileLive, [.teams: .live, .zoom: .muted], mic: false) else {
-            return XCTFail("a mute in any app must win over another app's live")
-        }
-        // One app live, the other with no answer: not enough to open the device.
-        XCTAssertEqual(decide(.silencedWhileLive, [.teams: .live, .zoom: .unknown], mic: false), .nothing)
-        XCTAssertEqual(decide(.silencedWhileLive, [.teams: .live, .zoom: .live], mic: false), .openSilenced)
     }
 
     func testNoAnswersDecideNothingAndStaleAnswersAreDropped() {
@@ -379,27 +310,35 @@ final class SyncCoordinatorTests: XCTestCase {
         XCTAssertEqual(sync.mutedAt[.teams], sync.serial)
     }
 
-    func testARefusedUnmuteCannotBeFollowedLaterByAPendingQuestion() {
-        bothInMeeting(muted: true)
-        mutedByShortcut([.teams, .zoom])
-        sync.seen(.teams, muted: false, call: sync.call)
-        XCTAssertTrue(isRefused(change(.teams, muted: false, mic: true)))
-        // Zoom leaves before the question waiting on it is decided.
-        sync.seen(.zoom, muted: nil, call: sync.call)
-        XCTAssertTrue(isRefused(decide(.reopenedWhileMuted, [.teams: .live], mic: true, observe: false)),
-                      "the refused unmute must not be followed once Zoom has gone")
+
+    func testWithTwoAppsOnlyTheMostRecentIsFollowed() {
+        bothInMeeting(muted: false)
+        XCTAssertEqual(sync.synced, .zoom)
+        XCTAssertTrue(isIgnored(change(.teams, muted: true, mic: false)),
+                      "Teams joined first: it keeps its own mute")
+        XCTAssertEqual(change(.zoom, muted: true, mic: false),
+                       .follow(muted: true, reason: "Zoom went muted inside Zoom", from: .zoom))
     }
 
-    func testAnUnmuteRefusedByAQuestionIsNotFollowedByTheWatchLater() {
+    func testTheMostRecentAppsUnmuteIsFollowedLikeASingleApp() {
         bothInMeeting(muted: true)
-        mutedByShortcut([.teams, .zoom])
-        // The question reads Teams live first and refuses it.
-        XCTAssertTrue(isRefused(decide(.reopenedWhileMuted, [.teams: .live], asked: [.teams], mic: true)))
-        if case .unmuteRefused(_, let apps) = decide(.reopenedWhileMuted, [.teams: .live], asked: [.teams], mic: true) {
-            sync.refused(apps)
-        }
-        // Zoom leaves; the watch's report of the same change arrives after.
+        XCTAssertEqual(change(.zoom, muted: false, mic: true),
+                       .follow(muted: false, reason: "Zoom went live inside Zoom", from: .zoom))
+    }
+
+    func testWhenTheMostRecentLeavesTheOtherIsKeptInStep() {
+        bothInMeeting(muted: true)
         sync.seen(.zoom, muted: nil, call: sync.call)
-        XCTAssertTrue(isRefused(change(.teams, muted: false, mic: true)))
+        XCTAssertEqual(sync.synced, .teams)
+        XCTAssertEqual(change(.teams, muted: false, mic: true),
+                       .follow(muted: false, reason: "Teams went live inside Teams", from: .teams))
+    }
+
+    func testOnlyTheMostRecentAppsAnswerCounts() {
+        bothInMeeting(muted: false)
+        // Teams, not kept in step, says muted; Zoom says live.
+        XCTAssertEqual(decide(.silencedWhileLive, [.teams: .muted, .zoom: .live], mic: false), .openSilenced)
+        XCTAssertTrue(sync.isReady(asked: [.teams, .zoom], answered: [.zoom]))
+        XCTAssertFalse(sync.isReady(asked: [.teams, .zoom], answered: [.teams]))
     }
 }

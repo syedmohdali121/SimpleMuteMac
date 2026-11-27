@@ -16,6 +16,8 @@ final class SyncController {
         var shows: Bool?
         /// Whether that matches the microphone; nil until read.
         var agrees: Bool?
+        /// The app whose mute is kept in step: the most recent in a meeting.
+        var keptInStep: Bool
     }
 
     /// A question to the meeting apps, waiting for their answers.
@@ -87,7 +89,8 @@ final class SyncController {
             let shows = coordinator.seen[app]
             return AppStatus(app: app, enabled: enabled.contains(app), running: adapter.isRunning,
                              inMeeting: coordinator.inMeeting.contains(app),
-                             shows: shows, agrees: shows.map { $0 == mic })
+                             shows: shows, agrees: shows.map { $0 == mic },
+                             keptInStep: coordinator.synced == app)
         }
     }
 
@@ -125,8 +128,12 @@ final class SyncController {
     /// up soon. One not running only takes the new number.
     func tell(_ muted: Bool, _ command: UserCommand) {
         let serial = coordinator.command(command, target: muted)
+        // With an app in a meeting, only that one is told; otherwise any running app, in
+        // case one is joining.
+        let synced = coordinator.synced
         for adapter in active {
-            if adapter.isRunning { adapter.setMuted(muted, serial: serial) } else { adapter.adopt(serial: serial) }
+            let told = synced.map { $0 == adapter.app } ?? adapter.isRunning
+            if told { adapter.setMuted(muted, serial: serial) } else { adapter.adopt(serial: serial) }
         }
     }
 

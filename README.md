@@ -68,9 +68,8 @@ The Accessibility API is the remaining way to keep that indicator in sync.
   headset it listens to — and the microphone follows, instead of the app showing you live
   over a microphone that is still muted. A meeting that joins muted mutes the microphone;
   one that joins live while you are muted is muted to match, rather than unmuting you.
-  With two apps in a meeting at once, a mute in either is followed and the other app is
-  muted too, but an unmute in one is not: unmute with the shortcut. Does nothing at all
-  without Accessibility
+  With Teams and Zoom both in a meeting, the one that joined most recently is kept in
+  step; the microphone mute still covers both. Does nothing at all without Accessibility
 - **A mute never outlives the call** — about five seconds after the last app stops using the
   microphone, and once macOS confirms nothing is, the mute is cleared, whoever set it. The
   next app to open the microphone starts from its own setting (Teams' "join muted", for
@@ -279,16 +278,15 @@ microphone are independent. Host controls such as *Mute all* are never touched.
 
 This is the Zoom desktop app with its menus in English. Zoom in a web browser, or with its
 menus in another language, is not detected: muting the microphone works as everywhere
-else, but Zoom's own button is not kept in step, and that meeting does not count when
-deciding whether an unmute in Teams is followed.
+else, but Zoom's own button is not kept in step.
 
 ### What if I am in a Teams and a Zoom meeting at once?
 
-The shortcut mutes and unmutes both. A mute made inside either app mutes the microphone
-and the other app too. An unmute made inside one is not followed while the other is still
-in a meeting — being live in one meeting is no reason to open your microphone to the
-other. The mute tone says you are still muted, and that app is muted again to match;
-unmute with the shortcut.
+The shortcut still mutes the microphone for both. Of the two apps, only the one whose
+meeting started most recently has its own Mute button kept in step; the other keeps its
+own setting, so it may show live over a muted microphone. When that meeting ends, the
+other app is kept in step again. Both apps react to the microphone's mute themselves, and
+keeping both in step at once made them fight over it; doing that properly is planned.
 
 ### What if something unmutes my microphone behind SimpleMuteMac's back?
 
