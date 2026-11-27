@@ -2,12 +2,27 @@ import AppKit
 import ApplicationServices
 import SimpleMuteCore
 
-/// Reads and presses the Teams mute button through the Accessibility API.
+/// How to find one meeting app's mute control through Accessibility. Queue confined:
+/// only ever called from its adapter's queue.
+protocol MuteControl: AnyObject {
+    var app: MeetingApp { get }
+    var process: AXApp { get }
+    /// What the log calls it, e.g. "teams".
+    var logName: String { get }
+    /// How long a press is given to show, with the app in front and behind another.
+    var settle: TimeInterval { get }
+    var backgroundSettle: TimeInterval { get }
+    /// The mute control and its label, lowercased, or nil when there is none: the app is
+    /// not running or not in a meeting. A scan can be slow; it is paced by the caller.
+    func find(in element: AXUIElement) -> AXUIElement?
+}
+
+/// Reads and presses one meeting app's mute control through the Accessibility API.
 ///
-/// Microsoft retired the local API that used to do this without any permission — Teams
-/// 26198 still answered on port 8124, 26213 no longer opens it — so this is the only
-/// remaining way to make Teams itself show the mute, and therefore the only way other
-/// people in a meeting see it rather than merely hearing silence. It always runs.
+/// Microsoft retired the local API that used to do this for Teams without any
+/// permission, and Zoom never had one, so this is the only way to make the app itself
+/// show the mute, and therefore the only way other people in a meeting see it rather
+/// than merely hearing silence. It always runs.
 ///
 /// Without the permission it does nothing and muting is unaffected: the microphone is
 /// silenced by the audio device either way, which is the part that must never depend
@@ -17,56 +32,38 @@ import SimpleMuteCore
 /// menu bar icon. The icon follows the HAL, which is the layer that actually decides
 /// whether the microphone is live.
 ///
-/// It works both ways. A press of the shortcut presses the button, and presses it again
-/// if the label shows Teams did not follow. And for as long as anything has a
-/// microphone open the button is read twice a second, so a mute changed inside Teams —
-/// its own button, its own shortcut, a headset Teams listens to — reaches the app,
-/// instead of leaving Teams showing you live over a muted microphone. What each reading
-/// means is decided in `TeamsSync`; this type only talks to Teams.
-///
-/// Measured against Teams 26213: locating the button costs about 35 ms, the press
-/// itself 0.1 ms, and the label still reads "mute mic" immediately afterwards, turning
-/// into "unmute mic" only around 100 ms later. Reading it back straight after the press
-/// — which an earlier version did — therefore always returned the previous value, and
-/// that is what used to leave the icon showing the opposite of reality.
-final class TeamsSyncAdapter: MeetingSyncAdapter {
+/// It works both ways. A command presses the control, and presses it again if the label
+/// shows the app did not follow. And for as long as anything has a microphone open the
+/// control is read twice a second, so a mute changed inside the app reaches this one.
+/// What each reading means is decided in `TeamsSync` and the `SyncCoordinator`; this
+/// type only talks to the app. The control's label names the action it performs, so a
+/// label containing "unmute" means the app is muted, for Teams ("unmute mic") and Zoom
+/// ("unmute audio") alike.
+final class MuteControlAdapter: MeetingSyncAdapter {
 
-    let app = MeetingApp.teams
-    var isRunning: Bool { teams.isRunning }
+    var app: MeetingApp { control.app }
+    var isRunning: Bool { control.process.isRunning }
 
-    private static let bundleIDs = ["com.microsoft.teams2", "com.microsoft.teams"]
-    private static let strongLabels: Set<String> = ["mute mic", "unmute mic"]
-    private static let rejectWords = ["all", "everyone", "others", "participant",
-                                      "chat", "conversation", "notification"]
-
-    /// The real control is described "Mute mic". The Settings window carries checkboxes
-    /// like "Keyboard shortcut to unmute — Press and hold Option + Spacebar…", which
-    /// contain the word and would otherwise be a plausible fallback. Nothing that long
-    /// is a toolbar button.
-    private static let maxFallbackLabel = 30
-
-    /// How often the button is read while a microphone is open. From the cached element
+    /// How often the control is read while a microphone is open. From the cached element
     /// that is two attribute reads; the scan that finds the element again runs far less
     /// often, at the pace `TeamsSync.scanGap` sets.
     private static let watchInterval: TimeInterval = 0.5
+    /// Scans in a row that found nothing before the app counts as out of its meeting.
+    /// One miss is not a leave: a busy app can fail to answer once.
+    private static let missesToLeave = 2
 
-    private let queue = DispatchQueue(label: "io.github.syedmohdali121.simplemutemac.ax", qos: .userInitiated)
-
+    private let queue: DispatchQueue
     // Everything below is queue confined.
-    private let teams = AXApp(bundleIDs: TeamsSyncAdapter.bundleIDs) { element in
-        // Chromium-backed views only build a full AX tree once a client asks, and
-        // Teams needs both switches: with AXManualAccessibility alone, build 26213
-        // exposes 20 nodes per window and no mute button at all. With
-        // AXEnhancedUserInterface as well it exposes about 380 and the button
-        // appears as an AXButton described "Mute mic".
-        AXUIElementSetAttributeValue(element, "AXManualAccessibility" as CFString, kCFBooleanTrue)
-        AXUIElementSetAttributeValue(element, "AXEnhancedUserInterface" as CFString, kCFBooleanTrue)
-        // Without this a busy Teams can hang each call for the six second default.
-        AXUIElementSetMessagingTimeout(element, 0.25)
-    }
+    private let control: MuteControl
+    private var log: String { control.logName }
+    private var name: String { control.app.displayName }
     private var cachedButton: AXUIElement?
     private var lastFailedScan = -TimeInterval.infinity
-    private var sync = TeamsSync()
+    private var sync: TeamsSync
+    /// Scans in a row that found no control, and what was last reported to the main
+    /// thread about presence and state, so each change is reported once.
+    private var misses = 0
+    private var reported: Bool?? = nil
     /// Bumped by every start and stop, so a tick left over from a watch that has ended
     /// stops itself.
     private var watch = 0
@@ -84,20 +81,24 @@ final class TeamsSyncAdapter: MeetingSyncAdapter {
     /// The caller's call this watch belongs to, sent back with every reading.
     private var call = 0
 
-    /// Teams showed something it was not asked to: a change made inside Teams, or the
-    /// first reading of a call. Main queue.
-    var onChange: ((_ teamsMuted: Bool, _ serial: Int, _ call: Int, _ first: Bool) -> Void)?
-
-    /// Teams would not follow the shortcut, however often it was pressed. Main queue.
+    var onChange: ((_ muted: Bool, _ serial: Int, _ call: Int, _ first: Bool) -> Void)?
     var onGaveUp: ((_ target: Bool) -> Void)?
+    var onSeen: ((_ muted: Bool?, _ call: Int) -> Void)?
+
+    init(_ control: MuteControl) {
+        self.control = control
+        sync = TeamsSync(settle: control.settle, backgroundSettle: control.backgroundSettle)
+        queue = DispatchQueue(label: "io.github.syedmohdali121.simplemutemac.ax.\(control.logName)",
+                              qos: .userInitiated)
+    }
 
     private var now: TimeInterval { ProcessInfo.processInfo.systemUptime }
 
-    /// Moves Teams to where the user just sent the microphone. Fire and forget: returns
-    /// at once, and keeps at it in the background until Teams shows it or gives up.
+    /// Moves the app to where the user just sent the microphone. Fire and forget: returns
+    /// at once, and keeps at it in the background until the app shows it or gives up.
     func setMuted(_ muted: Bool, serial: Int) {
         guard AX.isTrusted else {
-            Log.write("teams: no Accessibility permission, button not touched")
+            Log.write("\(log): no Accessibility permission, button not touched")
             return
         }
         queue.async { [weak self] in
@@ -136,6 +137,15 @@ final class TeamsSyncAdapter: MeetingSyncAdapter {
         }
     }
 
+    /// A command this app is not told about, because it already shows it: its readings
+    /// must still carry the new number, or every one would be dropped as stale.
+    func adopt(serial: Int) {
+        queue.async { [weak self] in
+            guard let self else { return }
+            self.serial = max(self.serial, serial)
+        }
+    }
+
     /// Nothing has had a microphone open for a while: the call is over.
     func stopWatching() {
         watchingOnMain = false
@@ -144,13 +154,15 @@ final class TeamsSyncAdapter: MeetingSyncAdapter {
             guard let self, self.sync.isWatching else { return }
             self.sync.end()
             self.watch += 1
+            self.misses = 0
+            self.reported = nil
         }
     }
 
-    /// Reads Teams for a decision about a microphone whose mute just changed underneath
-    /// the app. Tries at each delay in turn, since the label flips about 100 ms after
-    /// Teams does and the button may not be on screen yet; `.unknown` when it never
-    /// turns up. The completion runs on the main queue.
+    /// Reads the app for a decision about a microphone whose mute just changed underneath
+    /// this one. Tries at each delay in turn, since the label flips some time after the
+    /// app does and the control may not be there yet; `.unknown` when it never turns up.
+    /// The completion runs on the main queue.
     ///
     /// Never answers while a press of ours is on its way to Teams: that press is what
     /// Teams is about to show, whatever it shows this instant, and it may well be what
@@ -189,7 +201,7 @@ final class TeamsSyncAdapter: MeetingSyncAdapter {
         guard let found = currentButton(scanGap: sync.scanGap(at: now)) else {
             if !reportedMissing {
                 reportedMissing = true
-                Log.write("teams: no mute button found (no call, or Teams not running)")
+                Log.write("\(log): no mute button found (no call, or \(name) not running)")
             }
             return
         }
@@ -201,29 +213,29 @@ final class TeamsSyncAdapter: MeetingSyncAdapter {
         let moving = sync.inFlight(at: now)
         let step = sync.read(teamsMuted, at: now)
         if sync.followsDevice && !waited {
-            Log.write("teams: Teams follows the microphone's own mute this call, "
+            Log.write("\(log): \(name) follows the microphone's own mute this call, "
                       + "waiting for it before pressing from now on")
         }
         switch step {
         case .settled(let pressed):
             if pressed {
-                Log.write("teams: after press shows \"\(label)\"")
+                Log.write("\(log): after press shows \"\(label)\"")
             } else if waited {
-                Log.write("teams: shows \"\(label)\", followed the microphone by itself, not pressed")
+                Log.write("\(log): shows \"\(label)\", followed the microphone by itself, not pressed")
             } else {
-                Log.write("teams: shows \"\(label)\", already \(Self.state(teamsMuted)), not pressed")
+                Log.write("\(log): shows \"\(label)\", already \(Self.state(teamsMuted)), not pressed")
             }
         case .gaveUp(let target):
-            Log.write("teams: ⚠︎ still shows \"\(label)\" after \(TeamsSync.maxPresses) presses, giving up")
+            Log.write("\(log): ⚠︎ still shows \"\(label)\" after \(TeamsSync.maxPresses) presses, giving up")
             DispatchQueue.main.async { [weak self] in self?.onGaveUp?(target) }
         case .press:
             if request.presses > 0 {
-                Log.write("teams: shows \"\(label)\" ⚠︎ Teams did NOT follow, pressing again")
+                Log.write("\(log): shows \"\(label)\" ⚠︎ \(name) did NOT follow, pressing again")
             } else if let heading = moving, heading != request.target, !waited {
-                Log.write("teams: last press is still moving Teams to \(Self.state(heading)), "
+                Log.write("\(log): last press is still moving \(name) to \(Self.state(heading)), "
                           + "label \"\(label)\" is not to be trusted yet, pressing at once")
             } else if waited {
-                Log.write("teams: shows \"\(label)\", did not follow the microphone this time, pressing")
+                Log.write("\(log): shows \"\(label)\", did not follow the microphone this time, pressing")
             }
             press(button, label, serial: request.serial)
         case .nothing, .changed:
@@ -237,9 +249,9 @@ final class TeamsSyncAdapter: MeetingSyncAdapter {
         let pressedAt = now
         sync.pressed(at: pressedAt, inBackground: background, landed: result == .success)
         if result == .success {
-            Log.write("teams: pressed \"\(label)\"" + (background ? " with Teams in the background" : ""))
+            Log.write("\(log): pressed \"\(label)\"" + (background ? " with \(name) in the background" : ""))
         } else {
-            Log.write("teams: press on \"\(label)\" FAILED (AXError \(result.rawValue))")
+            Log.write("\(log): press on \"\(label)\" FAILED (AXError \(result.rawValue))")
             cachedButton = nil
         }
         // Whether Teams followed is read once the label has had time to flip, and the
@@ -266,8 +278,8 @@ final class TeamsSyncAdapter: MeetingSyncAdapter {
         let label = found.1
         guard case .changed(let muted, let first) = sync.read(label.contains("unmute"), at: now)
         else { return }
-        Log.write(first ? "teams: first reading \"\(label)\" -> Teams is \(Self.state(muted))"
-                        : "teams: now shows \"\(label)\", changed inside Teams")
+        Log.write(first ? "\(log): first reading \"\(label)\" -> \(name) is \(Self.state(muted))"
+                        : "\(log): now shows \"\(label)\", changed inside \(name)")
         let serial = self.serial
         let session = self.session
         let call = self.call
@@ -283,7 +295,7 @@ final class TeamsSyncAdapter: MeetingSyncAdapter {
     private func attemptCheck(_ delays: ArraySlice<TimeInterval>, watch: Int,
                               _ completion: @escaping (MeetingReading) -> Void) {
         guard let delay = delays.first else {
-            Log.write("teams: checked, no mute button to read")
+            Log.write("\(log): checked, no mute button to read")
             DispatchQueue.main.async { completion(.unknown) }
             return
         }
@@ -296,7 +308,7 @@ final class TeamsSyncAdapter: MeetingSyncAdapter {
                 let teamsMuted = found.1.contains("unmute")
                 // Kept as the latest reading, so the watch does not report it twice.
                 _ = self.sync.read(teamsMuted, at: self.now)
-                Log.write("teams: checked, shows \"\(found.1)\"")
+                Log.write("\(log): checked, shows \"\(found.1)\"")
                 DispatchQueue.main.async { completion(teamsMuted ? .muted : .live) }
                 return
             }
@@ -307,83 +319,63 @@ final class TeamsSyncAdapter: MeetingSyncAdapter {
     /// The button and what it says: from the cached element while it still answers,
     /// otherwise from a scan, as long as the last scan that came back empty is at least
     /// `scanGap` old.
+    ///
+    /// Every look that reached the app is also reported as presence: what the control
+    /// shows, or that a scan found none.
     private func currentButton(scanGap: TimeInterval) -> (AXUIElement, String)? {
         if let cached = cachedButton {
-            if let text = label(of: cached) { return (cached, text) }
+            if let text = label(of: cached) {
+                report(text.contains("unmute"))
+                return (cached, text)
+            }
             cachedButton = nil
         }
         guard now - lastFailedScan >= scanGap else { return nil }
         guard let found = scan(), let text = label(of: found) else {
             lastFailedScan = now
+            report(nil)
             return nil
         }
         cachedButton = found
-        Log.write("teams: found mute button \"\(text)\" in pid \(teams.pid)")
+        Log.write("\(log): found mute button \"\(text)\" in pid \(control.process.pid)")
+        report(text.contains("unmute"))
         return (found, text)
     }
 
     private static func state(_ muted: Bool) -> String { muted ? "muted" : "live" }
 
-    /// Whether Teams is behind another app, where it shows a press late. Being the app
-    /// in front stands in for its meeting window being on screen, so a Teams in plain
-    /// view next to the app in front is only given longer than it needs.
-    private var inBackground: Bool { !teams.isFrontmost }
+    /// Whether the app is behind another, where it may show a press late. Being the app
+    /// in front stands in for its meeting window being on screen, so an app in plain view
+    /// next to the one in front is only given longer than it needs.
+    private var inBackground: Bool { !control.process.isFrontmost }
 
-    private func teamsApp() -> AXUIElement? {
-        guard let found = teams.current() else { return nil }
-        if found.isNew { cachedButton = nil }
-        return found.element
-    }
-
-    /// Walks every window rather than guessing from the title. The previous version
-    /// ranked windows by English title prefixes, so a Teams running in any other
-    /// language fell through to the wrong window and the press silently did nothing.
-    ///
-    /// Two passes, because a weaker match in one window must never win over the real
-    /// control in another: the Settings window contains checkboxes mentioning mute, and
-    /// window order is not guaranteed to put the meeting first.
     private func scan() -> AXUIElement? {
-        guard let app = teamsApp(), let windows = AX.windows(of: app) else { return nil }
-
-        var fallback: AXUIElement?
-        for window in windows {
-            var budget = 3000
-            if let button = search(window, &budget, 0, strongOnly: true) { return button }
-            if fallback == nil {
-                var budget = 3000
-                fallback = search(window, &budget, 0, strongOnly: false)
-            }
-        }
-        return fallback
-    }
-
-    private func search(_ element: AXUIElement, _ budget: inout Int, _ depth: Int,
-                        strongOnly: Bool) -> AXUIElement? {
-        if budget <= 0 || depth > 45 { return nil }
-        budget -= 1
-
-        var fallback: AXUIElement?
-        let role = string(element, kAXRoleAttribute as String) ?? ""
-        if role == "AXButton" || role == "AXCheckBox" || role == "AXToggle" {
-            if let text = label(of: element) {
-                if Self.strongLabels.contains(text) { return element }
-                // Only a button, and only a short label. Checkboxes describing a
-                // preference are neither.
-                if !strongOnly, role == "AXButton", text.count <= Self.maxFallbackLabel,
-                   text.contains("mute"),
-                   !Self.rejectWords.contains(where: { text.contains($0) }) {
-                    fallback = element
-                }
-            }
-        }
-
-        for child in children(of: element) {
-            if let hit = search(child, &budget, depth + 1, strongOnly: strongOnly) { return hit }
-        }
-        return fallback
+        guard let found = control.process.current() else { return nil }
+        if found.isNew { cachedButton = nil }
+        return control.find(in: found.element)
     }
 
     private func label(of element: AXUIElement) -> String? { AX.label(of: element) }
-    private func string(_ element: AXUIElement, _ attribute: String) -> String? { AX.string(element, attribute) }
-    private func children(of element: AXUIElement) -> [AXUIElement] { AX.children(of: element) }
+
+    // MARK: - Presence
+
+    /// Tells the main thread what the app shows, or that its control is gone, when that
+    /// changes. A control missing from one scan is not yet a meeting left.
+    private func report(_ muted: Bool?) {
+        if muted == nil {
+            misses += 1
+            // Quitting is a leave at once; a control not answering once is not.
+            guard misses >= Self.missesToLeave || !control.process.isRunning else { return }
+        } else {
+            misses = 0
+        }
+        guard reported != .some(muted) else { return }
+        reported = .some(muted)
+        let session = self.session
+        let call = self.call
+        DispatchQueue.main.async { [weak self] in
+            guard let self, session == self.mainSession else { return }
+            self.onSeen?(muted, call)
+        }
+    }
 }

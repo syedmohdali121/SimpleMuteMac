@@ -17,6 +17,9 @@ protocol MeetingSyncAdapter: AnyObject {
     var onChange: ((_ muted: Bool, _ serial: Int, _ call: Int, _ first: Bool) -> Void)? { get set }
     /// The app would not follow a command, however often it was pressed.
     var onGaveUp: ((_ target: Bool) -> Void)? { get set }
+    /// What the app shows, when that changes: true for muted, or nil once its mute
+    /// control is gone — out of its meeting, or quit. Sent with the call it was read in.
+    var onSeen: ((_ muted: Bool?, _ call: Int) -> Void)? { get set }
 
     /// Moves the app to `muted`, in the background, until it shows it or gives up.
     func setMuted(_ muted: Bool, serial: Int)
@@ -24,6 +27,9 @@ protocol MeetingSyncAdapter: AnyObject {
     /// latest command and `call` the call being watched, both sent back with readings.
     func startWatching(serial: Int, call: Int)
     func stopWatching()
+    /// A command the app is not told, because it already shows it: later readings must
+    /// still carry its number.
+    func adopt(serial: Int)
     /// One look at the app, tried after each delay in turn.
     func check(after delays: [TimeInterval], _ completion: @escaping (MeetingReading) -> Void)
 }

@@ -33,6 +33,9 @@ import Foundation
 ///
 /// Free of the Accessibility API, the way `HoldGesture` is free of Carbon, because
 /// every case worth testing here is a timing case.
+///
+/// Zoom uses it too, with its own timing: its Meeting menu shows a change about a
+/// second after it, in front or behind (`ZoomControl`). Only the settle times differ.
 public struct TeamsSync {
 
     /// Something the user asked for that Teams has not yet been seen to show.
@@ -78,6 +81,10 @@ public struct TeamsSync {
     public static let backgroundSettle: TimeInterval = 2
     public static let maxPresses = 3
 
+    /// How long a press is given to show, with the app in front and behind another.
+    public let settleTime: TimeInterval
+    public let backgroundSettleTime: TimeInterval
+
     public private(set) var request: Request?
     /// What Teams showed at the last reading this call; nil until the first.
     public private(set) var seen: Bool?
@@ -88,11 +95,16 @@ public struct TeamsSync {
     private var began: TimeInterval = 0
     private var lastPress: TimeInterval?
     /// How long the last press is given to show, decided when it was made.
-    private var lastSettle = TeamsSync.settle
+    private var lastSettle: TimeInterval
     /// What the last press, if it reached the button, is moving Teams to.
     private var lastTarget: Bool?
 
-    public init() {}
+    public init(settle: TimeInterval = TeamsSync.settle,
+                backgroundSettle: TimeInterval = TeamsSync.backgroundSettle) {
+        settleTime = settle
+        backgroundSettleTime = backgroundSettle
+        lastSettle = settle
+    }
 
     /// Something opened a microphone, which is what a call starting looks like from
     /// here. A press made before it is not carried in: how a call starts is Teams' to
@@ -125,7 +137,7 @@ public struct TeamsSync {
     public mutating func ask(_ target: Bool, serial: Int, at now: TimeInterval,
                              inBackground: Bool = false) {
         request = Request(target: target, serial: serial, made: now,
-                          settle: inBackground ? Self.backgroundSettle : Self.settle)
+                          settle: inBackground ? backgroundSettleTime : settleTime)
     }
 
     /// What our last press is moving Teams to, while its label has not had time to show
@@ -199,7 +211,7 @@ public struct TeamsSync {
     public mutating func pressed(at now: TimeInterval, inBackground: Bool = false,
                                  landed: Bool = true) {
         lastPress = now
-        lastSettle = inBackground ? Self.backgroundSettle : Self.settle
+        lastSettle = inBackground ? backgroundSettleTime : settleTime
         lastTarget = landed ? request?.target : nil
         request?.presses += 1
     }

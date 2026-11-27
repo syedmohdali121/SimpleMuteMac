@@ -64,6 +64,17 @@ enum Settings {
         set { UserDefaults.standard.set(newValue, forKey: singleKeyHoldKey) }
     }
 
+    /// Whether `app`'s own mute is kept in step with the microphone. On by default.
+    static func syncs(_ app: MeetingApp) -> Bool {
+        UserDefaults.standard.object(forKey: "sync." + app.rawValue) as? Bool ?? true
+    }
+
+    static func setSyncs(_ app: MeetingApp, _ on: Bool) {
+        UserDefaults.standard.set(on, forKey: "sync." + app.rawValue)
+    }
+
+    static var syncedApps: Set<MeetingApp> { Set(MeetingApp.allCases.filter(syncs)) }
+
     /// The first-run welcome has been shown, so it is not shown again on its own.
     static var welcomeSeen: Bool {
         get { UserDefaults.standard.bool(forKey: welcomeSeenKey) }
