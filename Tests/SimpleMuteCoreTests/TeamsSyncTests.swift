@@ -274,6 +274,29 @@ final class TeamsSyncTests: XCTestCase {
         XCTAssertTrue(sync.followsDevice, "it did it again, so it is still left to")
     }
 
+    /// An unmute pressed straight away, with nothing known, says nothing about following
+    /// the device: a mute press undone later still teaches both directions.
+    func testARequestThatNeverWaitedTeachesNothing() {
+        var sync = TeamsSync()
+        sync.begin(at: 0)
+        _ = sync.read(true, at: 0.4)
+        sync.ask(false, serial: 1, at: 10)
+        XCTAssertEqual(sync.read(true, at: 10), .press)
+        sync.pressed(at: 10)
+        XCTAssertEqual(sync.read(false, at: 10 + settle), .settled(pressed: true))
+
+        sync.ask(true, serial: 2, at: 20)
+        XCTAssertEqual(sync.read(false, at: 20), .press)
+        sync.pressed(at: 20)
+        XCTAssertEqual(sync.read(false, at: 20 + settle), .press, "undone: Teams followed the device")
+        sync.pressed(at: 20.5)
+        _ = sync.read(true, at: 20.5 + settle)
+        XCTAssertTrue(sync.followsDevice(toward: false), "the unmute pressed at 10 never waited")
+
+        sync.ask(false, serial: 3, at: 30)
+        XCTAssertGreaterThan(sync.wait(at: 30), 0)
+    }
+
     /// The same device, minutes later in the same call, stopped doing it. Waiting once
     /// costs half a second of the Teams indicator; waiting every time would cost it on
     /// every keypress.

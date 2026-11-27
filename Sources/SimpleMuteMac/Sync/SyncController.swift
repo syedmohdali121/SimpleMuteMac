@@ -73,6 +73,7 @@ final class SyncController {
                 if before != self.coordinator.inMeeting {
                     Log.write("sync: in a meeting now: \(Self.names(self.coordinator.inMeeting))")
                 }
+                self.handOver(from: before)
                 self.onStatusChange?()
                 // Who is in a meeting decides which answers a question still waits for.
                 self.decideReady()
@@ -109,7 +110,9 @@ final class SyncController {
         } else {
             enabled.remove(app)
             adapter.stopWatching()
+            let before = coordinator.inMeeting
             coordinator.meetingEnded(app)
+            handOver(from: before)
             // A question still waiting on it no longer does, and its answer is not counted.
             for question in pending {
                 question.asked.remove(app)
@@ -226,7 +229,25 @@ final class SyncController {
         let decision = coordinator.changed(app, muted: muted, first: first, serial: serial, call: call,
                                            micMuted: micMuted(), holding: holding())
         if before != coordinator.inMeeting { onStatusChange?() }
+        handOver(from: before)
         carryOut(decision)
+    }
+
+    /// The app kept in step changed hands. One that another app joined after is no longer
+    /// pressed for anything; one that is kept in step again, because the app after it left,
+    /// is matched to the microphone as at the start of its meeting.
+    private func handOver(from before: [MeetingApp]) {
+        let was = before.last, now = coordinator.synced
+        guard was != now else { return }
+        if let was, let now, coordinator.inMeeting.contains(was) {
+            Log.write("sync: \(now.displayName) joined a meeting after \(was.displayName); "
+                      + "\(was.displayName) is no longer kept in step")
+            adapters[was]?.release(serial: coordinator.serial)
+        }
+        if let now, before.contains(now) {
+            Log.write("sync: \(now.displayName) is kept in step again")
+            carryOut(coordinator.tookOver(now, micMuted: micMuted(), holding: holding()))
+        }
     }
 
     private func carryOut(_ decision: SyncCoordinator.Decision) {
@@ -261,22 +282,12 @@ final class SyncController {
         onStatusChange?()
     }
 
-    /// The microphone followed `app`: any other app in a meeting is moved to match, and
-    /// any command still waiting for an app that is not in one is dropped, since the
-    /// microphone has moved on. With no other app in a meeting nothing is pressed, so a
-    /// single app is never told back what it has just shown.
+    /// The microphone followed `app`. Nothing else is pressed: only the app kept in step
+    /// follows the microphone, and an app in a meeting it joined before keeps its own mute.
+    /// A command still waiting for another app is dropped, since the microphone has moved
+    /// on; no new number, so `app` is never told back what it has just shown.
     private func inStep(_ muted: Bool, with app: MeetingApp) {
-        let others = coordinator.inMeeting.filter { $0 != app && enabled.contains($0) }
-        guard !others.isEmpty else {
-            // Nothing to press, and no new number: only stale commands are dropped.
-            for adapter in active where adapter.app != app { adapter.adopt(serial: coordinator.serial) }
-            return
-        }
-        let serial = coordinator.command(.meetingSync(app), target: muted)
-        Log.write("sync: \(muted ? "muting" : "unmuting") \(Self.names(others)) to match \(app.displayName)")
-        for adapter in active {
-            if others.contains(adapter.app) { adapter.setMuted(muted, serial: serial) } else { adapter.adopt(serial: serial) }
-        }
+        for adapter in active where adapter.app != app { adapter.adopt(serial: coordinator.serial) }
     }
 
     private static func names(_ apps: [MeetingApp]) -> String {

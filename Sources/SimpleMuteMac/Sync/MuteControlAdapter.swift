@@ -156,6 +156,16 @@ final class MuteControlAdapter: MeetingSyncAdapter {
         }
     }
 
+    /// The app is no longer kept in step: the request it was working on, presses and
+    /// retries included, is dropped, and its readings carry the new number.
+    func release(serial: Int) {
+        queue.async { [weak self] in
+            guard let self else { return }
+            self.serial = max(self.serial, serial)
+            self.sync.cancel()
+        }
+    }
+
     /// Nothing has had a microphone open for a while: the call is over.
     func stopWatching() {
         watchingOnMain = false

@@ -163,6 +163,12 @@ public struct TeamsSync {
         if request?.presses == 0 { request = nil }
     }
 
+    /// Forgets the request, pressed or not: nothing more is to be pressed for it. A press
+    /// already made is still given its time to show.
+    public mutating func cancel() {
+        request = nil
+    }
+
     /// The user asked for `target` — the shortcut, the menu, either edge of a hold.
     /// Replaces whatever was asked before, landed or not. `inBackground` is whether
     /// Teams is behind another app as it is asked.
@@ -233,8 +239,9 @@ public struct TeamsSync {
             }
             // Waited for and still not there: in this direction it did not follow this
             // time, so the next request this way is pressed straight away again. The
-            // other direction keeps what it has shown.
-            if request.presses == 0 { follows[request.target] = false }
+            // other direction keeps what it has shown. A request that never waited, because
+            // this direction was not known to follow, is no evidence either way.
+            if request.presses == 0, follows[request.target] == true { follows[request.target] = false }
             return .press
         }
         let first = seen == nil

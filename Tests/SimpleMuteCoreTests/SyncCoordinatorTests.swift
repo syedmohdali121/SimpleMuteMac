@@ -330,8 +330,32 @@ final class SyncCoordinatorTests: XCTestCase {
         bothInMeeting(muted: true)
         sync.seen(.zoom, muted: nil, call: sync.call)
         XCTAssertEqual(sync.synced, .teams)
+        XCTAssertEqual(sync.tookOver(.teams, micMuted: true, holding: false), .nothing)
         XCTAssertEqual(change(.teams, muted: false, mic: true),
                        .follow(muted: false, reason: "Teams went live inside Teams", from: .teams))
+    }
+
+    /// Teams went live while Zoom was kept in step, so that was not followed. When Zoom
+    /// leaves, Teams is matched to the microphone, and its old mute is no evidence for a
+    /// microphone reopened from outside.
+    func testAnAppKeptInStepAgainIsMatchedToTheMicrophone() {
+        bothInMeeting(muted: true)
+        XCTAssertTrue(isIgnored(change(.teams, muted: false, mic: true)))
+        sync.seen(.zoom, muted: nil, call: sync.call)
+        guard case .tell(.teams, muted: true, _) = sync.tookOver(.teams, micMuted: true, holding: false) else {
+            return XCTFail("Teams shows live over a muted microphone: it is muted to match")
+        }
+        XCTAssertNil(sync.mutedAt[.teams])
+        XCTAssertTrue(isRefused(decide(.reopenedWhileMuted, [.teams: .live], mic: true)))
+    }
+
+    func testAnAppKeptInStepAgainThatShowsMutedMutesTheMicrophone() {
+        bothInMeeting(muted: false)
+        sync.seen(.teams, muted: true, call: sync.call)
+        sync.seen(.zoom, muted: nil, call: sync.call)
+        guard case .follow(muted: true, _, from: .teams) = sync.tookOver(.teams, micMuted: false, holding: false) else {
+            return XCTFail("Teams shows muted over a live microphone: the mute is followed")
+        }
     }
 
     func testOnlyTheMostRecentAppsAnswerCounts() {

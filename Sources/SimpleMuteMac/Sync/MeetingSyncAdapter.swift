@@ -31,6 +31,8 @@ protocol MeetingSyncAdapter: AnyObject {
     /// A command the app is not told, because it already shows it: later readings must
     /// still carry its number.
     func adopt(serial: Int)
+    /// The app is no longer kept in step: nothing more is pressed for what it was asked.
+    func release(serial: Int)
     /// One look at the app, tried after each delay in turn.
     func check(after delays: [TimeInterval], _ completion: @escaping (MeetingReading) -> Void)
 }

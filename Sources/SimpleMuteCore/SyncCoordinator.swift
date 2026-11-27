@@ -209,6 +209,16 @@ public struct SyncCoordinator {
         mutedAt[app] = nil
     }
 
+    /// `app` is kept in step again: the app that joined a meeting after it has left. What
+    /// it did meanwhile was not followed, so it is no evidence of an unmute made inside
+    /// it: what it shows now counts as a first reading, matched to the microphone.
+    public mutating func tookOver(_ app: MeetingApp, micMuted: Bool, holding: Bool) -> Decision {
+        mutedAt[app] = nil
+        guard let shows = seen[app] else { return .nothing }
+        return changed(app, muted: shows, first: true, serial: serial, call: call,
+                       micMuted: micMuted, holding: holding)
+    }
+
     /// An app showed something it was not asked to: the first reading of its meeting, or
     /// a mute changed inside it. `serial` and `call` are the command and call its reading
     /// was taken under; `micMuted` and `holding` are the microphone and the keys right now.
