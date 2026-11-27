@@ -43,6 +43,9 @@ final class WindowCoordinator: NSObject, NSWindowDelegate {
                                 content: SettingsView(model: model)) { window in
             window.contentMinSize = NSSize(width: Self.settingsWidth, height: 440)
             window.contentMaxSize = NSSize(width: Self.settingsWidth, height: .greatestFiniteMagnitude)
+            // No full screen and no zoom, as System Settings: the green button is greyed out.
+            window.collectionBehavior.insert(.fullScreenNone)
+            window.standardWindowButton(.zoomButton)?.isEnabled = false
         }
         // A frame saved by an earlier, wider build, or for a display no longer there.
         var frame = window.frame
