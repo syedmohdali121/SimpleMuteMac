@@ -361,4 +361,32 @@ final class SyncCoordinatorTests: XCTestCase {
         XCTAssertNil(sync.mutedAt[.zoom])
         XCTAssertNil(sync.seen[.zoom])
     }
+
+    // MARK: - Round 2
+
+    func testAMuteReadUnderAnOlderCommandIsNoEvidence() {
+        sync.callStarted()
+        sync.seen(.teams, muted: false, call: sync.call)
+        let before = sync.serial
+        _ = sync.command(.tap(.shortcut), target: true)
+        // Read before the command, arriving after it.
+        sync.seen(.teams, muted: true, call: sync.call, serial: before)
+        XCTAssertNil(sync.mutedAt[.teams])
+        sync.seen(.teams, muted: false, call: sync.call)
+        XCTAssertTrue(isRefused(decide(.reopenedWhileMuted, [.teams: .live], mic: true)))
+        // The same label, read again under the new command, counts.
+        sync.seen(.teams, muted: true, call: sync.call, serial: sync.serial)
+        XCTAssertEqual(sync.mutedAt[.teams], sync.serial)
+    }
+
+    func testARefusedUnmuteCannotBeFollowedLaterByAPendingQuestion() {
+        bothInMeeting(muted: true)
+        mutedByShortcut([.teams, .zoom])
+        sync.seen(.teams, muted: false, call: sync.call)
+        XCTAssertTrue(isRefused(change(.teams, muted: false, mic: true)))
+        // Zoom leaves before the question waiting on it is decided.
+        sync.seen(.zoom, muted: nil, call: sync.call)
+        XCTAssertTrue(isRefused(decide(.reopenedWhileMuted, [.teams: .live], mic: true, observe: false)),
+                      "the refused unmute must not be followed once Zoom has gone")
+    }
 }

@@ -17,9 +17,10 @@ protocol MeetingSyncAdapter: AnyObject {
     var onChange: ((_ muted: Bool, _ serial: Int, _ call: Int, _ first: Bool) -> Void)? { get set }
     /// The app would not follow a command, however often it was pressed.
     var onGaveUp: ((_ target: Bool) -> Void)? { get set }
-    /// What the app shows, when that changes: true for muted, or nil once its mute
-    /// control is gone — out of its meeting, or quit. Sent with the call it was read in.
-    var onSeen: ((_ muted: Bool?, _ call: Int) -> Void)? { get set }
+    /// What the app shows, when that changes or a new command has been made since: true
+    /// for muted, or nil once its mute control is gone — out of its meeting, or quit.
+    /// Sent with the call and the command it was read under.
+    var onSeen: ((_ muted: Bool?, _ call: Int, _ serial: Int) -> Void)? { get set }
 
     /// Moves the app to `muted`, in the background, until it shows it or gives up.
     func setMuted(_ muted: Bool, serial: Int)

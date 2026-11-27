@@ -64,10 +64,10 @@ final class SyncController {
                 self?.changed(app, muted: muted, serial: serial, call: call, first: first)
             }
             adapter.onGaveUp = { [weak self] target in self?.onGaveUp?(app, target) }
-            adapter.onSeen = { [weak self] muted, call in
+            adapter.onSeen = { [weak self] muted, call, serial in
                 guard let self, self.enabled.contains(app) else { return }
                 let before = self.coordinator.inMeeting
-                self.coordinator.seen(app, muted: muted, call: call)
+                self.coordinator.seen(app, muted: muted, call: call, serial: serial)
                 if before != self.coordinator.inMeeting {
                     Log.write("sync: in a meeting now: \(Self.names(self.coordinator.inMeeting))")
                 }
@@ -245,6 +245,7 @@ final class SyncController {
             onNoticeMuteKept?()
         case .unmuteRefused(let reason, let apps):
             Timing.note(reason + "; muting \(Self.names(apps)) again to match")
+            coordinator.refused(apps)
             onNoticeMuteKept?()
             for app in apps where enabled.contains(app) {
                 adapters[app]?.setMuted(true, serial: coordinator.serial)

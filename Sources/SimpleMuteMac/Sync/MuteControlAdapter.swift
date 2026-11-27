@@ -71,6 +71,7 @@ final class MuteControlAdapter: MeetingSyncAdapter {
     /// thread about presence and state, so each change is reported once.
     private var misses = 0
     private var reported: Bool?? = nil
+    private var reportedSerial = -1
     /// Bumped by every start and stop, so a tick left over from a watch that has ended
     /// stops itself.
     private var watch = 0
@@ -90,7 +91,7 @@ final class MuteControlAdapter: MeetingSyncAdapter {
 
     var onChange: ((_ muted: Bool, _ serial: Int, _ call: Int, _ first: Bool) -> Void)?
     var onGaveUp: ((_ target: Bool) -> Void)?
-    var onSeen: ((_ muted: Bool?, _ call: Int) -> Void)?
+    var onSeen: ((_ muted: Bool?, _ call: Int, _ serial: Int) -> Void)?
 
     init(_ control: MuteControl) {
         self.control = control
@@ -202,6 +203,11 @@ final class MuteControlAdapter: MeetingSyncAdapter {
     /// watch to deliver once the button can be found.
     private func deliver() {
         guard let request = sync.request else { return }
+        // Too old to press into whatever meeting is there now, found or not.
+        if sync.expire(at: now, after: Self.requestTTL) {
+            Log.write("\(log): request \(Int(Self.requestTTL)) s old and never pressed, dropping it")
+            return
+        }
         let wait = sync.wait(at: now)
         guard wait == 0 else {
             // A press is still settling and its label has not flipped. Reading it now is
@@ -210,9 +216,7 @@ final class MuteControlAdapter: MeetingSyncAdapter {
             return
         }
         guard let found = currentButton(scanGap: sync.scanGap(at: now)) else {
-            if sync.expire(at: now, after: Self.requestTTL) {
-                Log.write("\(log): no mute button for \(Int(Self.requestTTL)) s, dropping the request")
-            } else if !reportedMissing {
+            if !reportedMissing {
                 reportedMissing = true
                 Log.write("\(log): no mute button found (no call, or \(name) not running)")
             }
@@ -389,9 +393,14 @@ final class MuteControlAdapter: MeetingSyncAdapter {
         } else {
             misses = 0
         }
-        guard reported != .some(muted) else { return }
+        // Sent again under a new command, so the mute it shows counts as seen under it.
+        guard reported != .some(muted) || (muted != nil && reportedSerial != serial) else { return }
+        let wasPresent = reported.map { $0 != nil } ?? false
         reported = .some(muted)
-        if muted == nil, sync.isWatching {
+        reportedSerial = serial
+        // Only a control that was there and is gone is a meeting left. One that has not
+        // shown up yet is a meeting still joining, and keeps the command waiting for it.
+        if muted == nil, wasPresent, sync.isWatching {
             // Out of its meeting while the microphone stays open: the next meeting starts
             // from nothing, and no command asked of this one carries into it.
             Log.write("\(log): mute button gone, \(name) is out of its meeting")
@@ -400,9 +409,10 @@ final class MuteControlAdapter: MeetingSyncAdapter {
         }
         let session = self.session
         let call = self.call
+        let serial = self.serial
         DispatchQueue.main.async { [weak self] in
             guard let self, session == self.mainSession else { return }
-            self.onSeen?(muted, call)
+            self.onSeen?(muted, call, serial)
         }
     }
 }

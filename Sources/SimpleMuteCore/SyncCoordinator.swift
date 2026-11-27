@@ -175,9 +175,11 @@ public struct SyncCoordinator {
         lastCommand = command
     }
 
-    /// An adapter read its app during call `call`: `muted` is what it shows, or nil when
-    /// its mute control is gone — the meeting is over, or the app quit.
-    public mutating func seen(_ app: MeetingApp, muted: Bool?, call: Int) {
+    /// An adapter read its app during call `call`, under command `serial`: `muted` is
+    /// what it shows, or nil when its mute control is gone — the meeting is over, or the
+    /// app quit. A mute read under an older command is what the app showed, but is no
+    /// evidence that the latest command reached it.
+    public mutating func seen(_ app: MeetingApp, muted: Bool?, call: Int, serial: Int? = nil) {
         guard call == self.call, inCall else { return }
         guard let muted else {
             meetingEnded(app)
@@ -185,7 +187,14 @@ public struct SyncCoordinator {
         }
         if !inMeeting.contains(app) { inMeeting.append(app) }
         seen[app] = muted
-        if muted { mutedAt[app] = serial }
+        if muted, (serial ?? self.serial) == self.serial { mutedAt[app] = self.serial }
+    }
+
+    /// An unmute in `apps` was refused: the change that showed it is used up, and a
+    /// question still waiting on it cannot follow it later. Only a fresh mute, then
+    /// unmute, counts again.
+    public mutating func refused(_ apps: [MeetingApp]) {
+        for app in apps { mutedAt[app] = nil }
     }
 
     /// `app` is no longer in a meeting, or is no longer synced.
@@ -235,6 +244,7 @@ public struct SyncCoordinator {
         // Not the first reading, so the adapter saw this app muted just before: an unmute
         // made inside it.
         if othersInMeeting(than: app) {
+            mutedAt[app] = nil
             return .unmuteRefused("\(name) went live, but another meeting app is in a meeting; "
                                   + "an unmute in one app does not open the microphone", apps: [app])
         }

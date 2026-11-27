@@ -789,6 +789,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func render() {
         let state = indicatorState
         for presenter in presenters { presenter.update(state) }
+        // Whether each meeting app agrees with the microphone changes with the microphone.
+        windows.model.refresh()
     }
 
     /// One line on the meeting apps: which is in a meeting, which are synced, or what
