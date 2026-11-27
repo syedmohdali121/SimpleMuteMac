@@ -331,20 +331,21 @@ final class SyncCoordinatorTests: XCTestCase {
         sync.seen(.zoom, muted: nil, call: sync.call)
         XCTAssertEqual(sync.synced, .teams)
         XCTAssertEqual(sync.tookOver(.teams, micMuted: true, holding: false), .nothing)
+        // Asked to match the muted microphone, under a new number, and seen muted under it.
+        _ = sync.command(.meetingSync(.teams))
+        sync.seen(.teams, muted: true, call: sync.call)
         XCTAssertEqual(change(.teams, muted: false, mic: true),
                        .follow(muted: false, reason: "Teams went live inside Teams", from: .teams))
     }
 
     /// Teams went live while Zoom was kept in step, so that was not followed. When Zoom
-    /// leaves, Teams is matched to the microphone, and its old mute is no evidence for a
-    /// microphone reopened from outside.
-    func testAnAppKeptInStepAgainIsMatchedToTheMicrophone() {
+    /// leaves, the microphone stays muted (Teams is asked to match it), and Teams' old
+    /// mute is no evidence for a microphone reopened from outside.
+    func testAnAppKeptInStepAgainDoesNotOpenTheMicrophone() {
         bothInMeeting(muted: true)
         XCTAssertTrue(isIgnored(change(.teams, muted: false, mic: true)))
         sync.seen(.zoom, muted: nil, call: sync.call)
-        guard case .tell(.teams, muted: true, _) = sync.tookOver(.teams, micMuted: true, holding: false) else {
-            return XCTFail("Teams shows live over a muted microphone: it is muted to match")
-        }
+        XCTAssertEqual(sync.tookOver(.teams, micMuted: true, holding: false), .nothing)
         XCTAssertNil(sync.mutedAt[.teams])
         XCTAssertTrue(isRefused(decide(.reopenedWhileMuted, [.teams: .live], mic: true)))
     }
@@ -353,13 +354,10 @@ final class SyncCoordinatorTests: XCTestCase {
         bothInMeeting(muted: true)
         _ = change(.teams, muted: false, mic: true)
         sync.seen(.zoom, muted: nil, call: sync.call)
-        XCTAssertTrue(isIgnored(sync.tookOver(.teams, micMuted: true, holding: true)))
+        XCTAssertTrue(isIgnored(sync.tookOver(.teams, micMuted: false, holding: true)))
         XCTAssertEqual(sync.awaitingMatch, .teams)
-        guard case .tell(.teams, muted: true, _) = sync.keysReleased(micMuted: true) else {
-            return XCTFail("matched once the key is up")
-        }
-        XCTAssertNil(sync.awaitingMatch)
-        XCTAssertEqual(sync.keysReleased(micMuted: true), .nothing)
+        XCTAssertEqual(sync.keysReleased(), .teams, "matched once the key is up")
+        XCTAssertNil(sync.keysReleased())
     }
 
     func testAnAppKeptInStepAgainThatShowsMutedMutesTheMicrophone() {

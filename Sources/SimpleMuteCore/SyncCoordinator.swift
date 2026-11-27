@@ -215,8 +215,9 @@ public struct SyncCoordinator {
 
     /// `app` is kept in step again: the app that joined a meeting after it has left. What
     /// it did meanwhile was not followed, so it is no evidence of an unmute made inside
-    /// it: what it shows now counts as a first reading, matched to the microphone.
-    /// While a key is down, even for what turns out to be a tap, that waits for the key.
+    /// it. The caller then asks it to match the microphone; only a mute it shows over a
+    /// live microphone moves the microphone first. While a key is down, even for what
+    /// turns out to be a tap, the key decides: it is matched once the key is up.
     public mutating func tookOver(_ app: MeetingApp, micMuted: Bool, holding: Bool) -> Decision {
         mutedAt[app] = nil
         guard !holding else {
@@ -225,17 +226,17 @@ public struct SyncCoordinator {
                            + "matched to the microphone once it is up")
         }
         awaitingMatch = nil
-        guard let shows = seen[app] else { return .nothing }
-        return changed(app, muted: shows, first: true, serial: serial, call: call,
-                       micMuted: micMuted, holding: holding)
+        guard seen[app] == true, !micMuted else { return .nothing }
+        return .follow(muted: true, reason: "\(app.displayName) is kept in step again and shows muted",
+                       from: app)
     }
 
-    /// The keys are up: an app kept in step again while they were down is matched now.
-    public mutating func keysReleased(micMuted: Bool) -> Decision {
-        guard let app = awaitingMatch else { return .nothing }
+    /// The keys are up: an app kept in step again while they were down, to be matched to
+    /// the microphone now, where the key left it.
+    public mutating func keysReleased() -> MeetingApp? {
+        guard let app = awaitingMatch else { return nil }
         awaitingMatch = nil
-        guard synced == app else { return .nothing }
-        return tookOver(app, micMuted: micMuted, holding: false)
+        return synced == app ? app : nil
     }
 
     /// An app showed something it was not asked to: the first reading of its meeting, or

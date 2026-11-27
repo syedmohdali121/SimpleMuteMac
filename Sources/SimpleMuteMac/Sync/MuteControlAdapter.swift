@@ -162,7 +162,7 @@ final class MuteControlAdapter: MeetingSyncAdapter {
         queue.async { [weak self] in
             guard let self else { return }
             self.serial = max(self.serial, serial)
-            self.sync.cancel(at: self.now)
+            self.sync.cancel()
         }
     }
 

@@ -108,11 +108,6 @@ public struct TeamsSync {
     private var lastSettle: TimeInterval
     /// What the last press, if it reached the button, is moving Teams to.
     private var lastTarget: Bool?
-    /// Where a request dropped after its press was taking the app, and when: the press
-    /// may still show, and that is not the user acting inside the app.
-    private var dropped: (target: Bool, at: TimeInterval)?
-    /// How long a dropped press is looked out for.
-    public static let droppedPressWindow: TimeInterval = 10
 
     public init(settle: TimeInterval = TeamsSync.settle,
                 backgroundSettle: TimeInterval = TeamsSync.backgroundSettle) {
@@ -135,7 +130,6 @@ public struct TeamsSync {
         request = nil
         follows = [:]
         lastTarget = nil
-        dropped = nil
     }
 
     /// Nothing has had a microphone open for a while: the call is over.
@@ -145,7 +139,6 @@ public struct TeamsSync {
         request = nil
         follows = [:]
         lastTarget = nil
-        dropped = nil
     }
 
     /// The app left its meeting while a microphone stays open: the next meeting starts
@@ -171,10 +164,8 @@ public struct TeamsSync {
     }
 
     /// Forgets the request, pressed or not: nothing more is to be pressed for it. A press
-    /// already made is still given its time to show, and showing is reported as a first
-    /// reading rather than a change made inside the app.
-    public mutating func cancel(at now: TimeInterval) {
-        if let request, request.presses > 0 { dropped = (request.target, now) }
+    /// already made is still given its time to show to the next request.
+    public mutating func cancel() {
         request = nil
     }
 
@@ -185,7 +176,6 @@ public struct TeamsSync {
                              inBackground: Bool = false) {
         request = Request(target: target, serial: serial, made: now,
                           settle: inBackground ? backgroundSettleTime : settleTime)
-        dropped = nil
     }
 
     /// What our last press is moving Teams to, while its label has not had time to show
@@ -254,11 +244,8 @@ public struct TeamsSync {
             if request.presses == 0, follows[request.target] == true { follows[request.target] = false }
             return .press
         }
-        if let dropped, now - dropped.at > Self.droppedPressWindow { self.dropped = nil }
-        let landed = dropped?.target == teamsMuted
-        let first = seen == nil || landed
+        let first = seen == nil
         guard first || seen != teamsMuted else { return .nothing }
-        if landed { dropped = nil }
         seen = teamsMuted
         return .changed(muted: teamsMuted, first: first)
     }

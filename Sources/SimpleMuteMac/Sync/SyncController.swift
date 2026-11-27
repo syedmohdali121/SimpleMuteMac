@@ -148,7 +148,8 @@ final class SyncController {
     /// The keys are up, a tap or a hold settled: an app kept in step again meanwhile is
     /// matched to the microphone now.
     func keysReleased() {
-        carryOut(coordinator.keysReleased(micMuted: micMuted()))
+        guard let app = coordinator.keysReleased() else { return }
+        match(app)
     }
 
     /// Something opened a microphone. False when a call was already under way.
@@ -241,7 +242,7 @@ final class SyncController {
 
     /// The app kept in step changed hands. One that another app joined after is no longer
     /// pressed for anything; one that is kept in step again, because the app after it left,
-    /// is matched to the microphone as at the start of its meeting.
+    /// is asked to match the microphone, which waits out any press of ours still landing.
     private func handOver(from before: [MeetingApp]) {
         let was = before.last, now = coordinator.synced
         guard was != now else { return }
@@ -252,7 +253,21 @@ final class SyncController {
         }
         if let now, before.contains(now) {
             Log.write("sync: \(now.displayName) is kept in step again")
-            carryOut(coordinator.tookOver(now, micMuted: micMuted(), holding: holding()))
+            let keyDown = holding()
+            carryOut(coordinator.tookOver(now, micMuted: micMuted(), holding: keyDown))
+            if !keyDown { match(now) }
+        }
+    }
+
+    /// Asks `app` to show what the microphone does, under a new number: what it showed
+    /// before is stale, and what it shows once matched is reported again, which is the
+    /// evidence a later unmute inside it is followed on.
+    private func match(_ app: MeetingApp) {
+        let muted = micMuted()
+        Log.write("sync: matching \(app.displayName) to the microphone (\(muted ? "muted" : "live"))")
+        let serial = coordinator.command(.meetingSync(app))
+        for adapter in active {
+            if adapter.app == app { adapter.setMuted(muted, serial: serial) } else { adapter.adopt(serial: serial) }
         }
     }
 
