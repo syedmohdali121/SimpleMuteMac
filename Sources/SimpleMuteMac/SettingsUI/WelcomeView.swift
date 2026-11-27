@@ -35,7 +35,7 @@ struct WelcomeView: View {
                         .fixedSize()
                     } label: {
                         step(2, "Single key (optional)",
-                             "Tap one key on its own to mute. Needs Input Monitoring.")
+                             "Mute with a single key press. Needs Input Monitoring.")
                     }
                     switch model.singleKeyStatus {
                     case .needsPermission:

@@ -270,7 +270,7 @@ struct GeneralPane: View {
                              color: .red)
             }
             SettingRow(title: "Single key",
-                       caption: "Tap it on its own to mute or unmute.",
+                       caption: "Mute with a single key press.",
                        info: "It acts when the key comes back up. Pressed with another key, a "
                            + "click, a drag or a scroll it stays an ordinary modifier.\n\n"
                            + "Not recommended where Right ⌥ types characters (AltGr layouts), "
