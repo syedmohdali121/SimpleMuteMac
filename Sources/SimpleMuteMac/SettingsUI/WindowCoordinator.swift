@@ -19,6 +19,8 @@ final class WindowCoordinator: NSObject, NSWindowDelegate {
 
     var isWelcomeOpen: Bool { welcomeWindow != nil }
 
+    private static let settingsWidth: CGFloat = 700
+
     // MARK: - Settings
 
     /// Brings Settings forward, on `pane` if one is given. A window already open keeps
@@ -32,18 +34,25 @@ final class WindowCoordinator: NSObject, NSWindowDelegate {
         }
         model.pane = pane ?? model.initialPane
         let window = makeWindow(title: model.pane.title,
-                                size: NSSize(width: 720, height: 520),
+                                size: NSSize(width: Self.settingsWidth, height: 560),
                                 autosave: "SimpleMuteMac.Settings",
                                 content: SettingsView(model: model))
-        window.styleMask.insert(.resizable)
+        // As System Settings: no visible title bar, the sidebar runs up under the
+        // traffic lights, and the pane names itself in large type.
         window.styleMask.insert(.fullSizeContentView)
-        window.contentMinSize = NSSize(width: 640, height: 420)
-        // An empty unified toolbar gives the sidebar the full window height, as in
-        // System Settings.
-        let toolbar = NSToolbar(identifier: "SimpleMuteMac.Settings")
-        toolbar.displayMode = .iconOnly
-        window.toolbar = toolbar
-        window.toolbarStyle = .unified
+        window.titlebarAppearsTransparent = true
+        window.titleVisibility = .hidden
+        window.isMovableByWindowBackground = true
+        // Also as System Settings: a fixed width, and only the height can change.
+        window.styleMask.insert(.resizable)
+        window.contentMinSize = NSSize(width: Self.settingsWidth, height: 440)
+        window.contentMaxSize = NSSize(width: Self.settingsWidth, height: .greatestFiniteMagnitude)
+        var frame = window.frame
+        let content = window.contentRect(forFrameRect: frame)
+        if content.width != Self.settingsWidth {
+            frame.size.width += Self.settingsWidth - content.width
+            window.setFrame(frame, display: false)
+        }
         paneObserver = model.$pane.sink { [weak window] pane in
             window?.title = pane.title
             Settings.lastSettingsPane = pane.rawValue
@@ -67,6 +76,11 @@ final class WindowCoordinator: NSObject, NSWindowDelegate {
                                 content: WelcomeView(model: model, done: { [weak self] in
                                     self?.welcomeWindow?.performClose(nil)
                                 }))
+        // The heading inside says it already.
+        window.styleMask.insert(.fullSizeContentView)
+        window.titlebarAppearsTransparent = true
+        window.titleVisibility = .hidden
+        window.isMovableByWindowBackground = true
         welcomeWindow = window
         present(window, replacing: settingsWindow)
     }
@@ -151,6 +165,12 @@ final class WindowCoordinator: NSObject, NSWindowDelegate {
         if window.isMiniaturized { window.deminiaturize(nil) }
         NSApp.activate(ignoringOtherApps: true)
         window.makeKeyAndOrderFront(nil)
+    }
+
+    /// Settings keeps its width, as System Settings does; only the height follows a drag.
+    func windowWillResize(_ sender: NSWindow, to frameSize: NSSize) -> NSSize {
+        guard sender === settingsWindow else { return frameSize }
+        return NSSize(width: sender.frame.width, height: frameSize.height)
     }
 
     func windowDidBecomeKey(_ notification: Notification) {

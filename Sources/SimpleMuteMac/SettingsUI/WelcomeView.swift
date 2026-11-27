@@ -71,6 +71,7 @@ struct WelcomeView: View {
             footer
         }
         .frame(minWidth: 480, minHeight: 520)
+        .ignoresSafeArea(.container, edges: .top)
     }
 
     private var header: some View {
@@ -87,7 +88,8 @@ struct WelcomeView: View {
             }
         }
         .padding(.horizontal, 24)
-        .padding(.top, 20)
+        // Clears the traffic lights.
+        .padding(.top, 36)
     }
 
     private var footer: some View {

@@ -34,80 +34,24 @@ extension SettingsPane {
     }
 }
 
-/// The Settings window: a sidebar of panes, in the style of System Settings.
+/// The Settings window, in the style of System Settings: a full-height sidebar with the
+/// app's name at the top, and the chosen pane beside it under a large title.
 struct SettingsView: View {
     @ObservedObject var model: SettingsModel
 
+    static let sidebarWidth: CGFloat = 220
+
     var body: some View {
-        NavigationSplitView {
-            sidebar
-        } detail: {
+        HStack(spacing: 0) {
+            SettingsSidebar(model: model)
+                .frame(width: Self.sidebarWidth)
+            Divider()
             detail
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .frame(minWidth: 640, minHeight: 420)
-    }
-
-    private var sidebar: some View {
-        List(selection: Binding<SettingsPane?>(
-            get: { model.pane },
-            set: { if let pane = $0 { model.pane = pane } })) {
-            Section {
-                ForEach(SettingsPane.allCases, id: \.self) { pane in
-                    HStack(spacing: 8) {
-                        Image(systemName: pane.symbol)
-                            .font(.system(size: 12, weight: .semibold))
-                            .foregroundColor(.white)
-                            .frame(width: 22, height: 22)
-                            .background(RoundedRectangle(cornerRadius: 6).fill(pane.tint.gradient))
-                        Text(pane.title)
-                        Spacer()
-                        if model.needingAttention.contains(pane) {
-                            Circle()
-                                .fill(Color.orange)
-                                .frame(width: 8, height: 8)
-                                .accessibilityLabel("Needs attention")
-                        }
-                    }
-                    .tag(pane)
-                }
-            } header: {
-                brand
-            }
-        }
-        .listStyle(.sidebar)
-        .navigationSplitViewColumnWidth(min: 190, ideal: 210, max: 260)
-        .safeAreaInset(edge: .bottom) {
-            VStack(spacing: 0) {
-                Divider()
-                Button { NSApp.terminate(nil) } label: {
-                    Label("Quit SimpleMuteMac", systemImage: "power")
-                }
-                .buttonStyle(.borderless)
-                .foregroundColor(.secondary)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 16)
-                .padding(.vertical, 12)
-            }
-        }
-    }
-
-    /// The app's icon, name and version, at the top of the sidebar.
-    private var brand: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Image(nsImage: NSApp.applicationIconImage)
-                .resizable()
-                .frame(width: 56, height: 56)
-                .accessibilityHidden(true)
-            Text("SimpleMuteMac")
-                .font(.headline)
-                .foregroundColor(.primary)
-            Text("Version \(AppInfo.version)")
-                .font(.callout)
-                .foregroundColor(.secondary)
-        }
-        .textCase(nil)
-        .padding(.top, 4)
-        .padding(.bottom, 10)
+        // The window's title bar is transparent: the sidebar runs up under the traffic
+        // lights, and the divider from the top of the window to the bottom.
+        .ignoresSafeArea(.container, edges: .top)
     }
 
     @ViewBuilder private var detail: some View {
@@ -121,6 +65,183 @@ struct SettingsView: View {
     }
 }
 
+struct SettingsSidebar: View {
+    @ObservedObject var model: SettingsModel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            brand
+                .padding(.horizontal, 20)
+                // Clears the traffic lights.
+                .padding(.top, 48)
+                .padding(.bottom, 12)
+            List(selection: Binding<SettingsPane?>(
+                get: { model.pane },
+                set: { if let pane = $0 { model.pane = pane } })) {
+                ForEach(SettingsPane.allCases, id: \.self) { pane in
+                    row(pane).tag(pane)
+                }
+            }
+            .listStyle(.sidebar)
+            .scrollContentBackground(.hidden)
+            Divider()
+                .padding(.horizontal, 12)
+            Button { NSApp.terminate(nil) } label: {
+                Label("Quit SimpleMuteMac", systemImage: "power")
+            }
+            .buttonStyle(.borderless)
+            .foregroundColor(.secondary)
+            .padding(.horizontal, 20)
+            .padding(.vertical, 12)
+        }
+        .background(VisualEffect(material: .sidebar).ignoresSafeArea())
+    }
+
+    /// The app's icon, name and version.
+    private var brand: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Image(nsImage: NSApp.applicationIconImage)
+                .resizable()
+                .frame(width: 52, height: 52)
+                .padding(.leading, -4)
+                .padding(.bottom, 4)
+                .accessibilityHidden(true)
+            Text("SimpleMuteMac")
+                .font(.headline)
+            Text("Version \(AppInfo.version)")
+                .font(.subheadline)
+                .foregroundColor(.secondary)
+        }
+    }
+
+    private func row(_ pane: SettingsPane) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: pane.symbol)
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundColor(.white)
+                .frame(width: 20, height: 20)
+                .background(RoundedRectangle(cornerRadius: 5).fill(pane.tint.gradient))
+            Text(pane.title)
+            Spacer()
+            if model.needingAttention.contains(pane) {
+                Circle()
+                    .fill(Color.orange)
+                    .frame(width: 8, height: 8)
+                    .accessibilityLabel("Needs attention")
+            }
+        }
+    }
+}
+
+// MARK: - Building blocks
+
+/// A pane: a large title and one line about it, then grouped sections, scrolling as
+/// one when the window is short.
+struct Pane<Content: View>: View {
+    let pane: SettingsPane
+    let summary: String
+    @ViewBuilder var content: () -> Content
+
+    var body: some View {
+        Form {
+            // The title on its own, so the pane's sections below each keep their box.
+            Section {} header: {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(pane.title)
+                        .font(.system(size: 22, weight: .bold))
+                        .foregroundColor(.primary)
+                    Text(summary)
+                        .font(.body)
+                        .foregroundColor(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .textCase(nil)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                // Lines up with the window's traffic lights, as in System Settings.
+                .padding(.top, 20)
+                .padding(.bottom, 2)
+            }
+            content()
+        }
+        .formStyle(.grouped)
+    }
+}
+
+/// A section heading inside a pane.
+struct GroupTitle: View {
+    let text: String
+    init(_ text: String) { self.text = text }
+
+    var body: some View {
+        Text(text)
+            .font(.headline)
+            .foregroundColor(.primary)
+            .textCase(nil)
+            .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// One setting: its name with an optional ⓘ and a caption underneath, and its control
+/// on the right.
+struct SettingRow<Control: View>: View {
+    let title: String
+    var caption: String?
+    var info: String?
+    @ViewBuilder var control: () -> Control
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 4) {
+                    Text(title)
+                    if let info { InfoButton(info) }
+                }
+                if let caption {
+                    Text(caption)
+                        .font(.callout)
+                        .foregroundColor(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            // Controls keep their full size; the caption wraps instead.
+            control()
+                .fixedSize()
+        }
+        .padding(.vertical, 2)
+    }
+}
+
+/// A switch for the right-hand side of a row.
+struct RowSwitch: View {
+    let title: String
+    let isOn: Binding<Bool>
+
+    var body: some View {
+        Toggle(title, isOn: isOn)
+            .labelsHidden()
+            .toggleStyle(.switch)
+            .controlSize(.small)
+    }
+}
+
+/// The translucent material behind the sidebar.
+struct VisualEffect: NSViewRepresentable {
+    var material: NSVisualEffectView.Material
+
+    func makeNSView(context: Context) -> NSVisualEffectView {
+        let view = NSVisualEffectView()
+        view.material = material
+        view.blendingMode = .behindWindow
+        view.state = .followsWindowActiveState
+        return view
+    }
+
+    func updateNSView(_ view: NSVisualEffectView, context: Context) {
+        view.material = material
+    }
+}
+
 // MARK: - General
 
 /// Everything most people ever change: the keys, and whether the app starts at login.
@@ -128,84 +249,76 @@ struct GeneralPane: View {
     @ObservedObject var model: SettingsModel
 
     var body: some View {
-        Form {
+        Pane(pane: .general,
+             summary: "Press \(model.shortcut.displayString) to mute or unmute from any app. "
+                + "The menu bar icon only appears while the microphone is in use; open "
+                + "SimpleMuteMac from Spotlight to come back here.") {
             Section {
-                Text("Press \(model.shortcut.displayString) to mute or unmute from any app. "
-                     + "Closing this window leaves SimpleMuteMac running.")
-                    .fixedSize(horizontal: false, vertical: true)
-            } footer: {
-                Text("The menu bar icon only appears while an app is using the microphone, "
-                     + "or while something is muted. To come back here, open SimpleMuteMac "
-                     + "again from Spotlight or Applications.")
-                    .font(.callout).foregroundColor(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
+            SettingRow(title: "Mute shortcut",
+                       caption: "Works from any app.") {
+                ShortcutField(model: model)
             }
-
-            Section {
-                LabeledContent("Mute shortcut") { ShortcutField(model: model) }
-                if !model.shortcutRegistered {
-                    AttentionRow(message: "\(model.shortcut.displayString) could not be registered: "
-                                 + "macOS or another app already uses it. Choose another.",
-                                 color: .red)
-                }
-                Picker(selection: Binding(get: { model.singleKey },
-                                          set: { model.setSingleKey($0) })) {
+            if !model.shortcutRegistered {
+                AttentionRow(message: "\(model.shortcut.displayString) could not be registered: "
+                             + "macOS or another app already uses it. Choose another.",
+                             color: .red)
+            }
+            SettingRow(title: "Single key",
+                       caption: "Tap it on its own to mute or unmute.",
+                       info: "It acts when the key comes back up. Pressed with another key, a "
+                           + "click, a drag or a scroll it stays an ordinary modifier.\n\n"
+                           + "Not recommended where Right ⌥ types characters (AltGr layouts), "
+                           + "with Sticky Keys, or if a remapper already uses the key.\n\n"
+                           + "Needs Input Monitoring. The shortcut keeps working without it.") {
+                Picker("Single key", selection: Binding(get: { model.singleKey },
+                                                        set: { model.setSingleKey($0) })) {
                     Text("None").tag(SingleKey?.none)
                     ForEach(SingleKey.allCases, id: \.self) { key in
                         Text(key.displayName).tag(SingleKey?.some(key))
                     }
-                } label: {
-                    HStack(spacing: 4) {
-                        Text("Single key")
-                        InfoButton("Tap the key on its own to mute or unmute; it acts when "
-                                   + "the key comes back up. Pressed with another key, a click, "
-                                   + "a drag or a scroll it stays an ordinary modifier.\n\n"
-                                   + "Not recommended where Right ⌥ types characters (AltGr "
-                                   + "layouts), with Sticky Keys, or if a remapper already uses "
-                                   + "the key.\n\nNeeds Input Monitoring. The shortcut keeps "
-                                   + "working without it.")
-                    }
                 }
-                singleKeyStatus
-            } footer: {
-                Text("The shortcut works from any app and needs at least one modifier, or a "
-                     + "function key.")
-                    .font(.callout).foregroundColor(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
+                .labelsHidden()
+                .fixedSize()
+            }
+            singleKeyStatus
             }
 
             Section {
-                Toggle("Hold the shortcut (\(model.shortcut.displayString))", isOn: Binding(
-                    get: { model.holdToTalk }, set: { model.setHoldToTalk($0) }))
-                Toggle(isOn: Binding(get: { model.singleKeyHold && model.singleKey != nil },
-                                     set: { model.setSingleKeyHold($0) })) {
-                    HStack(spacing: 4) {
-                        Text(model.singleKey.map { "Hold \($0.displayName) alone" }
-                             ?? "Hold the single key alone")
-                        InfoButton("Off by default: a modifier is held all the time while you "
-                                   + "decide on a shortcut, and with this on that would open a "
-                                   + "muted microphone after 0.4 s.")
-                    }
+                SettingRow(title: "Hold the shortcut",
+                           caption: "Hold \(model.shortcut.displayString) to talk while muted, "
+                               + "or to mute while live; tap to toggle as usual.") {
+                    RowSwitch(title: "Hold the shortcut", isOn: Binding(
+                        get: { model.holdToTalk }, set: { model.setHoldToTalk($0) }))
                 }
-                .disabled(model.singleKey == nil)
+                SettingRow(title: model.singleKey.map { "Hold \($0.displayName) alone" }
+                               ?? "Hold the single key alone",
+                           caption: model.singleKey == nil ? "Choose a single key first."
+                               : "The same, for the single key.",
+                           info: "Off by default: a modifier is held all the time while you "
+                               + "decide on a shortcut, and with this on that would open a "
+                               + "muted microphone after 0.4 s.") {
+                    RowSwitch(title: "Hold the single key", isOn: Binding(
+                        get: { model.singleKeyHold && model.singleKey != nil },
+                        set: { model.setSingleKeyHold($0) }))
+                        .disabled(model.singleKey == nil)
+                }
             } header: {
-                Text("Hold to Talk")
-            } footer: {
-                Text("Tap to toggle, as usual. Hold and the microphone only changes while the "
-                     + "key is down: push-to-talk while muted, push-to-mute while live.")
-                    .font(.callout).foregroundColor(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
+                GroupTitle("Hold to Talk")
             }
 
             Section {
-                Toggle("Launch at Login", isOn: Binding(
-                    get: { model.launchAtLogin }, set: { model.setLaunchAtLogin($0) }))
-                LabeledContent("Welcome") {
-                    Button("Show Welcome Again") { model.showWelcome() }
+                SettingRow(title: "Launch at Login",
+                           caption: "Starts quietly in the background.") {
+                    RowSwitch(title: "Launch at Login", isOn: Binding(
+                        get: { model.launchAtLogin }, set: { model.setLaunchAtLogin($0) }))
                 }
+                SettingRow(title: "Welcome", caption: "The first-run setup.") {
+                    Button("Show Again") { model.showWelcome() }
+                }
+            } header: {
+                GroupTitle("Startup")
             }
         }
-        .formStyle(.grouped)
     }
 
     /// Only shown when the key cannot work.
@@ -230,8 +343,12 @@ struct SoundPane: View {
     @ObservedObject var model: SettingsModel
 
     var body: some View {
-        Form {
+        Pane(pane: .sound,
+             summary: "A short tone confirms each mute and unmute: in every sound, mute falls "
+                + "and unmute rises. Also in the menu bar menu under Sound.") {
             Section {
+            SettingRow(title: "Feedback sound",
+                       caption: model.sound?.detail ?? "No sound when you mute or unmute.") {
                 Picker("Feedback sound", selection: Binding(get: { model.sound },
                                                             set: { model.setSound($0) })) {
                     Text("Off").tag(Feedback.Pack?.none)
@@ -239,21 +356,15 @@ struct SoundPane: View {
                         Text(pack.title).tag(Feedback.Pack?.some(pack))
                     }
                 }
-                LabeledContent {
-                    Button("Preview") { model.previewSound() }
-                        .disabled(model.sound == nil)
-                } label: {
-                    Text(model.sound?.detail ?? "No sound when you mute or unmute.")
-                        .foregroundColor(.secondary)
-                }
-            } footer: {
-                Text("Plays when you mute or unmute: in every sound, mute falls and unmute rises. "
-                     + "Also in the menu bar menu under Sound.")
-                    .font(.callout).foregroundColor(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
+                .labelsHidden()
+                .fixedSize()
+            }
+            SettingRow(title: "Preview", caption: "Plays the mute tone, then the unmute tone.") {
+                Button("Play") { model.previewSound() }
+                    .disabled(model.sound == nil)
+            }
             }
         }
-        .formStyle(.grouped)
     }
 }
 
@@ -263,55 +374,38 @@ struct PermissionsPane: View {
     @ObservedObject var model: SettingsModel
 
     var body: some View {
-        Form {
+        Pane(pane: .permissions,
+             summary: "Muting needs no permission. These are only for the extras; without "
+                + "them the shortcut still mutes the microphone.") {
             Section {
-                LabeledContent {
-                    HStack(spacing: 10) {
-                        PermissionBadge(allowed: model.inputMonitoringAllowed,
-                                        neutral: model.singleKey == nil && !model.inputMonitoringAllowed
-                                            ? "Not needed" : nil)
-                        if !model.inputMonitoringAllowed {
-                            Button("Open System Settings…") { model.openInputMonitoringSettings() }
-                        }
+            SettingRow(title: "Input Monitoring",
+                       caption: "For the single key: to tell it tapped alone from used in a "
+                           + "shortcut. Key presses are never stored or logged.") {
+                HStack(spacing: 10) {
+                    PermissionBadge(allowed: model.inputMonitoringAllowed,
+                                    neutral: model.singleKey == nil && !model.inputMonitoringAllowed
+                                        ? "Not needed" : nil)
+                    if !model.inputMonitoringAllowed {
+                        Button("Open…") { model.openInputMonitoringSettings() }
                     }
-                } label: {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Input Monitoring")
-                        Text("Only for the single key, to tell it tapped alone from used in a shortcut.")
-                            .font(.callout).foregroundColor(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                }
-                if model.singleKeyStatus == .needsPermission {
-                    Text("If SimpleMuteMac is not in the list, add it with +, then choose Quit & Reopen.")
-                        .font(.callout).foregroundColor(.orange)
-                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
-
-            Section {
-                LabeledContent {
-                    HStack(spacing: 10) {
-                        PermissionBadge(allowed: model.accessibilityAllowed)
-                        if !model.accessibilityAllowed {
-                            Button("Allow…") { model.requestAccessibility() }
-                        }
-                    }
-                } label: {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Accessibility")
-                        Text("Used to keep Teams' Mute button in sync.")
-                            .font(.callout).foregroundColor(.secondary)
+            if model.singleKeyStatus == .needsPermission {
+                AttentionRow(message: "If SimpleMuteMac is not in the list, add it with +, then "
+                             + "choose Quit & Reopen.")
+            }
+            SettingRow(title: "Accessibility",
+                       caption: "For Teams sync: to press and read the Mute button in "
+                           + "Microsoft Teams.") {
+                HStack(spacing: 10) {
+                    PermissionBadge(allowed: model.accessibilityAllowed)
+                    if !model.accessibilityAllowed {
+                        Button("Allow…") { model.requestAccessibility() }
                     }
                 }
-            } footer: {
-                Text("Muting itself needs no permission. Without these, the shortcut still mutes "
-                     + "the microphone.")
-                    .font(.callout).foregroundColor(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
+            }
             }
         }
-        .formStyle(.grouped)
     }
 }
 
@@ -321,51 +415,38 @@ struct TroubleshootingPane: View {
     @ObservedObject var model: SettingsModel
 
     var body: some View {
-        Form {
+        Pane(pane: .troubleshooting,
+             summary: "For a microphone that will not behave, and for reporting a problem.") {
             Section {
-                LabeledContent {
-                    Button(model.forceUnmuteSent ? "Unmute Sent to Every Device" : "Force Unmute All Devices") {
-                        model.forceUnmute()
-                    }
-                    .disabled(model.forceUnmuteSent)
-                } label: {
-                    HStack(spacing: 4) {
-                        Text("Silent microphone")
-                        InfoButton("Clears the mute on every input device, whatever put it "
-                                   + "there, sets any input level left at zero back to full, and "
-                                   + "asks Teams to unmute. For a microphone that is silent with "
-                                   + "nothing in macOS to explain it.")
-                    }
+            SettingRow(title: "Force unmute",
+                       caption: "For a microphone that is silent with nothing to explain it.",
+                       info: "Clears the mute on every input device, whatever put it there, "
+                           + "sets any input level left at zero back to full, and asks Teams "
+                           + "to unmute.") {
+                Button(model.forceUnmuteSent ? "Sent to Every Device" : "Force Unmute All") {
+                    model.forceUnmute()
                 }
+                .disabled(model.forceUnmuteSent)
+            }
             }
 
             Section {
-                LabeledContent("Log file") {
-                    Text((Log.file.path as NSString).abbreviatingWithTildeInPath)
-                        .font(.system(.callout, design: .monospaced))
-                        .foregroundColor(.secondary)
-                        .textSelection(.enabled)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
+                SettingRow(title: "Log file",
+                           caption: (Log.file.path as NSString).abbreviatingWithTildeInPath) {
+                    Button("Show in Finder") { model.showLog() }
                 }
-                LabeledContent {
-                    HStack {
-                        Button("Show in Finder") { model.showLog() }
-                        Button("Report a Problem…") { model.open(AppInfo.newIssue) }
-                    }
-                } label: {
-                    HStack(spacing: 4) {
-                        Text("Report a problem")
-                        InfoButton("If you were heard while muted, or anything else went wrong, "
-                                   + "open a GitHub issue and attach the log file, with the time "
-                                   + "it happened.\n\nThe log holds device names and IDs, mute "
-                                   + "states, timestamps and settings, never audio or anything "
-                                   + "you type. Look it over before posting it publicly.")
-                    }
+                SettingRow(title: "Report a problem",
+                           caption: "Opens a new GitHub issue. Attach the log, with the time "
+                               + "it happened.",
+                           info: "The log holds device names and IDs, mute states, timestamps "
+                               + "and settings, never audio or anything you type. Look it over "
+                               + "before posting it publicly.") {
+                    Button("Report…") { model.open(AppInfo.newIssue) }
                 }
+            } header: {
+                GroupTitle("Log")
             }
         }
-        .formStyle(.grouped)
     }
 }
 
@@ -375,56 +456,52 @@ struct AboutPane: View {
     @ObservedObject var model: SettingsModel
 
     var body: some View {
-        Form {
+        Pane(pane: .about,
+             summary: "One shortcut to mute your microphone from anywhere on macOS.") {
             Section {
-                HStack(spacing: 16) {
-                    Image(nsImage: NSApp.applicationIconImage)
-                        .resizable()
-                        .frame(width: 64, height: 64)
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("SimpleMuteMac").font(.title2.weight(.semibold))
-                        Text("Version \(AppInfo.versionString)")
-                            .foregroundColor(.secondary)
-                            .textSelection(.enabled)
-                        Text("One shortcut to mute your microphone from anywhere on macOS.")
-                            .font(.callout).foregroundColor(.secondary)
-                    }
+            HStack(spacing: 14) {
+                Image(nsImage: NSApp.applicationIconImage)
+                    .resizable()
+                    .frame(width: 56, height: 56)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("SimpleMuteMac").font(.title3.weight(.semibold))
+                    Text("Version \(AppInfo.versionString)")
+                        .foregroundColor(.secondary)
+                        .textSelection(.enabled)
                 }
-                .padding(.vertical, 4)
+                Spacer()
+            }
+            .padding(.vertical, 4)
             }
 
             Section {
-                LabeledContent {
-                    Button("Check for Updates…") {}.disabled(true)
-                } label: {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Updates")
-                        Text("Coming soon").font(.callout).foregroundColor(.secondary)
-                    }
+                SettingRow(title: "Check for updates", caption: "Coming soon.") {
+                    Button("Check Now…") {}.disabled(true)
                 }
-                Toggle("Automatically check for updates", isOn: .constant(false))
-                    .disabled(true)
+                SettingRow(title: "Automatically check for updates") {
+                    RowSwitch(title: "Automatically check for updates", isOn: .constant(false))
+                        .disabled(true)
+                }
+            } header: {
+                GroupTitle("Updates")
             }
 
             Section {
-                LabeledContent("Source code") {
+                SettingRow(title: "Source code", caption: "github.com/syedmohdali121/SimpleMuteMac") {
                     Button("GitHub") { model.open(AppInfo.repository) }
                 }
-                LabeledContent("What's new") {
+                SettingRow(title: "What's new") {
                     Button("Changelog") { model.open(AppInfo.changelog) }
                 }
-                LabeledContent("License") {
-                    Button("MIT License") { model.open(AppInfo.license) }
+                SettingRow(title: "License", caption: "MIT. Based on MacMute by TuanBT.") {
+                    HStack {
+                        Button("MacMute") { model.open(AppInfo.upstream) }
+                        Button("License") { model.open(AppInfo.license) }
+                    }
                 }
-            } footer: {
-                HStack(spacing: 4) {
-                    Text("Based on")
-                    Button("MacMute by TuanBT") { model.open(AppInfo.upstream) }
-                        .buttonStyle(.link)
-                }
-                .font(.callout).foregroundColor(.secondary)
+            } header: {
+                GroupTitle("Links")
             }
         }
-        .formStyle(.grouped)
     }
 }
