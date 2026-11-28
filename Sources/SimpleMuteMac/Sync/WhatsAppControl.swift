@@ -36,10 +36,19 @@ final class WhatsAppControl: MuteControl {
 
     private static func mark(of element: AXUIElement) -> WhatsAppMenu.Mark {
         var value: CFTypeRef?
-        switch AXUIElementCopyAttributeValue(element, kAXMenuItemMarkCharAttribute as CFString, &value) {
-        case .success: return (value as? String).map { .value($0) } ?? .unreadable
+        let result = AXUIElementCopyAttributeValue(element, kAXMenuItemMarkCharAttribute as CFString, &value)
+        switch result {
+        case .success:
+            if let text = value as? String { return .value(text) }
+            Log.write("whatsapp: checkmark is not text (\(value.map { String(describing: type(of: $0)) } ?? "nil"))")
+            return .unreadable
         case .noValue: return .noValue
-        default: return .unreadable
+        // WhatsApp rebuilds its menus every few seconds, so a cached item going stale is
+        // routine: the adapter finds the new one at once.
+        case .invalidUIElement: return .unreadable
+        default:
+            Log.write("whatsapp: checkmark unreadable (AXError \(result.rawValue))")
+            return .unreadable
         }
     }
 
