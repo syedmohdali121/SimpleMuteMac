@@ -10,7 +10,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let audio = AudioController()
     /// The meeting apps whose own mute follows the microphone, and back.
     private let sync = SyncController(
-        adapters: [MuteControlAdapter(TeamsControl()), MuteControlAdapter(ZoomControl())],
+        adapters: [MuteControlAdapter(TeamsControl()), MuteControlAdapter(ZoomControl()),
+                   MuteControlAdapter(WhatsAppControl())],
         enabled: Settings.syncedApps)
     private let feedback = Feedback()
     private lazy var windows = WindowCoordinator(actions: settingsActions)

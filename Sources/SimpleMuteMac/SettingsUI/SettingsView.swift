@@ -369,9 +369,9 @@ struct MeetingAppsPane: View {
                 HStack(spacing: 4) {
                     GroupTitle("Apps")
                         .fixedSize()
-                    InfoButton("With Teams and Zoom both in a meeting, the one that joined most "
+                    InfoButton("With more than one of these apps in a meeting, the one that joined most "
                                + "recently is kept in step. The shortcut still mutes the microphone "
-                               + "for both, but the other app's own button keeps its own setting.")
+                               + "for all of them, but the others' own buttons keep their own setting.")
                     Spacer()
                 }
             }
@@ -458,7 +458,7 @@ struct PermissionsPane: View {
             }
             SettingRow(title: "Accessibility",
                        caption: "For meeting app sync: to press and read the Mute button "
-                           + "in Teams and Zoom.") {
+                           + "in Teams, Zoom and WhatsApp.") {
                 HStack(spacing: 10) {
                     PermissionBadge(allowed: model.accessibilityAllowed)
                     if !model.accessibilityAllowed {

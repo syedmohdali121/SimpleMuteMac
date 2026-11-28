@@ -1,12 +1,13 @@
 /// A meeting app whose own mute is kept in step with the microphone. An app listed here
 /// is only synced once an adapter for it is installed.
 public enum MeetingApp: String, CaseIterable, Codable, Sendable {
-    case teams, zoom
+    case teams, zoom, whatsapp
 
     public var displayName: String {
         switch self {
         case .teams: return "Teams"
         case .zoom: return "Zoom"
+        case .whatsapp: return "WhatsApp"
         }
     }
 }

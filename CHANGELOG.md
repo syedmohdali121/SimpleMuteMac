@@ -10,6 +10,18 @@ TuanBT; its earlier history is in that repository.
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-11-28
+
+### Added
+- WhatsApp: in a 1:1 voice or video call, SimpleMuteMac presses WhatsApp's **Call › Mute
+  Microphone** when you mute or unmute, without opening the menu or bringing WhatsApp
+  forward, and follows a mute or unmute made inside WhatsApp.
+- Settings › Meeting Apps: a WhatsApp switch, on, alongside Teams and Zoom.
+
+### Changed
+- With calls in more than one of Teams, Zoom and WhatsApp, the one that joined most
+  recently is kept in step, as before with two.
+
 ## [0.4.1] - 2026-11-27
 
 ### Fixed
@@ -119,7 +131,8 @@ TuanBT; its earlier history is in that repository.
 ### Changed
 - Renamed from MacMute to SimpleMuteMac, with its own bundle identifier.
 
-[Unreleased]: https://github.com/syedmohdali121/SimpleMuteMac/compare/v0.4.1...HEAD
+[Unreleased]: https://github.com/syedmohdali121/SimpleMuteMac/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/syedmohdali121/SimpleMuteMac/compare/v0.4.1...v0.5.0
 [0.4.1]: https://github.com/syedmohdali121/SimpleMuteMac/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/syedmohdali121/SimpleMuteMac/compare/v0.3.1...v0.4.0
 [0.3.1]: https://github.com/syedmohdali121/SimpleMuteMac/compare/v0.3.0...v0.3.1

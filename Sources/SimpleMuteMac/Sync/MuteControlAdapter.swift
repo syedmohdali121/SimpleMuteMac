@@ -18,6 +18,16 @@ protocol MuteControl: AnyObject {
     /// Whether `label`, lowercased, is still the mute control's. A control found once is
     /// read again from a cached element, which an app may reuse for something else.
     func accepts(_ label: String) -> Bool
+    /// What the control says and whether the app is muted, or nil when it cannot be read.
+    func read(_ element: AXUIElement) -> (label: String, muted: Bool)?
+}
+
+extension MuteControl {
+    /// The label names the action the control performs, so "unmute" in it means the app
+    /// is muted: Teams' "unmute mic" and Zoom's "unmute audio" alike.
+    func read(_ element: AXUIElement) -> (label: String, muted: Bool)? {
+        AX.label(of: element).map { ($0, $0.contains("unmute")) }
+    }
 }
 
 /// Reads and presses one meeting app's mute control through the Accessibility API.
@@ -39,9 +49,7 @@ protocol MuteControl: AnyObject {
 /// shows the app did not follow. And for as long as anything has a microphone open the
 /// control is read twice a second, so a mute changed inside the app reaches this one.
 /// What each reading means is decided in `TeamsSync` and the `SyncCoordinator`; this
-/// type only talks to the app. The control's label names the action it performs, so a
-/// label containing "unmute" means the app is muted, for Teams ("unmute mic") and Zoom
-/// ("unmute audio") alike.
+/// type only talks to the app. Each `MuteControl` says how its control shows the mute.
 final class MuteControlAdapter: MeetingSyncAdapter {
 
     var app: MeetingApp { control.app }
@@ -236,10 +244,7 @@ final class MuteControlAdapter: MeetingSyncAdapter {
             }
             return
         }
-        let (button, label) = found
-        // The label names the action the button performs, so "unmute mic" means Teams
-        // is currently muted.
-        let teamsMuted = label.contains("unmute")
+        let (button, label, teamsMuted) = found
         let waited = sync.followsDevice(toward: request.target)
         let moving = sync.inFlight(at: now)
         let step = sync.read(teamsMuted, at: now)
@@ -307,7 +312,7 @@ final class MuteControlAdapter: MeetingSyncAdapter {
         guard sync.wait(at: now) == 0,
               let found = currentButton(scanGap: sync.scanGap(at: now)) else { return }
         let label = found.1
-        guard case .changed(let muted, let first) = sync.read(label.contains("unmute"), at: now)
+        guard case .changed(let muted, let first) = sync.read(found.2, at: now)
         else { return }
         Log.write(first ? "\(log): first reading \"\(label)\" -> \(name) is \(Self.state(muted))"
                         : "\(log): now shows \"\(label)\", changed inside \(name)")
@@ -344,7 +349,7 @@ final class MuteControlAdapter: MeetingSyncAdapter {
                     // Still a request, or a press just made: on its way. Otherwise it
                     // expired or was already shown, and the read stands as the answer.
                     if self.sync.request != nil || self.sync.wait(at: self.now) > 0 { return pressing() }
-                    let muted = found.1.contains("unmute")
+                    let muted = found.2
                     Log.write("\(log): checked, shows \"\(found.1)\"")
                     DispatchQueue.main.async { completion(muted ? .muted : .live) }
                     return
@@ -352,7 +357,7 @@ final class MuteControlAdapter: MeetingSyncAdapter {
             } else if self.sync.wait(at: self.now) > 0 {
                 return pressing()
             } else if let found = self.currentButton(scanGap: 0) {
-                let muted = found.1.contains("unmute")
+                let muted = found.2
                 Log.write("\(log): checked, shows \"\(found.1)\"")
                 DispatchQueue.main.async { completion(muted ? .muted : .live) }
                 return
@@ -367,11 +372,11 @@ final class MuteControlAdapter: MeetingSyncAdapter {
     ///
     /// Every look that reached the app is also reported as presence: what the control
     /// shows, or that a scan found none.
-    private func currentButton(scanGap: TimeInterval) -> (AXUIElement, String)? {
+    private func currentButton(scanGap: TimeInterval) -> (AXUIElement, String, Bool)? {
         if let cached = cachedButton {
-            if let text = label(of: cached), control.accepts(text) {
-                report(text.contains("unmute"))
-                return (cached, text)
+            if let read = control.read(cached), control.accepts(read.label) {
+                report(read.muted)
+                return (cached, read.label, read.muted)
             }
             cachedButton = nil
         }
@@ -379,15 +384,15 @@ final class MuteControlAdapter: MeetingSyncAdapter {
         // left is noticed within a second rather than at the pace of an idle scan.
         let wasPresent = reported.map { $0 != nil } ?? false
         guard now - lastFailedScan >= (wasPresent ? 0 : scanGap) else { return nil }
-        guard let found = scan(), let text = label(of: found) else {
+        guard let found = scan(), let read = control.read(found) else {
             lastFailedScan = now
             report(nil)
             return nil
         }
         cachedButton = found
-        Log.write("\(log): found mute button \"\(text)\" in pid \(control.process.pid)")
-        report(text.contains("unmute"))
-        return (found, text)
+        Log.write("\(log): found mute button \"\(read.label)\" in pid \(control.process.pid)")
+        report(read.muted)
+        return (found, read.label, read.muted)
     }
 
     private static func state(_ muted: Bool) -> String { muted ? "muted" : "live" }
@@ -402,8 +407,6 @@ final class MuteControlAdapter: MeetingSyncAdapter {
         if found.isNew { cachedButton = nil }
         return control.find(in: found.element)
     }
-
-    private func label(of element: AXUIElement) -> String? { AX.label(of: element) }
 
     // MARK: - Presence
 

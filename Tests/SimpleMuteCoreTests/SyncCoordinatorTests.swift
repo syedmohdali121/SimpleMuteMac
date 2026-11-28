@@ -369,6 +369,19 @@ final class SyncCoordinatorTests: XCTestCase {
         }
     }
 
+    /// With three apps the rule is the same: only the newest is kept in step, and when it
+    /// leaves the next newest takes over, not the oldest.
+    func testWithThreeAppsTheNewestIsFollowedAndTheNextNewestTakesOver() {
+        bothInMeeting(muted: false)
+        sync.seen(.whatsapp, muted: false, call: sync.call)
+        XCTAssertEqual(sync.synced, .whatsapp)
+        XCTAssertTrue(isIgnored(change(.zoom, muted: true, mic: false)))
+        XCTAssertEqual(change(.whatsapp, muted: true, mic: false),
+                       .follow(muted: true, reason: "WhatsApp went muted inside WhatsApp", from: .whatsapp))
+        sync.seen(.whatsapp, muted: nil, call: sync.call)
+        XCTAssertEqual(sync.synced, .zoom)
+    }
+
     func testOnlyTheMostRecentAppsAnswerCounts() {
         bothInMeeting(muted: false)
         // Teams, not kept in step, says muted; Zoom says live.
