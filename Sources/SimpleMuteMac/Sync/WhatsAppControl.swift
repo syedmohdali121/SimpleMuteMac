@@ -26,9 +26,18 @@ final class WhatsAppControl: MuteControl {
 
     func accepts(_ label: String) -> Bool { WhatsAppMenu.accepts(label) }
 
-    /// Disabled outside an answered call, which reads as no control at all.
+    /// Disabled outside an answered call, which reads as no control at all. A title that
+    /// fails to read for a passing reason (a busy WhatsApp timing out) is unreadable, not
+    /// gone; only an element that no longer exists, or has no title, is gone.
     func read(_ element: AXUIElement) -> ControlReading {
-        switch WhatsAppMenu.reading(title: AX.string(element, kAXTitleAttribute as String),
+        var value: CFTypeRef?
+        let titleRead = AXUIElementCopyAttributeValue(element, kAXTitleAttribute as CFString, &value)
+        switch titleRead {
+        case .success, .noValue, .invalidUIElement, .attributeUnsupported: break
+        default: return .unreadable
+        }
+        let title = (value as? String)?.replacingOccurrences(of: "\u{200E}", with: "")
+        switch WhatsAppMenu.reading(title: title,
                                     mark: Self.mark(of: element),
                                     enabled: AX.bool(element, kAXEnabledAttribute as String)) {
         case .shows(let label, let muted): return .shows(label: label, muted: muted)

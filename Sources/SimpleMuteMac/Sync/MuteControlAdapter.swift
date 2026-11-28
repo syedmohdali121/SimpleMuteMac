@@ -72,10 +72,11 @@ final class MuteControlAdapter: MeetingSyncAdapter {
     /// Scans in a row that found nothing before the app counts as out of its meeting.
     /// One miss is not a leave: a busy app can fail to answer once.
     private static let missesToLeave = 2
-    /// Looks in a row that found the control but could not read it before it counts as
-    /// gone, about three seconds: long enough for a busy app to recover, short enough that
-    /// a control that never reads again does not keep the app in a meeting it has left.
-    private static let unreadableLooksToLeave = 6
+    /// How long the control may be found but unreadable before it counts as gone: long
+    /// enough for a busy app to recover, short enough that a control that never reads
+    /// again does not keep the app in a meeting it has left. Timed, not counted: commands
+    /// and checks read the control too, and would otherwise use it up sooner.
+    private static let unreadableGrace: TimeInterval = 3
     /// How long a command waits for a control that is not there before it is dropped:
     /// long enough for a meeting that is joining to show its toolbar, short enough that
     /// a command never reaches a meeting the user joins later.
@@ -102,8 +103,9 @@ final class MuteControlAdapter: MeetingSyncAdapter {
     private var serial = 0
     private var reportedMissing = false
     private var reportedUnreadable = false
-    /// Looks in a row that found the control but could not read it.
-    private var unreadableLooks = 0
+    /// When the control was first found unreadable in the current run, or nil while it
+    /// reads.
+    private var unreadableSince: TimeInterval?
     /// Which watch a reading belongs to, on each side of the queue. The main thread
     /// moves `mainSession` on at every start and stop, so a reading or check that was
     /// already on its way when a call ended is dropped instead of acted on in the next.
@@ -257,7 +259,7 @@ final class MuteControlAdapter: MeetingSyncAdapter {
             return
         }
         guard let found = currentButton(scanGap: sync.scanGap(at: now)) else {
-            if !reportedMissing && unreadableLooks == 0 {
+            if !reportedMissing && unreadableSince == nil {
                 reportedMissing = true
                 Log.write("\(log): no mute button found (no call, or \(name) not running)")
             }
@@ -429,13 +431,14 @@ final class MuteControlAdapter: MeetingSyncAdapter {
     /// A control that is there but cannot be read: kept, and tried again at the next look.
     /// Nothing is reported, so a passing failure is neither a change made in the app nor a
     /// meeting left; it does show the control is there, which ends a run of misses. Only
-    /// a control unreadable for `unreadableLooksToLeave` looks counts as gone, and then as
-    /// a meeting left at once, which also drops any request still waiting on it.
+    /// a control unreadable for `unreadableGrace` counts as gone, and then as a meeting
+    /// left at once, which also drops any request still waiting on it.
     private func unreadable() -> (AXUIElement, String, Bool)? {
         misses = 0
-        unreadableLooks += 1
-        guard unreadableLooks < Self.unreadableLooksToLeave else {
-            Log.write("\(log): mute button unreadable for \(unreadableLooks) looks, taking it as gone")
+        let since = unreadableSince ?? now
+        unreadableSince = since
+        guard now - since < Self.unreadableGrace else {
+            Log.write("\(log): mute button unreadable for \(Int(Self.unreadableGrace)) s, taking it as gone")
             readable()
             cachedButton = nil
             lastFailedScan = now
@@ -451,7 +454,7 @@ final class MuteControlAdapter: MeetingSyncAdapter {
     }
 
     private func readable() {
-        unreadableLooks = 0
+        unreadableSince = nil
         reportedUnreadable = false
     }
 
