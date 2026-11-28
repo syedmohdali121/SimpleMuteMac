@@ -22,11 +22,19 @@ enum AX {
         return parts.joined(separator: " ").lowercased()
     }
 
+    /// Without left-to-right marks, which WhatsApp puts at the start of every label.
     static func string(_ element: AXUIElement, _ attribute: String) -> String? {
         var value: CFTypeRef?
         guard AXUIElementCopyAttributeValue(element, attribute as CFString, &value) == .success
         else { return nil }
-        return value as? String
+        return (value as? String)?.replacingOccurrences(of: "\u{200E}", with: "")
+    }
+
+    static func bool(_ element: AXUIElement, _ attribute: String) -> Bool? {
+        var value: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(element, attribute as CFString, &value) == .success
+        else { return nil }
+        return value as? Bool
     }
 
     static func children(of element: AXUIElement) -> [AXUIElement] {

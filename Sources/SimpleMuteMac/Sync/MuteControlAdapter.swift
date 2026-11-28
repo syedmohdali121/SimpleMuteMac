@@ -18,6 +18,26 @@ protocol MuteControl: AnyObject {
     /// Whether `label`, lowercased, is still the mute control's. A control found once is
     /// read again from a cached element, which an app may reuse for something else.
     func accepts(_ label: String) -> Bool
+    /// What the control says and whether the app is muted.
+    func read(_ element: AXUIElement) -> ControlReading
+}
+
+/// One look at a mute control.
+enum ControlReading {
+    case shows(label: String, muted: Bool)
+    /// The control is there but its state could not be read this time: no state, and no
+    /// sign of the meeting ending either.
+    case unreadable
+    /// No control: the element is gone or is something else now.
+    case gone
+}
+
+extension MuteControl {
+    /// The label names the action the control performs, so "unmute" in it means the app
+    /// is muted: Teams' "unmute mic" and Zoom's "unmute audio" alike.
+    func read(_ element: AXUIElement) -> ControlReading {
+        AX.label(of: element).map { .shows(label: $0, muted: $0.contains("unmute")) } ?? .gone
+    }
 }
 
 /// Reads and presses one meeting app's mute control through the Accessibility API.
@@ -39,9 +59,7 @@ protocol MuteControl: AnyObject {
 /// shows the app did not follow. And for as long as anything has a microphone open the
 /// control is read twice a second, so a mute changed inside the app reaches this one.
 /// What each reading means is decided in `TeamsSync` and the `SyncCoordinator`; this
-/// type only talks to the app. The control's label names the action it performs, so a
-/// label containing "unmute" means the app is muted, for Teams ("unmute mic") and Zoom
-/// ("unmute audio") alike.
+/// type only talks to the app. Each `MuteControl` says how its control shows the mute.
 final class MuteControlAdapter: MeetingSyncAdapter {
 
     var app: MeetingApp { control.app }
@@ -54,6 +72,11 @@ final class MuteControlAdapter: MeetingSyncAdapter {
     /// Scans in a row that found nothing before the app counts as out of its meeting.
     /// One miss is not a leave: a busy app can fail to answer once.
     private static let missesToLeave = 2
+    /// How long the control may be found but unreadable before it counts as gone: long
+    /// enough for a busy app to recover, short enough that a control that never reads
+    /// again does not keep the app in a meeting it has left. Timed, not counted: commands
+    /// and checks read the control too, and would otherwise use it up sooner.
+    private static let unreadableGrace: TimeInterval = 3
     /// How long a command waits for a control that is not there before it is dropped:
     /// long enough for a meeting that is joining to show its toolbar, short enough that
     /// a command never reaches a meeting the user joins later.
@@ -79,6 +102,10 @@ final class MuteControlAdapter: MeetingSyncAdapter {
     /// report, so a reading taken before a newer press is recognised there and dropped.
     private var serial = 0
     private var reportedMissing = false
+    private var reportedUnreadable = false
+    /// When the control was first found unreadable in the current run, or nil while it
+    /// reads.
+    private var unreadableSince: TimeInterval?
     /// Which watch a reading belongs to, on each side of the queue. The main thread
     /// moves `mainSession` on at every start and stop, so a reading or check that was
     /// already on its way when a call ended is dropped instead of acted on in the next.
@@ -136,6 +163,7 @@ final class MuteControlAdapter: MeetingSyncAdapter {
             self.call = call
             self.serial = max(self.serial, latest)
             self.sync.begin(at: self.now)
+            self.readable()
             self.watch += 1
             // A call starting is exactly what a scan that failed a moment ago would hide.
             self.lastFailedScan = -.infinity
@@ -180,6 +208,7 @@ final class MuteControlAdapter: MeetingSyncAdapter {
             self.watch += 1
             self.misses = 0
             self.reported = nil
+            self.readable()
         }
     }
 
@@ -230,16 +259,13 @@ final class MuteControlAdapter: MeetingSyncAdapter {
             return
         }
         guard let found = currentButton(scanGap: sync.scanGap(at: now)) else {
-            if !reportedMissing {
+            if !reportedMissing && unreadableSince == nil {
                 reportedMissing = true
                 Log.write("\(log): no mute button found (no call, or \(name) not running)")
             }
             return
         }
-        let (button, label) = found
-        // The label names the action the button performs, so "unmute mic" means Teams
-        // is currently muted.
-        let teamsMuted = label.contains("unmute")
+        let (button, label, teamsMuted) = found
         let waited = sync.followsDevice(toward: request.target)
         let moving = sync.inFlight(at: now)
         let step = sync.read(teamsMuted, at: now)
@@ -307,7 +333,7 @@ final class MuteControlAdapter: MeetingSyncAdapter {
         guard sync.wait(at: now) == 0,
               let found = currentButton(scanGap: sync.scanGap(at: now)) else { return }
         let label = found.1
-        guard case .changed(let muted, let first) = sync.read(label.contains("unmute"), at: now)
+        guard case .changed(let muted, let first) = sync.read(found.2, at: now)
         else { return }
         Log.write(first ? "\(log): first reading \"\(label)\" -> \(name) is \(Self.state(muted))"
                         : "\(log): now shows \"\(label)\", changed inside \(name)")
@@ -344,7 +370,7 @@ final class MuteControlAdapter: MeetingSyncAdapter {
                     // Still a request, or a press just made: on its way. Otherwise it
                     // expired or was already shown, and the read stands as the answer.
                     if self.sync.request != nil || self.sync.wait(at: self.now) > 0 { return pressing() }
-                    let muted = found.1.contains("unmute")
+                    let muted = found.2
                     Log.write("\(log): checked, shows \"\(found.1)\"")
                     DispatchQueue.main.async { completion(muted ? .muted : .live) }
                     return
@@ -352,7 +378,7 @@ final class MuteControlAdapter: MeetingSyncAdapter {
             } else if self.sync.wait(at: self.now) > 0 {
                 return pressing()
             } else if let found = self.currentButton(scanGap: 0) {
-                let muted = found.1.contains("unmute")
+                let muted = found.2
                 Log.write("\(log): checked, shows \"\(found.1)\"")
                 DispatchQueue.main.async { completion(muted ? .muted : .live) }
                 return
@@ -367,27 +393,69 @@ final class MuteControlAdapter: MeetingSyncAdapter {
     ///
     /// Every look that reached the app is also reported as presence: what the control
     /// shows, or that a scan found none.
-    private func currentButton(scanGap: TimeInterval) -> (AXUIElement, String)? {
+    private func currentButton(scanGap: TimeInterval) -> (AXUIElement, String, Bool)? {
         if let cached = cachedButton {
-            if let text = label(of: cached), control.accepts(text) {
-                report(text.contains("unmute"))
-                return (cached, text)
+            switch control.read(cached) {
+            case .shows(let label, let muted) where control.accepts(label):
+                readable()
+                report(muted)
+                return (cached, label, muted)
+            case .unreadable:
+                return unreadable()
+            case .shows, .gone:
+                cachedButton = nil
             }
-            cachedButton = nil
         }
         // A control that was there a moment ago is looked for again at once, so a meeting
         // left is noticed within a second rather than at the pace of an idle scan.
         let wasPresent = reported.map { $0 != nil } ?? false
         guard now - lastFailedScan >= (wasPresent ? 0 : scanGap) else { return nil }
-        guard let found = scan(), let text = label(of: found) else {
+        let found = scan()
+        switch found.map(control.read) ?? .gone {
+        case .shows(let label, let muted):
+            cachedButton = found
+            readable()
+            Log.write("\(log): found mute button \"\(label)\" in pid \(control.process.pid)")
+            report(muted)
+            return (found!, label, muted)
+        case .unreadable:
+            cachedButton = found
+            return unreadable()
+        case .gone:
             lastFailedScan = now
             report(nil)
             return nil
         }
-        cachedButton = found
-        Log.write("\(log): found mute button \"\(text)\" in pid \(control.process.pid)")
-        report(text.contains("unmute"))
-        return (found, text)
+    }
+
+    /// A control that is there but cannot be read: kept, and tried again at the next look.
+    /// Nothing is reported, so a passing failure is neither a change made in the app nor a
+    /// meeting left; it does show the control is there, which ends a run of misses. Only
+    /// a control unreadable for `unreadableGrace` counts as gone, and then as a meeting
+    /// left at once, which also drops any request still waiting on it.
+    private func unreadable() -> (AXUIElement, String, Bool)? {
+        misses = 0
+        let since = unreadableSince ?? now
+        unreadableSince = since
+        guard now - since < Self.unreadableGrace else {
+            Log.write("\(log): mute button unreadable for \(Int(Self.unreadableGrace)) s, taking it as gone")
+            readable()
+            cachedButton = nil
+            lastFailedScan = now
+            misses = Self.missesToLeave - 1
+            report(nil)
+            return nil
+        }
+        if !reportedUnreadable {
+            reportedUnreadable = true
+            Log.write("\(log): mute button there but unreadable, trying again")
+        }
+        return nil
+    }
+
+    private func readable() {
+        unreadableSince = nil
+        reportedUnreadable = false
     }
 
     private static func state(_ muted: Bool) -> String { muted ? "muted" : "live" }
@@ -402,8 +470,6 @@ final class MuteControlAdapter: MeetingSyncAdapter {
         if found.isNew { cachedButton = nil }
         return control.find(in: found.element)
     }
-
-    private func label(of element: AXUIElement) -> String? { AX.label(of: element) }
 
     // MARK: - Presence
 

@@ -10,7 +10,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let audio = AudioController()
     /// The meeting apps whose own mute follows the microphone, and back.
     private let sync = SyncController(
-        adapters: [MuteControlAdapter(TeamsControl()), MuteControlAdapter(ZoomControl())],
+        adapters: [MuteControlAdapter(TeamsControl()), MuteControlAdapter(ZoomControl()),
+                   MuteControlAdapter(WhatsAppControl())],
         enabled: Settings.syncedApps)
     private let feedback = Feedback()
     private lazy var windows = WindowCoordinator(actions: settingsActions)
@@ -803,11 +804,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let meeting = status.filter { $0.enabled && $0.inMeeting && $0.keptInStep }
         if !meeting.isEmpty {
             let names = meeting.map(\.app.displayName).joined(separator: " and ")
+            let noun = meeting.allSatisfy { $0.app.sessionNoun == "call" } ? "call" : "meeting"
             if let off = meeting.first(where: { $0.agrees == false }) {
-                return "In a \(names) meeting · \(off.app.displayName) shows "
+                return "In a \(names) \(noun) · \(off.app.displayName) shows "
                     + (off.shows == true ? "muted" : "live")
             }
-            return "In a \(names) meeting" + (meeting.allSatisfy { $0.agrees == true } ? " · in sync" : "")
+            return "In a \(names) \(noun)" + (meeting.allSatisfy { $0.agrees == true } ? " · in sync" : "")
         }
         let on = status.filter(\.enabled).map(\.app.displayName)
         return on.isEmpty ? "Meeting sync: off" : "Meeting sync: \(on.joined(separator: ", "))"

@@ -68,7 +68,7 @@ struct WelcomeView: View {
                         }
                     } label: {
                         step(4, "Meeting app sync (optional)",
-                             "Keeps the Mute button in Teams and Zoom in step. Needs Accessibility.")
+                             "Keeps the Mute button in Teams, Zoom and WhatsApp in step. Needs Accessibility.")
                     }
                 }
             }

@@ -37,7 +37,7 @@ listen while their own window is in front.** Teams, Zoom and Meet all stop heari
 moment you switch to your editor, your browser or your notes — which is exactly when you
 need to mute. SimpleMuteMac sits below all of them and answers wherever you are.
 
-For Microsoft Teams and Zoom, SimpleMuteMac also presses the app's own Mute button so other
+For Microsoft Teams, Zoom and WhatsApp, SimpleMuteMac also presses the app's own Mute button so other
 participants see you as muted, not just silent. The local API that third-party apps used
 for this in Teams **no longer answers**: Teams 26198 still opened port 8124, 26213 does not.
 The Accessibility API is the remaining way to keep that indicator in sync.
@@ -58,18 +58,19 @@ The Accessibility API is the remaining way to keep that indicator in sync.
   while their window has focus; this one does not care what you are looking at
 - **Mutes every microphone** — not just the system default, because apps like Teams can pick
   a different input device
-- **Teams and Zoom mute sync** — presses the real Mute button inside Teams, and Zoom's
-  **Meeting › Mute audio**, and presses again if the app does not follow. With some USB
+- **Teams, Zoom and WhatsApp mute sync** — presses the real Mute button inside Teams, Zoom's
+  **Meeting › Mute audio** and WhatsApp's **Call › Mute Microphone**, and presses again if
+  the app does not follow. With some USB
   microphones Teams matches the device's mute by itself, and then it is left to do so
   rather than pressed into flickering back. Each app can be switched off in
   **Settings › Meeting Apps** (requires Accessibility permission)
 - **Follows the meeting app, both ways** — the app is read for as long as the call has the
-  microphone open: mute or unmute inside Teams or Zoom — its button, its own shortcut, a
+  microphone open: mute or unmute inside Teams, Zoom or WhatsApp — its button, its own shortcut, a
   headset it listens to — and the microphone follows, instead of the app showing you live
   over a microphone that is still muted. A meeting that joins muted mutes the microphone;
   one that joins live while you are muted is muted to match, rather than unmuting you.
-  With Teams and Zoom both in a meeting, the one that joined most recently is kept in
-  step; the microphone mute still covers both. Does nothing at all without Accessibility
+  With more than one of them in a meeting, the one SimpleMuteMac noticed joining most
+  recently is kept in step; the microphone mute still covers them all. Does nothing at all without Accessibility
 - **A mute never outlives the call** — about five seconds after the last app stops using the
   microphone, and once macOS confirms nothing is, the mute is cleared, whoever set it. The
   next app to open the microphone starts from its own setting (Teams' "join muted", for
@@ -78,7 +79,7 @@ The Accessibility API is the remaining way to keep that indicator in sync.
   shortcut unmutes every device. That leftover only marks the icon muted while nothing is
   listening, or while every microphone in use is silent: another microphone can still be
   live
-- **Works with all apps** — Meet, Slack, Discord, FaceTime, and more, as well as Teams and Zoom
+- **Works with all apps** — Meet, Slack, Discord, FaceTime, and more, as well as Teams, Zoom and WhatsApp
 - **Audio feedback** — four sound styles (Click, Soft, Marimba, Chime) or off; falling tone
   for mute, rising for unmute. Hover over each option to preview the sound live
 - **Hidden until it matters** — the menu bar icon appears only while an app has the
@@ -87,8 +88,8 @@ The Accessibility API is the remaining way to keep that indicator in sync.
 - **Safe** — restores all microphones on quit and on SIGTERM/SIGINT/SIGHUP. A force-quit or
   crash cannot run any code, so that restore happens on the next launch instead
 - **Lightweight** — 0% CPU when idle: nothing is polled while no app has the microphone
-  open, and during a call the only regular work is a glance at the Teams button or Zoom's
-  menu twice a second. With a single key chosen, keyboard and mouse events are passed to the app as
+  open, and during a call the only regular work is a glance at the Teams button, or Zoom's or
+  WhatsApp's menu, twice a second. With a single key chosen, keyboard and mouse events are passed to the app as
   they happen, and only looked at while that key is down. About 4 ms from pressing the
   shortcut to silence; a single key acts when it comes back up
 - **Launch at Login** — start automatically with macOS
@@ -110,7 +111,7 @@ The Accessibility API is the remaining way to keep that indicator in sync.
 
 3. On first launch, the welcome offers **Meeting app sync**. Allow it and macOS asks for
    **Accessibility** permission, so SimpleMuteMac can press and read the Mute button inside
-   Teams and Zoom. Skip it and muting still works — you only lose the visible mute indicator
+   Teams, Zoom and WhatsApp. Skip it and muting still works — you only lose the visible mute indicator
    in those apps, and SimpleMuteMac following what you do there. Allow it later from
    **Settings › Permissions**.
 
@@ -158,7 +159,7 @@ the menu bar icon is hidden. ⓘ buttons explain the less obvious settings.
 | Pane | What is there |
 |---|---|
 | **General** | **Mute shortcut**: click **Change…**, then press any key combination, with a live modifier preview; Esc cancels; **Reset** goes back to ⌃⌥⌘M, or tries it again if it could not be registered. ⌘W and ⌘Q cannot be bound. A red line says so if the shortcut could not be registered. **Single key**: None, Right Option or Right Command, tapped alone to mute or unmute; a row appears if it needs Input Monitoring. **Hold to Talk**: tap to toggle; hold to change the mic only while the key is down, for the shortcut and, separately, the single key. The single key is off by default: a modifier held while deciding on a shortcut would otherwise open a muted mic after 0.4 s. Also **Launch at Login**, and **Welcome › Show Again** |
-| **Meeting Apps** | A switch each for **Teams** and **Zoom**, both on, with whether each is running or in a meeting |
+| **Meeting Apps** | A switch each for **Teams**, **Zoom** and **WhatsApp**, all on, with whether each is running or in a meeting |
 | **Sound** | The feedback sound (Off, Click, Soft, Marimba, Chime); **Play** previews it |
 | **Permissions** | Whether Input Monitoring and Accessibility are allowed. **Open…** takes you to Input Monitoring in System Settings; **Allow…** asks for Accessibility, or opens its System Settings page if macOS has asked once already |
 | **Troubleshooting** | **Force Unmute All** clears the mute on every input device, whatever put it there, sets any input level left at zero back to full, and asks Teams to unmute — the escape hatch for a microphone that is silent with nothing in macOS to explain it. **Log file › Show in Finder** reveals the log; **Report a problem › Report…** opens a new GitHub issue |
@@ -280,13 +281,36 @@ This is the Zoom desktop app with its menus in English. Zoom in a web browser, o
 menus in another language, is not detected: muting the microphone works as everywhere
 else, but Zoom's own button is not kept in step.
 
-### What if I am in a Teams and a Zoom meeting at once?
+### Does it work with WhatsApp?
 
-The shortcut still mutes the microphone for both. Of the two apps, only the one whose
-meeting started most recently has its own Mute button kept in step; the other keeps its
-own setting, so it may show live over a muted microphone. When that meeting ends, the
-other app is kept in step again. Both apps react to the microphone's mute themselves, and
-keeping both in step at once made them fight over it; doing that properly is planned.
+Yes, from 0.5.0, in 1:1 voice and video calls. During a call SimpleMuteMac presses
+**Call › Mute Microphone** in WhatsApp's menu bar — without opening the menu or bringing
+WhatsApp forward, and whether the call is in its full window or the small floating one —
+and reads that item's checkmark twice a second, so muting inside WhatsApp (its button or
+⌃⌘M) mutes the microphone too. In testing with WhatsApp 26.48 the checkmark followed a
+change within a second, so a press is checked a second and a half later and pressed
+again if WhatsApp did not follow. WhatsApp neither mutes the device itself nor reacts to
+the device being muted, so with Accessibility off its own button and the microphone are
+independent, and a mute made by something else during a live WhatsApp call (a headset
+button, another app) is kept rather than undone. Chat › *Mute*, which silences a chat's
+notifications, is never touched. A call that is still ringing is not a call yet.
+
+This is the WhatsApp desktop app with its menus in English. Group calls have not been
+tested yet, and WhatsApp Web in a browser is not detected: muting the microphone works as
+everywhere else, but WhatsApp's own button is not kept in step.
+
+### What if I am in calls in two of these apps at once?
+
+The shortcut still mutes the microphone for all of them. Only the app SimpleMuteMac
+noticed joining most recently has its own Mute button kept in step; the others keep their
+own setting, so they may show live over a muted microphone. When that meeting ends, the
+app noticed next most recently is kept in step again. An app not in a meeting is looked
+for again at most every 1.5 s for the first 10 s of the microphone being in use, every 5 s
+until a minute, then every 15 s, so a call joined during a long one can take 15 s or more
+to be noticed; with two calls already running when SimpleMuteMac starts, the order it
+finds them in decides. Teams and Zoom both react
+to the microphone's mute themselves, and keeping both in step at once made them fight
+over it; doing that properly is planned.
 
 ### What if something unmutes my microphone behind SimpleMuteMac's back?
 
@@ -312,7 +336,7 @@ or anything you type. Look it over before posting it publicly.
 ## Requirements
 
 - macOS 13 or later
-- **Accessibility** permission — for Teams and Zoom mute button sync (muting itself needs no permission)
+- **Accessibility** permission — for Teams, Zoom and WhatsApp mute button sync (muting itself needs no permission)
 
 ## Build from source
 

@@ -83,6 +83,20 @@ final class SyncCoordinatorTests: XCTestCase {
         XCTAssertEqual(change(muted: false, mic: false), .openSilenced)
     }
 
+    /// WhatsApp joining live says nothing about a headset that muted the microphone, so
+    /// that is left alone; Teams joining live still opens it, and so does an unmute made
+    /// inside WhatsApp, which is asking to be heard.
+    func testAFirstLiveWhatsAppReadingDoesNotOpenASilencedDevice() {
+        sync.callStarted()
+        XCTAssertEqual(change(.whatsapp, muted: false, first: true, mic: false), .nothing)
+        XCTAssertEqual(change(.whatsapp, muted: true, mic: true), .nothing)
+        XCTAssertEqual(change(.whatsapp, muted: false, mic: false), .openSilenced)
+
+        sync = SyncCoordinator()
+        sync.callStarted()
+        XCTAssertEqual(change(.teams, muted: false, first: true, mic: false), .openSilenced)
+    }
+
     func testReadingTakenBeforeTheLatestCommandIsDroppedButStillCounts() {
         sync.callStarted()
         let before = sync.serial
@@ -266,6 +280,17 @@ final class SyncCoordinatorTests: XCTestCase {
         XCTAssertEqual(decide(.silencedWhileLive, [.teams: .unknown], mic: false), .nothing)
     }
 
+    /// WhatsApp shows live whatever the device does, so its live is no reason to undo a
+    /// mute made by something else; its muted is still followed.
+    func testWhatsAppsLiveDoesNotReopenAnOutsideMute() {
+        sync.callStarted()
+        sync.seen(.whatsapp, muted: false, call: sync.call)
+        XCTAssertEqual(decide(.silencedWhileLive, [.whatsapp: .live], mic: false), .nothing)
+        XCTAssertEqual(decide(.silencedWhileLive, [.whatsapp: .muted], mic: false),
+                       .follow(muted: true, reason: "microphone muted from outside while WhatsApp shows muted",
+                               from: .whatsapp))
+    }
+
     func testNoAnswersDecideNothingAndStaleAnswersAreDropped() {
         sync.callStarted()
         XCTAssertEqual(decide(.reopenedWhileMuted, [:], mic: true), .nothing)
@@ -367,6 +392,19 @@ final class SyncCoordinatorTests: XCTestCase {
         guard case .follow(muted: true, _, from: .teams) = sync.tookOver(.teams, micMuted: false, holding: false) else {
             return XCTFail("Teams shows muted over a live microphone: the mute is followed")
         }
+    }
+
+    /// With three apps the rule is the same: only the newest is kept in step, and when it
+    /// leaves the next newest takes over, not the oldest.
+    func testWithThreeAppsTheNewestIsFollowedAndTheNextNewestTakesOver() {
+        bothInMeeting(muted: false)
+        sync.seen(.whatsapp, muted: false, call: sync.call)
+        XCTAssertEqual(sync.synced, .whatsapp)
+        XCTAssertTrue(isIgnored(change(.zoom, muted: true, mic: false)))
+        XCTAssertEqual(change(.whatsapp, muted: true, mic: false),
+                       .follow(muted: true, reason: "WhatsApp went muted inside WhatsApp", from: .whatsapp))
+        sync.seen(.whatsapp, muted: nil, call: sync.call)
+        XCTAssertEqual(sync.synced, .zoom)
     }
 
     func testOnlyTheMostRecentAppsAnswerCounts() {
