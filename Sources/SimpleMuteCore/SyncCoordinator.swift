@@ -14,6 +14,11 @@ public enum MeetingApp: String, CaseIterable, Codable, Sendable {
     /// What the app's sessions are called where the user reads about them: WhatsApp is
     /// for casual calls, not meetings.
     public var sessionNoun: String { self == .whatsapp ? "call" : "meeting" }
+
+    /// Whether the app showing live says anything about a microphone muted by something
+    /// else. WhatsApp neither writes its mute into the device nor reacts to the device's,
+    /// so it shows live whatever happened to the device.
+    public var vouchesForDevice: Bool { self != .whatsapp }
 }
 
 /// One look at a meeting app's mute, asked for rather than watched.
@@ -365,8 +370,9 @@ public struct SyncCoordinator {
                                reason: "microphone muted from outside while \(app.displayName) shows muted",
                                from: app)
             }
-            // Opening the device is an unmute too: only when the app kept in step says live.
-            guard let synced, live.contains(synced) else { return .nothing }
+            // Opening the device is an unmute too: only when the app kept in step says live,
+            // and its saying so is about the device.
+            guard let synced, live.contains(synced), synced.vouchesForDevice else { return .nothing }
             return .openSilenced
         }
     }

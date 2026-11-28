@@ -8,6 +8,7 @@ import Foundation
 ///   without the menu being opened;
 /// - it is **enabled only during an answered call**: while ringing and after the call it
 ///   stays in the menu, disabled;
+/// - an unchecked item answers the checkmark with "no value", a checked one with "✓";
 /// - every WhatsApp label starts with U+200E (left-to-right mark).
 ///
 /// Chat › "Mute" sits in another menu and mutes a chat's notifications; it must never
@@ -18,6 +19,16 @@ public enum WhatsAppMenu {
     static let callMenuTitle = "call"
     static let itemTitle = "mute microphone"
     static let checkedSuffix = " ✓"
+    static let checkmark = "✓"
+
+    /// How the item's checkmark read went.
+    public enum Mark: Equatable, Sendable {
+        case value(String)
+        /// The attribute has no value: how WhatsApp shows an unchecked item.
+        case noValue
+        /// The read failed (a busy WhatsApp timing out, say) or was not a string.
+        case unreadable
+    }
 
     /// Text as matched: without WhatsApp's left-to-right marks, trimmed, lowercased.
     public static func normalized(_ text: String) -> String {
@@ -36,10 +47,23 @@ public enum WhatsAppMenu {
     }
 
     /// What the item shows, as a label for the log and whether WhatsApp is muted; nil
-    /// when it is not the item or is disabled, which is no answered call.
-    public static func reading(title: String?, mark: String?, enabled: Bool) -> (label: String, muted: Bool)? {
+    /// when it is not the item, is disabled (no answered call), or its checkmark could not
+    /// be read. Only the two answers WhatsApp was seen to give count: a failed read taken
+    /// for "unchecked" would look like an unmute made inside WhatsApp, and open the
+    /// microphone.
+    public static func reading(title: String?, mark: Mark, enabled: Bool) -> (label: String, muted: Bool)? {
         guard enabled, isMuteItem(title: title) else { return nil }
-        let muted = !(mark.map(normalized) ?? "").isEmpty
+        let muted: Bool
+        switch mark {
+        case .noValue: muted = false
+        case .value(let text):
+            switch normalized(text) {
+            case "": muted = false
+            case checkmark: muted = true
+            default: return nil
+            }
+        case .unreadable: return nil
+        }
         return (itemTitle + (muted ? checkedSuffix : ""), muted)
     }
 

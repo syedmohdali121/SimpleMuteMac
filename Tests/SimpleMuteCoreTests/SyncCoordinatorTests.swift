@@ -266,6 +266,17 @@ final class SyncCoordinatorTests: XCTestCase {
         XCTAssertEqual(decide(.silencedWhileLive, [.teams: .unknown], mic: false), .nothing)
     }
 
+    /// WhatsApp shows live whatever the device does, so its live is no reason to undo a
+    /// mute made by something else; its muted is still followed.
+    func testWhatsAppsLiveDoesNotReopenAnOutsideMute() {
+        sync.callStarted()
+        sync.seen(.whatsapp, muted: false, call: sync.call)
+        XCTAssertEqual(decide(.silencedWhileLive, [.whatsapp: .live], mic: false), .nothing)
+        XCTAssertEqual(decide(.silencedWhileLive, [.whatsapp: .muted], mic: false),
+                       .follow(muted: true, reason: "microphone muted from outside while WhatsApp shows muted",
+                               from: .whatsapp))
+    }
+
     func testNoAnswersDecideNothingAndStaleAnswersAreDropped() {
         sync.callStarted()
         XCTAssertEqual(decide(.reopenedWhileMuted, [:], mic: true), .nothing)

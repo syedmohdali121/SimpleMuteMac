@@ -26,11 +26,21 @@ final class WhatsAppControl: MuteControl {
 
     func accepts(_ label: String) -> Bool { WhatsAppMenu.accepts(label) }
 
-    /// Disabled outside an answered call, which reads as no control at all.
+    /// Disabled outside an answered call, which reads as no control at all; so does a
+    /// checkmark that could not be read.
     func read(_ element: AXUIElement) -> (label: String, muted: Bool)? {
         WhatsAppMenu.reading(title: AX.string(element, kAXTitleAttribute as String),
-                             mark: AX.string(element, kAXMenuItemMarkCharAttribute as String),
+                             mark: Self.mark(of: element),
                              enabled: AX.bool(element, kAXEnabledAttribute as String) ?? false)
+    }
+
+    private static func mark(of element: AXUIElement) -> WhatsAppMenu.Mark {
+        var value: CFTypeRef?
+        switch AXUIElementCopyAttributeValue(element, kAXMenuItemMarkCharAttribute as CFString, &value) {
+        case .success: return (value as? String).map { .value($0) } ?? .unreadable
+        case .noValue: return .noValue
+        default: return .unreadable
+        }
     }
 
     func find(in app: AXUIElement) -> AXUIElement? {

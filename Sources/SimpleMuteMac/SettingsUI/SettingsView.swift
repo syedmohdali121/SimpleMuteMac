@@ -369,7 +369,7 @@ struct MeetingAppsPane: View {
                 HStack(spacing: 4) {
                     GroupTitle("Apps")
                         .fixedSize()
-                    InfoButton("With more than one of these apps in a meeting, the one that joined most "
+                    InfoButton("With more than one of these apps in a meeting, the one noticed joining most "
                                + "recently is kept in step. The shortcut still mutes the microphone "
                                + "for all of them, but the others' own buttons keep their own setting.")
                     Spacer()

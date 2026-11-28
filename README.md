@@ -69,8 +69,8 @@ The Accessibility API is the remaining way to keep that indicator in sync.
   headset it listens to — and the microphone follows, instead of the app showing you live
   over a microphone that is still muted. A meeting that joins muted mutes the microphone;
   one that joins live while you are muted is muted to match, rather than unmuting you.
-  With more than one of them in a meeting, the one that joined most recently is kept in
-  step; the microphone mute still covers them all. Does nothing at all without Accessibility
+  With more than one of them in a meeting, the one SimpleMuteMac noticed joining most
+  recently is kept in step; the microphone mute still covers them all. Does nothing at all without Accessibility
 - **A mute never outlives the call** — about five seconds after the last app stops using the
   microphone, and once macOS confirms nothing is, the mute is cleared, whoever set it. The
   next app to open the microphone starts from its own setting (Teams' "join muted", for
@@ -287,10 +287,12 @@ Yes, from 0.5.0, in 1:1 voice and video calls. During a call SimpleMuteMac press
 **Call › Mute Microphone** in WhatsApp's menu bar — without opening the menu or bringing
 WhatsApp forward, and whether the call is in its full window or the small floating one —
 and reads that item's checkmark twice a second, so muting inside WhatsApp (its button or
-⌃⌘M) mutes the microphone too. The checkmark follows a change within a second, so
-WhatsApp is given a second and a half before being pressed again. WhatsApp neither mutes
-the device itself nor reacts to the device being muted, so with Accessibility off its own
-button and the microphone are independent. Chat › *Mute*, which silences a chat's
+⌃⌘M) mutes the microphone too. In testing with WhatsApp 26.48 the checkmark followed a
+change within a second, so a press is checked a second and a half later and pressed
+again if WhatsApp did not follow. WhatsApp neither mutes the device itself nor reacts to
+the device being muted, so with Accessibility off its own button and the microphone are
+independent, and a mute made by something else during a live WhatsApp call (a headset
+button, another app) is kept rather than undone. Chat › *Mute*, which silences a chat's
 notifications, is never touched. A call that is still ringing is not a call yet.
 
 This is the WhatsApp desktop app with its menus in English. Group calls have not been
@@ -299,10 +301,13 @@ everywhere else, but WhatsApp's own button is not kept in step.
 
 ### What if I am in calls in two of these apps at once?
 
-The shortcut still mutes the microphone for all of them. Only the app whose meeting
-started most recently has its own Mute button kept in step; the others keep their own
-setting, so they may show live over a muted microphone. When that meeting ends, the app
-whose meeting started next most recently is kept in step again. Teams and Zoom both react
+The shortcut still mutes the microphone for all of them. Only the app SimpleMuteMac
+noticed joining most recently has its own Mute button kept in step; the others keep their
+own setting, so they may show live over a muted microphone. When that meeting ends, the
+app noticed next most recently is kept in step again. An app is looked for every 1.5 s
+early in a call and every 15 s after the first minute, so a call joined late in another
+call may be noticed up to 15 s after it starts; with two calls already running when
+SimpleMuteMac starts, the order it finds them in decides. Teams and Zoom both react
 to the microphone's mute themselves, and keeping both in step at once made them fight
 over it; doing that properly is planned.
 

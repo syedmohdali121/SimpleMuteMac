@@ -17,10 +17,12 @@ TuanBT; its earlier history is in that repository.
   Microphone** when you mute or unmute, without opening the menu or bringing WhatsApp
   forward, and follows a mute or unmute made inside WhatsApp.
 - Settings › Meeting Apps: a WhatsApp switch, on, alongside Teams and Zoom.
+- A microphone muted by something else during a live WhatsApp call stays muted: WhatsApp
+  ignores the device's mute, so its showing live is no reason to undo it.
 
 ### Changed
-- With calls in more than one of Teams, Zoom and WhatsApp, the one that joined most
-  recently is kept in step, as before with two.
+- With calls in more than one of Teams, Zoom and WhatsApp, the one SimpleMuteMac noticed
+  joining most recently is kept in step, as before with two.
 
 ## [0.4.1] - 2026-11-27
 
