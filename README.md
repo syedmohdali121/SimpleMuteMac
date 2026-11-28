@@ -64,6 +64,10 @@ The Accessibility API is the remaining way to keep that indicator in sync.
   microphones Teams matches the device's mute by itself, and then it is left to do so
   rather than pressed into flickering back. Each app can be switched off in
   **Settings › Meeting Apps** (requires Accessibility permission)
+- **Google Meet sync, through a browser extension** — in Edge, Chrome, Brave or Arc, the
+  extension presses Meet's own microphone button and follows a mute made in Meet (its
+  button or ⌘D). It talks only to SimpleMuteMac on this Mac, through the browser's native
+  messaging: no network, no open port. See *Does it work with Google Meet?*
 - **Follows the meeting app, both ways** — the app is read for as long as the call has the
   microphone open: mute or unmute inside Teams, Zoom or WhatsApp — its button, its own shortcut, a
   headset it listens to — and the microphone follows, instead of the app showing you live
@@ -159,7 +163,7 @@ the menu bar icon is hidden. ⓘ buttons explain the less obvious settings.
 | Pane | What is there |
 |---|---|
 | **General** | **Mute shortcut**: click **Change…**, then press any key combination, with a live modifier preview; Esc cancels; **Reset** goes back to ⌃⌥⌘M, or tries it again if it could not be registered. ⌘W and ⌘Q cannot be bound. A red line says so if the shortcut could not be registered. **Single key**: None, Right Option or Right Command, tapped alone to mute or unmute; a row appears if it needs Input Monitoring. **Hold to Talk**: tap to toggle; hold to change the mic only while the key is down, for the shortcut and, separately, the single key. The single key is off by default: a modifier held while deciding on a shortcut would otherwise open a muted mic after 0.4 s. Also **Launch at Login**, and **Welcome › Show Again** |
-| **Meeting Apps** | A switch each for **Teams**, **Zoom** and **WhatsApp**, all on, with whether each is running or in a meeting |
+| **Meeting Apps** | A switch each for **Teams**, **Zoom** and **WhatsApp**, all on, with whether each is running or in a meeting. Under **Browser**, a **Google Meet** switch (on) and the **Browser extension**: whether it is connected, and **Install…** to add it |
 | **Sound** | The feedback sound (Off, Click, Soft, Marimba, Chime); **Play** previews it |
 | **Permissions** | Whether Input Monitoring and Accessibility are allowed. **Open…** takes you to Input Monitoring in System Settings; **Allow…** asks for Accessibility, or opens its System Settings page if macOS has asked once already |
 | **Troubleshooting** | **Force Unmute All** clears the mute on every input device, whatever put it there, sets any input level left at zero back to full, and asks Teams to unmute — the escape hatch for a microphone that is silent with nothing in macOS to explain it. **Log file › Show in Finder** reveals the log; **Report a problem › Report…** opens a new GitHub issue |
@@ -215,7 +219,8 @@ tap of Right ⌥ from ⌥ used with another key means watching key presses. They
 checked for whether another key went down, never stored or logged, and nothing is
 blocked or changed. Deny it and the shortcut still works.
 SimpleMuteMac never asks for microphone access, because it silences the device rather than
-listening to it.
+listening to it. The browser extension asks only for **native messaging**, to reach the
+app, and runs only on `meet.google.com`.
 
 ### Does it work with AirPods, USB microphones and Bluetooth headsets?
 
@@ -299,6 +304,30 @@ This is the WhatsApp desktop app with its menus in English. Group calls have not
 tested yet, and WhatsApp Web in a browser is not detected: muting the microphone works as
 everywhere else, but WhatsApp's own button is not kept in step.
 
+### Does it work with Google Meet?
+
+Yes, from 0.6.0, with the SimpleMuteMac browser extension in a Chromium browser (tested
+in Microsoft Edge; Chrome, Brave and Arc use the same code). In a meeting, SimpleMuteMac
+tells the extension to mute or unmute, and it presses Meet's microphone button only if
+Meet shows otherwise, then checks Meet followed. A mute or unmute made in Meet — its
+button or ⌘D — mutes or unmutes the microphone too. The pre-join screen is not a meeting.
+Meet does not react to the device being muted, so a mute made by something else during a
+live Meet call is kept rather than undone.
+
+**Adding the extension:** Settings › Meeting Apps › Browser extension › **Install…** shows
+its folder and copies the folder's path. In the browser, open the Extensions page (Edge:
+`edge://extensions`, Chrome: `chrome://extensions`), turn on **Developer mode**, choose
+**Load unpacked**, and pick that folder (⌘⇧G, then paste the path). Once is enough:
+SimpleMuteMac keeps the folder up to date, and the browser loads it again when it
+restarts. It will be in the Edge Add-ons store at the public launch.
+
+**With the Meet tab in the background** (another tab in front of it in its window), Meet
+still takes the press but does not show it until you look at the tab again. SimpleMuteMac
+then goes by what it last saw plus its own presses, and checks again as soon as the tab is
+in front. With the browser behind another app, nothing changes: Meet shows the press at
+once. Meet's labels are matched in English; in another language the microphone button is
+still found, but a meeting may not be recognised.
+
 ### What if I am in calls in two of these apps at once?
 
 The shortcut still mutes the microphone for all of them. Only the app SimpleMuteMac
@@ -337,6 +366,7 @@ or anything you type. Look it over before posting it publicly.
 
 - macOS 13 or later
 - **Accessibility** permission — for Teams, Zoom and WhatsApp mute button sync (muting itself needs no permission)
+- For Google Meet: the SimpleMuteMac extension in Edge, Chrome, Brave or Arc
 
 ## Build from source
 
@@ -344,6 +374,7 @@ or anything you type. Look it over before posting it publicly.
 git clone https://github.com/syedmohdali121/SimpleMuteMac.git
 cd SimpleMuteMac
 swift test
+node --test browser-extension/tests   # the extension's logic
 ./build.sh       # builds dist/SimpleMuteMac.app
 ```
 

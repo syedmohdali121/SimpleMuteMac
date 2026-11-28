@@ -18,12 +18,17 @@ jobs:
       - name: Test
         run: swift test
 
+      - name: Test browser extension
+        run: node --test browser-extension/tests
+
       - name: Build app bundle
         run: ./build.sh
 
       - name: Verify bundle
         run: |
           test -x dist/SimpleMuteMac.app/Contents/MacOS/SimpleMuteMac
+          test -x dist/SimpleMuteMac.app/Contents/MacOS/SimpleMuteBridge
+          test -f dist/SimpleMuteMac.app/Contents/Resources/BrowserExtension/manifest.json
           /usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" dist/SimpleMuteMac.app/Contents/Info.plist
           codesign --verify --verbose dist/SimpleMuteMac.app
 

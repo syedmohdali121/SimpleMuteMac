@@ -10,6 +10,23 @@ TuanBT; its earlier history is in that repository.
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-11-29
+
+### Added
+- Google Meet, through a new browser extension for Chromium browsers (tested in Edge):
+  SimpleMuteMac presses Meet's microphone button when you mute or unmute, only if Meet
+  shows otherwise, and follows a mute or unmute made in Meet (its button or ⌘D). With the
+  Meet tab in the background, presses still land and are checked once the tab is in front.
+- Settings › Meeting Apps › Browser: a Google Meet switch, on, and the browser extension's
+  status, with **Install…** to add it (Load unpacked; Edge Add-ons at the public launch).
+- The extension reaches the app through the browser's native messaging and a relay in the
+  app bundle (`SimpleMuteBridge`), over a socket only this user can open; the app accepts
+  only that relay. No network, no open port.
+
+### Changed
+- A microphone muted by something else during a live Google Meet call stays muted, as
+  for WhatsApp: Meet ignores the device's mute.
+
 ## [0.5.0] - 2026-11-28
 
 ### Added
@@ -133,7 +150,8 @@ TuanBT; its earlier history is in that repository.
 ### Changed
 - Renamed from MacMute to SimpleMuteMac, with its own bundle identifier.
 
-[Unreleased]: https://github.com/syedmohdali121/SimpleMuteMac/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/syedmohdali121/SimpleMuteMac/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/syedmohdali121/SimpleMuteMac/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/syedmohdali121/SimpleMuteMac/compare/v0.4.1...v0.5.0
 [0.4.1]: https://github.com/syedmohdali121/SimpleMuteMac/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/syedmohdali121/SimpleMuteMac/compare/v0.3.1...v0.4.0

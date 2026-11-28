@@ -25,6 +25,8 @@ final class SettingsModel: ObservableObject {
         var showLog: () -> Void
         var requestAccessibility: () -> Void
         var setSync: (MeetingApp, Bool) -> Void
+        /// Puts the browser extension where "Load unpacked" can find it, and shows it.
+        var installExtension: () -> Void
         var showWelcome: () -> Void
         var openSettings: () -> Void
         var status: () -> Status
@@ -35,6 +37,8 @@ final class SettingsModel: ObservableObject {
         var shortcutRegistered: Bool
         var singleKeyStatus: SingleKeyStatus
         var meetingApps: [SyncController.AppStatus]
+        /// Browsers whose extension is connected.
+        var browsers: [String] = []
     }
 
     let actions: Actions
@@ -51,6 +55,7 @@ final class SettingsModel: ObservableObject {
     @Published private(set) var inputMonitoringAllowed = false
     @Published private(set) var accessibilityAllowed = false
     @Published private(set) var meetingApps: [SyncController.AppStatus] = []
+    @Published private(set) var browsers: [String] = []
     /// Briefly true after Force Unmute, so the click visibly did something.
     @Published private(set) var forceUnmuteSent = false
 
@@ -72,6 +77,7 @@ final class SettingsModel: ObservableObject {
         set(\.inputMonitoringAllowed, SingleKeyMonitor.hasPermission)
         set(\.accessibilityAllowed, AX.isTrusted)
         set(\.meetingApps, status.meetingApps)
+        set(\.browsers, status.browsers)
     }
 
     /// Only publishes real changes, so a refresh on every activation does not redraw.
@@ -165,6 +171,10 @@ final class SettingsModel: ObservableObject {
     func setSync(_ app: MeetingApp, _ on: Bool) {
         actions.setSync(app, on)
         refresh()
+    }
+
+    func installExtension() {
+        actions.installExtension()
     }
 
     func requestAccessibility() {

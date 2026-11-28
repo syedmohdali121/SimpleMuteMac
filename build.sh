@@ -18,11 +18,16 @@ APP="dist/SimpleMuteMac.app"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp .build/release/SimpleMuteMac "$APP/Contents/MacOS/SimpleMuteMac"
+# The browser's native-messaging host, which relays the extension to the app.
+cp .build/release/SimpleMuteBridge "$APP/Contents/MacOS/SimpleMuteBridge"
 sed -e "s/__VERSION__/$VERSION/g" -e "s/__BUILD__/$BUILD/g" \
     Resources/Info.plist > "$APP/Contents/Info.plist"
 
 # Feedback tones. Regenerate with ./ReleaseUtils/make-sounds.py if they change.
 cp -R Resources/Sounds "$APP/Contents/Resources/Sounds"
+
+# The browser extension, which the app copies to a fixed folder for "Load unpacked".
+rsync -a --delete --exclude tests --exclude README.md browser-extension/ "$APP/Contents/Resources/BrowserExtension/"
 
 # The MIT notice ships inside the app, so every download carries it. As .txt so
 # Finder and Settings › About open it in a text editor.
@@ -50,6 +55,9 @@ if [[ "$IDENTITY" != "-" ]]; then
            | awk -v name="\"$IDENTITY\"" 'index($0, name) { print $2; exit }')
     [[ -n "$HASH" ]] && SIGN="$HASH"
 fi
+# Nested code first: signing the bundle seals what is inside it.
+codesign --force --sign "$SIGN" --identifier io.github.syedmohdali121.simplemutemac.bridge \
+    "$APP/Contents/MacOS/SimpleMuteBridge"
 codesign --force --sign "$SIGN" --identifier io.github.syedmohdali121.simplemutemac "$APP"
 if [[ "$SIGN" == "-" ]]; then
     echo "    (signed ad-hoc)"
