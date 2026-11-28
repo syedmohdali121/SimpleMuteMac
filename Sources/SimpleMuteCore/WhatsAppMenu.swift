@@ -46,25 +46,32 @@ public enum WhatsAppMenu {
         title.map { normalized($0) == itemTitle } ?? false
     }
 
-    /// What the item shows, as a label for the log and whether WhatsApp is muted; nil
-    /// when it is not the item, is disabled (no answered call), or its checkmark could not
-    /// be read. Only the two answers WhatsApp was seen to give count: a failed read taken
-    /// for "unchecked" would look like an unmute made inside WhatsApp, and open the
-    /// microphone.
-    public static func reading(title: String?, mark: Mark, enabled: Bool) -> (label: String, muted: Bool)? {
-        guard enabled, isMuteItem(title: title) else { return nil }
-        let muted: Bool
+    /// What one look at a menu item found.
+    public enum Reading: Equatable, Sendable {
+        /// The item, enabled, and what it shows: a label for the log and whether muted.
+        case shows(label: String, muted: Bool)
+        /// The item, enabled, but its checkmark could not be read: neither muted nor live,
+        /// and not a call ended either.
+        case unreadable
+        /// Not the item, or disabled: no answered call.
+        case absent
+    }
+
+    /// Only the answers WhatsApp was seen to give count: no value or an empty mark for
+    /// unchecked, "✓" for checked. A failed read taken for "unchecked" would look like an
+    /// unmute made inside WhatsApp, and open the microphone; taken for "gone", two in a row
+    /// would end the call. `enabled` is nil when it could not be read.
+    public static func reading(title: String?, mark: Mark, enabled: Bool?) -> Reading {
+        guard isMuteItem(title: title) else { return .absent }
+        guard let enabled else { return .unreadable }
+        guard enabled else { return .absent }
         switch mark {
-        case .noValue: muted = false
-        case .value(let text):
-            switch normalized(text) {
-            case "": muted = false
-            case checkmark: muted = true
-            default: return nil
-            }
-        case .unreadable: return nil
+        case .noValue: return .shows(label: itemTitle, muted: false)
+        case .value(""): return .shows(label: itemTitle, muted: false)
+        case .value(let text) where text.replacingOccurrences(of: "\u{200E}", with: "") == checkmark:
+            return .shows(label: itemTitle + checkedSuffix, muted: true)
+        case .value, .unreadable: return .unreadable
         }
-        return (itemTitle + (muted ? checkedSuffix : ""), muted)
     }
 
     /// Whether `label`, as `reading` gives it, is still the item's.

@@ -304,10 +304,11 @@ everywhere else, but WhatsApp's own button is not kept in step.
 The shortcut still mutes the microphone for all of them. Only the app SimpleMuteMac
 noticed joining most recently has its own Mute button kept in step; the others keep their
 own setting, so they may show live over a muted microphone. When that meeting ends, the
-app noticed next most recently is kept in step again. An app is looked for every 1.5 s
-early in a call and every 15 s after the first minute, so a call joined late in another
-call may be noticed up to 15 s after it starts; with two calls already running when
-SimpleMuteMac starts, the order it finds them in decides. Teams and Zoom both react
+app noticed next most recently is kept in step again. An app not in a meeting is looked
+for again at most every 1.5 s for the first 10 s of the microphone being in use, every 5 s
+until a minute, then every 15 s, so a call joined during a long one can take 15 s or more
+to be noticed; with two calls already running when SimpleMuteMac starts, the order it
+finds them in decides. Teams and Zoom both react
 to the microphone's mute themselves, and keeping both in step at once made them fight
 over it; doing that properly is planned.
 

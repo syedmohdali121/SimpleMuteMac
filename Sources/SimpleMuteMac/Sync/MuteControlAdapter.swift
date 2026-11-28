@@ -18,15 +18,25 @@ protocol MuteControl: AnyObject {
     /// Whether `label`, lowercased, is still the mute control's. A control found once is
     /// read again from a cached element, which an app may reuse for something else.
     func accepts(_ label: String) -> Bool
-    /// What the control says and whether the app is muted, or nil when it cannot be read.
-    func read(_ element: AXUIElement) -> (label: String, muted: Bool)?
+    /// What the control says and whether the app is muted.
+    func read(_ element: AXUIElement) -> ControlReading
+}
+
+/// One look at a mute control.
+enum ControlReading {
+    case shows(label: String, muted: Bool)
+    /// The control is there but its state could not be read this time: no state, and no
+    /// sign of the meeting ending either.
+    case unreadable
+    /// No control: the element is gone or is something else now.
+    case gone
 }
 
 extension MuteControl {
     /// The label names the action the control performs, so "unmute" in it means the app
     /// is muted: Teams' "unmute mic" and Zoom's "unmute audio" alike.
-    func read(_ element: AXUIElement) -> (label: String, muted: Bool)? {
-        AX.label(of: element).map { ($0, $0.contains("unmute")) }
+    func read(_ element: AXUIElement) -> ControlReading {
+        AX.label(of: element).map { .shows(label: $0, muted: $0.contains("unmute")) } ?? .gone
     }
 }
 
@@ -87,6 +97,7 @@ final class MuteControlAdapter: MeetingSyncAdapter {
     /// report, so a reading taken before a newer press is recognised there and dropped.
     private var serial = 0
     private var reportedMissing = false
+    private var reportedUnreadable = false
     /// Which watch a reading belongs to, on each side of the queue. The main thread
     /// moves `mainSession` on at every start and stop, so a reading or check that was
     /// already on its way when a call ended is dropped instead of acted on in the next.
@@ -374,25 +385,48 @@ final class MuteControlAdapter: MeetingSyncAdapter {
     /// shows, or that a scan found none.
     private func currentButton(scanGap: TimeInterval) -> (AXUIElement, String, Bool)? {
         if let cached = cachedButton {
-            if let read = control.read(cached), control.accepts(read.label) {
-                report(read.muted)
-                return (cached, read.label, read.muted)
+            switch control.read(cached) {
+            case .shows(let label, let muted) where control.accepts(label):
+                reportedUnreadable = false
+                report(muted)
+                return (cached, label, muted)
+            case .unreadable:
+                return unreadable()
+            case .shows, .gone:
+                cachedButton = nil
             }
-            cachedButton = nil
         }
         // A control that was there a moment ago is looked for again at once, so a meeting
         // left is noticed within a second rather than at the pace of an idle scan.
         let wasPresent = reported.map { $0 != nil } ?? false
         guard now - lastFailedScan >= (wasPresent ? 0 : scanGap) else { return nil }
-        guard let found = scan(), let read = control.read(found) else {
+        let found = scan()
+        switch found.map(control.read) ?? .gone {
+        case .shows(let label, let muted):
+            cachedButton = found
+            reportedUnreadable = false
+            Log.write("\(log): found mute button \"\(label)\" in pid \(control.process.pid)")
+            report(muted)
+            return (found!, label, muted)
+        case .unreadable:
+            cachedButton = found
+            return unreadable()
+        case .gone:
             lastFailedScan = now
             report(nil)
             return nil
         }
-        cachedButton = found
-        Log.write("\(log): found mute button \"\(read.label)\" in pid \(control.process.pid)")
-        report(read.muted)
-        return (found, read.label, read.muted)
+    }
+
+    /// A control that is there but cannot be read: kept, and tried again at the next look.
+    /// Nothing is reported, so a passing failure is neither a change made in the app nor a
+    /// meeting left.
+    private func unreadable() -> (AXUIElement, String, Bool)? {
+        if !reportedUnreadable {
+            reportedUnreadable = true
+            Log.write("\(log): mute button there but unreadable, trying again")
+        }
+        return nil
     }
 
     private static func state(_ muted: Bool) -> String { muted ? "muted" : "live" }

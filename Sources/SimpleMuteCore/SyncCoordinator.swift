@@ -282,7 +282,10 @@ public struct SyncCoordinator {
                 return live.isEmpty ? .nothing : .inStep(muted: true, reason: reason, from: app)
             }
             // Both say live, so the microphone the call is using had better be live too —
-            // unless another meeting may want it muted.
+            // unless another meeting may want it muted. An app's first reading only says so
+            // if its live is about the device: WhatsApp joining live says nothing about a
+            // headset that muted the microphone. Unmuting inside it is asking to be heard.
+            guard !first || app.vouchesForDevice else { return .nothing }
             return othersLive(than: app) ? .openSilenced : .nothing
         }
         if muted { return .follow(muted: true, reason: reason, from: app) }

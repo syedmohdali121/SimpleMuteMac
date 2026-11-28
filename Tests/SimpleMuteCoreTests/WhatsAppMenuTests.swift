@@ -3,6 +3,7 @@ import XCTest
 
 final class WhatsAppMenuTests: XCTestCase {
     private let lrm = "\u{200E}"
+    private typealias Reading = WhatsAppMenu.Reading
 
     func testCallMenuByIdentifierOrTitle() {
         XCTAssertTrue(WhatsAppMenu.isCallMenu(identifier: "com.whatsapp.menu.call", title: nil))
@@ -12,27 +13,30 @@ final class WhatsAppMenuTests: XCTestCase {
     }
 
     func testCheckmarkIsTheMute() {
-        let checked = WhatsAppMenu.reading(title: lrm + "Mute Microphone", mark: .value("✓"), enabled: true)
-        XCTAssertEqual(checked?.muted, true)
-        XCTAssertEqual(checked?.label, "mute microphone ✓")
-
-        let unchecked = WhatsAppMenu.reading(title: lrm + "Mute Microphone", mark: .noValue, enabled: true)
-        XCTAssertEqual(unchecked?.muted, false)
-        XCTAssertEqual(unchecked?.label, "mute microphone")
-        XCTAssertEqual(WhatsAppMenu.reading(title: "Mute Microphone", mark: .value(""), enabled: true)?.muted, false)
+        XCTAssertEqual(WhatsAppMenu.reading(title: lrm + "Mute Microphone", mark: .value("✓"), enabled: true),
+                       .shows(label: "mute microphone ✓", muted: true))
+        XCTAssertEqual(WhatsAppMenu.reading(title: "Mute Microphone", mark: .value(lrm + "✓"), enabled: true),
+                       .shows(label: "mute microphone ✓", muted: true))
+        XCTAssertEqual(WhatsAppMenu.reading(title: lrm + "Mute Microphone", mark: .noValue, enabled: true),
+                       .shows(label: "mute microphone", muted: false))
+        XCTAssertEqual(WhatsAppMenu.reading(title: "Mute Microphone", mark: .value(""), enabled: true),
+                       .shows(label: "mute microphone", muted: false))
     }
 
-    /// A failed read is no reading: taken for "unchecked", it would look like an unmute
-    /// made inside WhatsApp and open the microphone.
-    func testAnUnreadableCheckmarkIsNoReading() {
-        XCTAssertNil(WhatsAppMenu.reading(title: "Mute Microphone", mark: .unreadable, enabled: true))
-        XCTAssertNil(WhatsAppMenu.reading(title: "Mute Microphone", mark: .value("•"), enabled: true),
-                     "a mark never seen is not a guess either way")
+    /// A failed read is neither muted nor live, nor a call ended: taken for "unchecked" it
+    /// would look like an unmute made inside WhatsApp and open the microphone; taken for
+    /// "gone", two in a row would end the call.
+    func testAnUnreadableItemIsNeitherAStateNorALeave() {
+        for mark: WhatsAppMenu.Mark in [.unreadable, .value("•"), .value(" "), .value(lrm)] {
+            XCTAssertEqual(WhatsAppMenu.reading(title: "Mute Microphone", mark: mark, enabled: true),
+                           .unreadable, "\(mark)")
+        }
+        XCTAssertEqual(WhatsAppMenu.reading(title: "Mute Microphone", mark: .noValue, enabled: nil), .unreadable)
     }
 
     /// Ringing and after a call the item is there but disabled: no call to read.
     func testDisabledItemIsNoCall() {
-        XCTAssertNil(WhatsAppMenu.reading(title: "Mute Microphone", mark: .value("✓"), enabled: false))
+        XCTAssertEqual(WhatsAppMenu.reading(title: "Mute Microphone", mark: .value("✓"), enabled: false), .absent)
     }
 
     /// Chat › "Mute" mutes a chat's notifications, and nothing else with "mute" in it is
@@ -40,8 +44,9 @@ final class WhatsAppMenuTests: XCTestCase {
     func testLookAlikesNeverMatch() {
         for title in ["Mute", lrm + "Mute", "Unmute", "Mute notifications", "Turn Off Camera",
                       "Microphone", "Mute Microphone for everyone"] {
-            XCTAssertNil(WhatsAppMenu.reading(title: title, mark: .noValue, enabled: true), title)
+            XCTAssertEqual(WhatsAppMenu.reading(title: title, mark: .noValue, enabled: true), .absent, title)
         }
+        XCTAssertEqual(WhatsAppMenu.reading(title: nil, mark: .noValue, enabled: true), .absent)
     }
 
     func testAcceptsOnlyItsOwnLabels() {

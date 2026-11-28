@@ -83,6 +83,20 @@ final class SyncCoordinatorTests: XCTestCase {
         XCTAssertEqual(change(muted: false, mic: false), .openSilenced)
     }
 
+    /// WhatsApp joining live says nothing about a headset that muted the microphone, so
+    /// that is left alone; Teams joining live still opens it, and so does an unmute made
+    /// inside WhatsApp, which is asking to be heard.
+    func testAFirstLiveWhatsAppReadingDoesNotOpenASilencedDevice() {
+        sync.callStarted()
+        XCTAssertEqual(change(.whatsapp, muted: false, first: true, mic: false), .nothing)
+        XCTAssertEqual(change(.whatsapp, muted: true, mic: true), .nothing)
+        XCTAssertEqual(change(.whatsapp, muted: false, mic: false), .openSilenced)
+
+        sync = SyncCoordinator()
+        sync.callStarted()
+        XCTAssertEqual(change(.teams, muted: false, first: true, mic: false), .openSilenced)
+    }
+
     func testReadingTakenBeforeTheLatestCommandIsDroppedButStillCounts() {
         sync.callStarted()
         let before = sync.serial
