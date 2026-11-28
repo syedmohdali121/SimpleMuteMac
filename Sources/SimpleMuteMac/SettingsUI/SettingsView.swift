@@ -384,18 +384,19 @@ struct MeetingAppsPane: View {
 
     private func caption(_ status: SyncController.AppStatus) -> String {
         guard status.enabled else { return "Not synced." }
+        let noun = status.app.sessionNoun
         if status.inMeeting {
             guard status.keptInStep else {
-                return "In a meeting · not kept in step: another app joined a meeting more recently."
+                return "In a \(noun) · not kept in step: another app's meeting or call started more recently."
             }
             switch status.agrees {
-            case true?: return "In a meeting · in sync."
-            case false?: return "In a meeting · shows \(status.shows == true ? "muted" : "live"), "
+            case true?: return "In a \(noun) · in sync."
+            case false?: return "In a \(noun) · shows \(status.shows == true ? "muted" : "live"), "
                 + "microphone \(status.shows == true ? "live" : "muted")."
-            case nil: return "In a meeting."
+            case nil: return "In a \(noun)."
             }
         }
-        return status.running ? "Running · no meeting detected." : "Not running."
+        return status.running ? "Running · no \(noun) detected." : "Not running."
     }
 }
 

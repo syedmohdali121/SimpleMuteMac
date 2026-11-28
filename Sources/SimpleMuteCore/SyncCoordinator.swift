@@ -10,6 +10,10 @@ public enum MeetingApp: String, CaseIterable, Codable, Sendable {
         case .whatsapp: return "WhatsApp"
         }
     }
+
+    /// What the app's sessions are called where the user reads about them: WhatsApp is
+    /// for casual calls, not meetings.
+    public var sessionNoun: String { self == .whatsapp ? "call" : "meeting" }
 }
 
 /// One look at a meeting app's mute, asked for rather than watched.
