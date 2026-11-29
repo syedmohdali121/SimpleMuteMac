@@ -15,12 +15,11 @@ TuanBT; its earlier history is in that repository.
 ### Added
 - Google Meet, through a new browser extension for Chromium browsers (tested in Edge):
   SimpleMuteMac presses Meet's microphone button when you mute or unmute, only if Meet
-  shows otherwise, and follows a mute or unmute made in Meet (its button or ⌘D). With the
+  shows otherwise, and follows a mute made in Meet (its button or ⌘D). With the
   Meet tab in the background, presses still land and are checked once the tab is in front.
-  An unmute in Meet is followed only right after a real click on Meet's microphone button
-  or ⌘D, so a script on the page, or another extension, cannot unmute the microphone
-  through it. (Unmuting from Meet's "You're muted" pop-up is not followed: Meet is muted
-  back to match.)
+  An unmute made in Meet does not unmute the microphone: Meet is muted back to match, and
+  you unmute with SimpleMuteMac. A script on the page, or another extension, could
+  otherwise unmute you through it.
 - Settings › Meeting Apps › Browser: a Google Meet switch, on, and the browser extension's
   status, with **Install…** to add it (Load unpacked; Edge Add-ons at the public launch).
 - The extension reaches the app through the browser's native messaging and a relay in the

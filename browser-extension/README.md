@@ -26,15 +26,14 @@ Meet tab (content/meet.js) ⇄ service worker (background.js)
   origin. Out of scope: other programs running as the same user. They can start the relay
   themselves, but they could equally mute or unmute the device through CoreAudio.
 - **The Meet page itself is not trusted.** Page scripts, and any other extension allowed
-  on `meet.google.com`, can click or edit Meet's button. A change to live therefore counts
-  as the user's only after a real gesture on the microphone made while Meet showed muted:
-  a trusted click (`event.isTrusted`, which scripts cannot set) on Meet's visible
-  microphone button, the element actually under the pointer, or a trusted ⌘D. It must
-  come within 1 s, and the next change, either way, uses it up. Otherwise a change to live
-  is reported as an observation, which the app answers by muting Meet back to a muted
-  microphone. A change to muted is always followed. A late click of the extension's own
-  that lands against the newest command is clicked back. With more than one button
-  labelled as the microphone, none is used.
+  on `meet.google.com`, can click, edit, hide or imitate Meet's button, so nothing read
+  from the page can prove a person meant an unmute. Security review, Phase 4a: checks on
+  trusted gestures were bypassed by redressing the page. So **Meet can mute the microphone,
+  never unmute it.** A change to muted is followed. A change to live is reported as an
+  observation, which the app answers by muting Meet back to a muted microphone; the user
+  unmutes with SimpleMuteMac. A late click of the extension's own that lands live against
+  the newest command is clicked back. With more than one button labelled as the
+  microphone, none is used.
 - **Protocol** (JSON, version 2; parsed strictly in `SimpleMuteCore/BridgeProtocol.swift`;
   an extension speaking another version is shown in Settings as needing a reload):
   - extension → app: `hello`; `state` (a tab's mute, with its join time and the serial of
