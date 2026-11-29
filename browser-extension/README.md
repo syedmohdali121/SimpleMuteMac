@@ -29,8 +29,9 @@ Meet tab (content/meet.js) ⇄ service worker (background.js)
   on `meet.google.com`, can click or edit Meet's button. A change to live therefore counts
   as the user's only after a real gesture on the microphone made while Meet showed muted:
   a trusted click (`event.isTrusted`, which scripts cannot set) on Meet's visible
-  microphone button, the element actually under the pointer, or a trusted ⌘D. It must
-  come within 1 s, and the next change, either way, uses it up. Otherwise a change to live
+  microphone button, the element actually under the pointer (or, for Enter or Space, the
+  focused element), or a trusted ⌘D. It must come within 1 s, and the next change Meet
+  shows, however it is classified, uses it up. Otherwise a change to live
   is reported as an observation, which the app answers by muting Meet back to a muted
   microphone. A change to muted is always followed. A late click of the extension's own
   that lands against the newest command is clicked back. With more than one button
@@ -62,7 +63,9 @@ Meet tab (content/meet.js) ⇄ service worker (background.js)
   three times, then gives up. A click stays accounted for until Meet shows it, even after
   its command was superseded, cancelled or given up: a newer command changes the target
   behind it, and its repaint is never reported as a change made in Meet. A command that
-  arrives just as a hidden tab becomes visible waits for the first fresh read.
+  arrives just as a hidden tab becomes visible waits for the first fresh read. When the app
+  lets a tab go (another tab or app is followed, the call ends, sync is off) it cancels
+  that tab's latest command, answered or not, and the tab stops correcting toward it.
 - **Hidden tab:** Meet takes a click but shows nothing until the tab is visible again. So
   the script goes by what it last read plus its own clicks, and once the tab is visible it
   reads the real state again.

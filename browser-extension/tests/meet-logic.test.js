@@ -1,4 +1,4 @@
-// node --test browser-extension/tests
+// node --test browser-extension/tests/*.test.js
 const test = require("node:test");
 const assert = require("node:assert/strict");
 require("../lib/meet-logic.js");
@@ -510,3 +510,54 @@ test("cancelling a waiting command still moves the tab's serial on", () => {
   h.controller.evaluate();
   assert.deepEqual(h.take().slice(-1), ["inApp muted #2"]);
 });
+
+// PR #13 review (Copilot).
+test("a gesture is used up by a change found on the fresh read after the tab is shown", () => {
+  const h = joined({ muted: true });
+  h.page.hide();
+  h.controller.evaluate();
+  h.page.visible = true;
+  h.page.gesture = true; // ⌘D while Meet showed muted, inside the re-check window
+  h.page.gestureFrom = true;
+  h.page.real = h.page.shown = false;
+  h.controller.evaluate();
+  h.advance(RECONCILE_MS);
+  h.controller.setMute(1, 1, true); // the app mutes Meet back
+  h.controller.evaluate();
+  h.take();
+  h.page.api.click(); // a script turns it live within the second
+  h.controller.evaluate();
+  assert.deepEqual(h.take(), ["first live #1"], "the leftover gesture does not make it the user's");
+});
+
+test("a late click of ours showing just before a command: its correction becomes that command", () => {
+  const h = joined({ autoPaint: false });
+  h.controller.setMute(1, 1, true);
+  h.controller.cancel(1);
+  h.controller.setMute(2, 2, false); // Meet still shows live: nothing to click
+  h.take();
+  h.page.paint(); // the mute shows, not yet looked at
+  h.controller.setMute(3, 3, false);
+  assert.equal(h.page.clicks, 2, "one click back, not two");
+  h.page.paint();
+  h.controller.evaluate();
+  assert.deepEqual(h.take(), ["command muted #2", "command live #3", "ack #3 shown"]);
+  assert.equal(h.page.real, false);
+});
+
+for (const [name, revoke] of [
+  ["cancelled", (c) => c.cancel(2)],
+  ["the app gone", (c) => c.disconnected()],
+]) {
+  test(`with the newest command ${name}, a late click of ours is not clicked back`, () => {
+    const h = joined({ autoPaint: false });
+    h.controller.setMute(1, 1, true);
+    h.controller.setMute(2, 2, false); // the mute click is still on its way
+    revoke(h.controller);
+    h.take();
+    h.page.paint();
+    h.controller.evaluate();
+    assert.equal(h.take()[0].split(" ").slice(0, 2).join(" "), "command muted", "still ours");
+    assert.equal(h.page.clicks, 1, "the tab is let go: no click toward the old target");
+  });
+}

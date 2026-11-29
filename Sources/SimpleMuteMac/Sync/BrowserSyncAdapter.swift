@@ -42,6 +42,9 @@ final class BrowserSyncAdapter: MeetingSyncAdapter {
     private var waiting: (muted: Bool, serial: Int, made: TimeInterval)?
     /// The command sent to a tab and not yet answered, by its own request id.
     private var inFlight: (tab: BrowserSessions.Tab, request: Int, serial: Int, muted: Bool)?
+    /// The tab given the latest command, answered or not. It keeps that command's target, and
+    /// clicks a late click of its own back toward it, until told to let go.
+    private var commanded: (tab: BrowserSessions.Tab, request: Int)?
     private var nextRequest = 1
     /// The last command sent to each tab.
     private var lastSent: [BrowserSessions.Tab: Int] = [:]
@@ -171,7 +174,7 @@ final class BrowserSyncAdapter: MeetingSyncAdapter {
         watching = false
         reported = nil
         waiting = nil
-        cancelInFlight()
+        letGo()
     }
 
     func adopt(serial: Int) {
@@ -182,7 +185,7 @@ final class BrowserSyncAdapter: MeetingSyncAdapter {
     func release(serial: Int) {
         self.serial = max(self.serial, serial)
         waiting = nil
-        cancelInFlight()
+        letGo()
     }
 
     /// Asks the tab kept in step at each delay in turn, counted from now rather than from
@@ -242,15 +245,15 @@ final class BrowserSyncAdapter: MeetingSyncAdapter {
         return now - request.made <= Self.requestTTL
     }
 
-    /// Changes the sessions, and cancels a command still working on a tab that is no longer
-    /// the one kept in step: it must not keep clicking a meeting that is not followed.
+    /// Changes the sessions, and lets go of the tab last commanded once it is no longer the
+    /// one kept in step: it must not keep clicking a meeting that is not followed.
     ///
     /// A question still waiting on the old tab's answer asks the new one instead: the old
     /// tab's answer says nothing about the meeting now followed.
     private func sessionsChange(_ change: (inout BrowserSessions) -> [BrowserSessions.Event]) -> [BrowserSessions.Event] {
         let before = sessions.current
         let events = change(&sessions)
-        if let flight = inFlight, sessions.current != flight.tab { cancelInFlight() }
+        if let last = commanded, sessions.current != last.tab { letGo() }
         if sessions.current != before {
             for (id, check) in checks where check.tab != sessions.current {
                 checks[id] = nil
@@ -260,10 +263,13 @@ final class BrowserSyncAdapter: MeetingSyncAdapter {
         return events
     }
 
-    private func cancelInFlight() {
-        guard let flight = inFlight else { return }
+    /// Cancels the latest command, even one already answered, so that tab stops working
+    /// toward its target.
+    private func letGo() {
         inFlight = nil
-        send(.cancel(tab: flight.tab.tab, request: flight.request), to: flight.tab.connection)
+        guard let last = commanded else { return }
+        commanded = nil
+        send(.cancel(tab: last.tab.tab, request: last.request), to: last.tab.connection)
     }
 
     /// Sends the standing command to the tab kept in step, once there is one, unless it is
@@ -276,10 +282,11 @@ final class BrowserSyncAdapter: MeetingSyncAdapter {
         }
         guard let tab = sessions.current else { return }
         waiting = nil
-        if let flight = inFlight, flight.tab != tab { cancelInFlight() }
+        if let last = commanded, last.tab != tab { letGo() }
         let id = nextRequest
         nextRequest += 1
         inFlight = (tab, id, request.serial, request.muted)
+        commanded = (tab, id)
         lastSent[tab] = request.serial
         Log.write("meet: telling tab \(tab.tab) to \(request.muted ? "mute" : "unmute")")
         send(.setMute(tab: tab.tab, request: id, serial: request.serial, muted: request.muted), to: tab.connection)

@@ -18,15 +18,18 @@
     const value = micButton()?.getAttribute("data-is-muted");
     return value === "true" ? true : value === "false" ? false : null;
   };
-  // The button itself, seen and under the pointer: a full-page, transparent or covered
-  // look-alike must not turn some other click into one "on the mic".
+  // The button itself, seen, and under the pointer or (Enter or Space, which give a click
+  // with no pointer: `detail` 0) focused: a full-page, transparent or covered look-alike
+  // must not turn some other click into one "on the mic".
   const onTheMic = (mic, event) => {
     const r = mic.getBoundingClientRect();
     if (r.width < 16 || r.height < 16 || r.width > 200 || r.height > 200) return false;
     const style = getComputedStyle(mic);
     if (style.visibility !== "visible" || Number(style.opacity) < 0.9) return false;
+    if (!event.composedPath().includes(mic)) return false;
+    if (event.detail === 0) return document.activeElement === mic;
     const hit = document.elementFromPoint(event.clientX, event.clientY);
-    return Boolean(hit && mic.contains(hit) && event.composedPath().includes(mic));
+    return Boolean(hit && mic.contains(hit));
   };
   // Capture phase on window: seen before Meet acts on it, so `muted()` is what it showed.
   window.addEventListener("click", (event) => {

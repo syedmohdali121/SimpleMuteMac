@@ -58,8 +58,10 @@
     let queued = null;
     // What Meet will show once our clicks have all landed, and until when that is expected.
     let ours = null;
-    // The newest command's target: what Meet should show.
+    // The newest command's target: what Meet should show, and its request. Cleared once the
+    // app takes it back, so no late click of ours is clicked back toward it.
     let lastTarget = null;
+    let lastRequest = null;
     let reconcileTimer = null;
 
     function report(cause) {
@@ -84,6 +86,13 @@
       if (command && command.timer !== null) clearTimer(command.timer);
       command = null;
       queued = null;
+    }
+
+    // Meet shows a change read back after a command or a fresh read: whatever caused it,
+    // it uses up the user's gesture, which only ever authorises the next change.
+    function see(real) {
+      if (real !== assumed) page.takeGesture(real);
+      assumed = real;
     }
 
     function stopReconcile() {
@@ -126,7 +135,7 @@
       const landed = ours !== null && now() <= ours.until && real === ours.expected;
       if (landed || (ours && now() > ours.until)) ours = null;
       if (real !== assumed) {
-        assumed = real;
+        see(real);
         report(landed ? "command" : "first");
         if (landed) correct(real);
       } else {
@@ -183,7 +192,7 @@
       if (real === command.expected) {
         // Every click has landed.
         ours = null;
-        assumed = real;
+        see(real);
         confirmed = true;
         if (real === command.target) {
           report("command");
@@ -193,7 +202,7 @@
       }
       if (!timedOut) return; // a click is still on its way
       // The last click did not land; a late repaint of it is still ours (see `ours`).
-      assumed = real;
+      see(real);
       confirmed = true;
       if (real === command.target) {
         report("command");
@@ -226,7 +235,7 @@
         if (real === null) return;
         inCall = true;
         joined = now();
-        assumed = real;
+        see(real);
         confirmed = visible;
         report("first");
         return;
@@ -266,6 +275,7 @@
         queued = null;
       }
       lastTarget = target;
+      lastRequest = request;
       if (!inCall) {
         lastSerial = serial;
         return ack(request, "noCall");
@@ -301,6 +311,13 @@
           report(causeOf(real));
         }
         lastSerial = serial;
+        if (command) {
+          // That change was a late click of ours, and its correction is already clicking
+          // toward this target: it becomes this request's.
+          command.request = request;
+          command.serial = serial;
+          return;
+        }
         if (real === target) {
           // Nothing to click, but the app hears it under this command.
           report("seen");
@@ -324,6 +341,15 @@
       if (command && command.request === request) {
         if (command.timer !== null) clearTimer(command.timer);
         command = null;
+      }
+      if (request === lastRequest) {
+        // The app no longer wants this tab anywhere: no correction toward it either. Clicks
+        // already made stay ours (`ours`) when they show.
+        lastTarget = null;
+        if (command && command.request === null) {
+          if (command.timer !== null) clearTimer(command.timer);
+          command = null;
+        }
       }
       if (queued && queued.request === request) {
         // The app counts it as sent: readings from now on are filed under it.
@@ -353,6 +379,8 @@
     function disconnected() {
       drop();
       lastSerial = null;
+      lastTarget = null;
+      lastRequest = null;
     }
 
     return {
