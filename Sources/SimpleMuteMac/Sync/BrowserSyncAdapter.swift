@@ -185,8 +185,49 @@ final class BrowserSyncAdapter: MeetingSyncAdapter {
         cancelInFlight()
     }
 
+    /// Asks the tab kept in step at each delay in turn, counted from now rather than from
+    /// the last answer, so waiting on a slow tab never pushes an attempt past the question's
+    /// own deadline. The first real answer wins; `.unknown` only once every attempt is spent.
     func check(after delays: [TimeInterval], _ completion: @escaping (MeetingReading) -> Void) {
-        attemptCheck(delays[...], call: call, completion)
+        guard !delays.isEmpty else { return completion(.unknown) }
+        let start = DispatchTime.now()
+        let asked = call
+        var done = false
+        let finish: (MeetingReading) -> Void = { reading in
+            guard !done else { return }
+            done = true
+            completion(reading)
+        }
+        var at: TimeInterval = 0
+        for (index, delay) in delays.enumerated() {
+            at += delay
+            let last = index == delays.count - 1
+            DispatchQueue.main.asyncAfter(deadline: start + at) { [weak self] in
+                guard let self, !done else { return }
+                guard self.call == asked else { return finish(.unknown) }
+                if self.inFlight != nil || (self.waitingIsCurrent && self.sessions.current != nil) {
+                    return finish(.pressing)
+                }
+                guard let tab = self.sessions.current else {
+                    if last { finish(.unknown) }
+                    return
+                }
+                let id = self.nextCheck
+                self.nextCheck += 1
+                self.checks[id] = (tab, { reading in
+                    guard reading != .unknown else {
+                        if last { finish(.unknown) }
+                        return
+                    }
+                    Log.write("meet: checked, tab \(tab.tab) says \(reading)")
+                    finish(reading)
+                })
+                self.send(.check(tab: tab.tab, id: id), to: tab.connection)
+                DispatchQueue.main.asyncAfter(deadline: .now() + Self.checkTimeout) { [weak self] in
+                    self?.checks.removeValue(forKey: id)?.answer(.unknown)
+                }
+            }
+        }
     }
 
     // MARK: - Work
@@ -242,40 +283,6 @@ final class BrowserSyncAdapter: MeetingSyncAdapter {
         lastSent[tab] = request.serial
         Log.write("meet: telling tab \(tab.tab) to \(request.muted ? "mute" : "unmute")")
         send(.setMute(tab: tab.tab, request: id, serial: request.serial, muted: request.muted), to: tab.connection)
-    }
-
-    /// Asks the tab kept in step, trying again after each delay in turn while it cannot say.
-    private func attemptCheck(_ delays: ArraySlice<TimeInterval>, call asked: Int,
-                              _ completion: @escaping (MeetingReading) -> Void) {
-        guard let delay = delays.first else { return completion(.unknown) }
-        DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
-            guard let self else { return }
-            guard self.call == asked else { return completion(.unknown) }
-            if self.inFlight != nil || (self.waitingIsCurrent && self.sessions.current != nil) {
-                return completion(.pressing)
-            }
-            guard let tab = self.sessions.current else {
-                return self.attemptCheck(delays.dropFirst(), call: asked, completion)
-            }
-            let id = self.nextCheck
-            self.nextCheck += 1
-            var answered = false
-            let answer: (MeetingReading) -> Void = { [weak self] reading in
-                guard !answered else { return }
-                answered = true
-                if reading == .unknown, delays.count > 1 {
-                    self?.attemptCheck(delays.dropFirst(), call: asked, completion)
-                } else {
-                    Log.write("meet: checked, tab \(tab.tab) says \(reading)")
-                    completion(reading)
-                }
-            }
-            self.checks[id] = (tab, answer)
-            self.send(.check(tab: tab.tab, id: id), to: tab.connection)
-            DispatchQueue.main.asyncAfter(deadline: .now() + Self.checkTimeout) { [weak self] in
-                self?.checks.removeValue(forKey: id)?.answer(.unknown)
-            }
-        }
     }
 
     private func handle(_ events: [BrowserSessions.Event], serial stamped: Int) {

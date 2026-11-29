@@ -11,7 +11,7 @@ function fakePage({ inCall = true, muted = false, visible = true, follows = true
   const page = {
     inCall, visible, real: muted, shown: muted, clicks: 0, follows, autoPaint, gesture: false,
     api: {
-      recentGesture: () => page.gesture,
+      takeGesture: () => { const g = page.gesture; page.gesture = false; return g; },
       inCall: () => page.inCall,
       visible: () => page.visible,
       readMuted: () => (page.inCall ? page.shown : null),
@@ -82,6 +82,8 @@ test("the microphone is the button labelled so, else the first", () => {
   const first = el({ "aria-label": "Désactiver le micro" });
   assert.equal(pickMic([first, el({ "aria-label": "Désactiver la caméra" })]), first);
   assert.equal(pickMic([]), null);
+  const fake = el({ "aria-label": "Turn on microphone", "data-is-muted": "true" });
+  assert.equal(pickMic([fake, mic, camera]), null, "a second microphone button: none is trusted");
 });
 
 test("joining is a first reading with its join time; leaving says so", () => {
@@ -291,6 +293,11 @@ test("an unmute without a real gesture is only an observation; a mute is always 
   h.page.api.click();
   h.controller.evaluate();
   assert.deepEqual(h.take(), ["inApp live"], "the user's own unmute is followed");
+  h.page.api.click(); // muted again by a script: followed
+  h.controller.evaluate();
+  h.page.api.click(); // and live again, on the gesture already used up
+  h.controller.evaluate();
+  assert.deepEqual(h.take(), ["inApp muted", "first live"], "one gesture, one change");
 });
 
 // Round 2: a superseded click that timed out, or one whose command was cancelled, still
@@ -343,7 +350,8 @@ test("a command just after the tab is visible again waits for the fresh read", (
   h.page.shown = h.page.real;
   h.advance(RECONCILE_MS);
   assert.equal(h.page.clicks, 0, "already muted once read");
-  assert.deepEqual(h.take(), ["first muted #1", "seen muted #1", "ack #1 shown"]);
+  assert.deepEqual(h.take(), ["first muted", "seen muted #1", "ack #1 shown"],
+                   "the read before the command carries no serial of its");
 });
 
 // Round 2: verification that finds no button must not leave the command hanging.
@@ -367,4 +375,70 @@ test("an unseen click of ours stops being expected after a while", () => {
   h.page.paint();
   h.controller.evaluate();
   assert.deepEqual(h.take(), ["first live #1"], "unattributed, and no gesture: an observation");
+});
+
+// Round 3: re-checking a tab that is visible again must not forget a click still on its way.
+test("a click still on its way stays ours through the re-check after the tab is shown", () => {
+  const h = joined({ muted: true, autoPaint: false });
+  h.controller.setMute(1, 1, false);
+  h.controller.setMute(2, 2, true);
+  h.advance(VERIFY_MS); // the mute is shown; the unmute click has not repainted yet
+  h.page.hide();
+  h.controller.evaluate();
+  h.page.visible = true;
+  h.controller.evaluate();
+  h.advance(RECONCILE_MS); // Meet still shows muted
+  h.take();
+  h.page.paint(); // the old unmute lands at last
+  h.page.gesture = true;
+  h.controller.evaluate();
+  assert.deepEqual(h.take(), ["command live #2"], "ours, never an in-Meet unmute");
+});
+
+test("a newer command replaces one waiting for the fresh read", () => {
+  const h = joined();
+  h.page.hide();
+  h.controller.evaluate();
+  h.page.visible = true; // visible, not yet re-read
+  h.controller.evaluate();
+  h.controller.setMute(1, 1, true); // waits
+  h.page.hide();
+  h.controller.setMute(2, 2, false); // newer, while hidden again
+  h.controller.evaluate();
+  h.page.show();
+  h.controller.evaluate();
+  h.advance(RECONCILE_MS);
+  assert.equal(h.page.real, false, "the older mute never ran");
+  assert.equal(h.controller.state.lastSerial, 2);
+});
+
+test("the read before a waiting command is not filed as that command's result", () => {
+  const h = joined();
+  h.controller.setMute(1, 1, false);
+  h.take();
+  h.page.hide();
+  h.controller.evaluate();
+  h.page.real = true; // muted by a host while hidden
+  h.page.visible = true;
+  h.controller.evaluate();
+  h.controller.setMute(2, 2, false);
+  h.page.shown = h.page.real;
+  h.advance(RECONCILE_MS);
+  h.controller.evaluate(); // the waiting unmute's click shows
+  assert.deepEqual(h.take(), ["seen live assumed #1", "first muted #1", "command live #2", "ack #2 shown"],
+                   "the read before it is filed under the command before; only its result under #2");
+  assert.equal(h.page.real, false);
+});
+
+test("after a failed mute and a newer unmute, a mute made in Meet is followed", () => {
+  const h = joined({ follows: false });
+  h.controller.setMute(1, 1, true);
+  h.advance(VERIFY_MS * MAX_CLICKS); // gave up; Meet still live
+  h.controller.setMute(2, 2, false); // nothing to click
+  h.take();
+  h.page.follows = true;
+  h.page.gesture = true;
+  h.page.api.click(); // the user mutes in Meet
+  h.controller.evaluate();
+  assert.deepEqual(h.take(), ["inApp muted #2"]);
 });

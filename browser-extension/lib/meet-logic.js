@@ -9,10 +9,11 @@
 // Three rules keep a reading from opening the microphone when the user did not ask:
 // - A click of ours is accounted for until Meet shows it, whatever happens to the command
 //   that made it: its repaint is filed as a command, never as the user.
-// - A change to live counts as the user's only right after a real gesture in the page (a
-//   trusted click or key press, which scripts cannot fake); otherwise it is an observation,
-//   which the app answers by muting Meet back to a muted microphone. A change to muted is
-//   always followed: muting cannot expose anyone.
+// - A change to live counts as the user's only right after a real gesture on Meet's
+//   microphone control: a trusted click on that button or ⌘D, which scripts cannot fake
+//   (content/meet.js), used once. Otherwise it is an observation, which the app answers by
+//   muting Meet back to a muted microphone. A change to muted is always followed: muting
+//   cannot expose anyone.
 // - Every state carries the serial of the last command this tab was given, so the app can
 //   tell a reading taken before a newer command from one taken after.
 (function (root) {
@@ -28,14 +29,18 @@
   const MAX_UNREADABLE = 3;
 
   // Meet's microphone control among the elements carrying data-is-muted: the one labelled as
-  // the microphone, else the first, since the camera's comes after it.
+  // the microphone, else the first, since the camera's comes after it. More than one
+  // labelled so is not Meet's page as measured (a script may have added one): none is used.
   function pickMic(elements) {
     const label = (el) => el.getAttribute("aria-label") || "";
-    return elements.find((el) => /microphone/i.test(label(el))) || elements[0] || null;
+    const labelled = elements.filter((el) => /microphone/i.test(label(el)));
+    if (labelled.length > 1) return null;
+    return labelled[0] || elements[0] || null;
   }
 
   // page: { inCall(), visible(), readMuted() -> true | false | null, click() -> bool,
-  //         recentGesture() -> bool }
+  //         takeGesture() -> bool: whether the user just acted on the microphone control,
+  //         true at most once per gesture }
   // send(message): to the service worker. setTimer / clearTimer: setTimeout / clearTimeout.
   // now(): milliseconds.
   function createController({ page, send, setTimer, clearTimer, now = Date.now }) {
@@ -90,7 +95,7 @@
         return "command";
       }
       ours = null;
-      if (real === true || page.recentGesture()) return "inApp";
+      if (real === true || page.takeGesture()) return "inApp";
       return "first";
     }
 
@@ -100,10 +105,12 @@
       const real = page.readMuted();
       if (real === null) return;
       confirmed = true;
-      ours = null;
+      // A click of ours still on its way stays ours: only seeing it land retires it.
+      const landed = ours !== null && now() <= ours.until && real === ours.expected;
+      if (landed || (ours && now() > ours.until)) ours = null;
       if (real !== assumed) {
         assumed = real;
-        report("first");
+        report(landed ? "command" : "first");
       } else {
         report("seen");
       }
@@ -234,6 +241,15 @@
     // if Meet shows otherwise, then checks; hidden, it goes by the assumed state. `request`
     // names this request in its acknowledgement; `serial` is the app's command it carries.
     function setMute(request, serial, target) {
+      // The newest command is the only one wanted: one still waiting is dropped.
+      if (queued) {
+        ack(queued.request, "superseded");
+        queued = null;
+      }
+      // An old click of ours, from a command already over, toward the other state is no
+      // longer what anyone wants: if it lands now, that shows as it is, not as ours. (Clicks
+      // of a command still on its way stay ours: it is retargeted below.)
+      if (!command && ours && ours.expected !== target) ours = null;
       if (!inCall) {
         lastSerial = serial;
         return ack(request, "noCall");
@@ -251,9 +267,8 @@
       const visible = page.visible();
       if (visible && !confirmed) {
         // Just visible again: Meet has not repainted yet, so this waits for a fresh read.
-        if (queued) ack(queued.request, "superseded");
+        // Its serial is taken when it is applied: the read before that is not its result.
         queued = { request, serial, target };
-        lastSerial = serial;
         if (reconcileTimer === null) reconcileTimer = setTimer(reconcile, RECONCILE_MS);
         return;
       }

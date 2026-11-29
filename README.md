@@ -336,9 +336,10 @@ relay for that extension alone, the relay talks only to the SimpleMuteMac in its
 bundle, and the app only accepts that relay, run by you. Websites and other extensions
 cannot reach the app. They can, however, press buttons on the Meet page like any script
 there, and so can another extension allowed onto `meet.google.com`. So an unmute seen in
-Meet is only taken as yours right after you really clicked or pressed a key in that tab,
-which no script can fake. Anything else that turns Meet live is answered by muting Meet back
-to match a muted microphone. A mute seen in Meet is always followed: muting cannot expose
+Meet is only taken as yours right after you click Meet's own microphone button or press
+⌘D, which no script can fake. Anything else that turns Meet live, Meet's "You're muted"
+pop-up included, is answered by muting Meet back to match a muted microphone: unmute with
+the microphone button, ⌘D or SimpleMuteMac's shortcut instead. A mute seen in Meet is always followed: muting cannot expose
 you. A program already running as you could start the relay itself, but it could just as
 well mute or unmute the microphone directly, so the bridge adds no way in.
 

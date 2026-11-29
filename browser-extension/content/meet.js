@@ -8,15 +8,28 @@
   const leaveButton = () =>
     [...document.querySelectorAll("button[aria-label]")].find((el) => /leave call/i.test(el.getAttribute("aria-label")));
 
-  // The last real click, tap or key press in this page. Only the browser can mark an event
-  // trusted; another extension's or the page's own scripts cannot fake one.
-  const GESTURE_MS = 2000;
-  let lastGesture = -Infinity;
-  for (const type of ["pointerdown", "click", "keydown"]) {
+  // The user acting on the microphone control itself: a real click or tap on Meet's
+  // microphone button, or ⌘D. Only the browser marks an event trusted; another extension's
+  // or the page's own scripts cannot fake one. Valid for a moment, and used by one change.
+  const GESTURE_MS = 1000;
+  let gestureAt = -Infinity;
+  // A full-page or invisible look-alike must not turn any click into one "on the mic".
+  const plausible = (el) => {
+    const r = el.getBoundingClientRect();
+    return r.width >= 16 && r.height >= 16 && r.width <= 200 && r.height <= 200;
+  };
+  for (const type of ["pointerdown", "click"]) {
     window.addEventListener(type, (event) => {
-      if (event.isTrusted) lastGesture = performance.now();
+      if (!event.isTrusted) return;
+      const mic = micButton();
+      if (mic && plausible(mic) && event.composedPath().includes(mic)) gestureAt = performance.now();
     }, { capture: true, passive: true });
   }
+  window.addEventListener("keydown", (event) => {
+    if (event.isTrusted && (event.metaKey || event.ctrlKey) && !event.altKey && event.key.toLowerCase() === "d") {
+      gestureAt = performance.now();
+    }
+  }, { capture: true, passive: true });
 
   const page = {
     // The pre-join screen has the same microphone button, but no Leave call.
@@ -26,7 +39,11 @@
       const value = micButton()?.getAttribute("data-is-muted");
       return value === "true" ? true : value === "false" ? false : null;
     },
-    recentGesture: () => performance.now() - lastGesture <= GESTURE_MS,
+    takeGesture: () => {
+      const fresh = performance.now() - gestureAt <= GESTURE_MS;
+      gestureAt = -Infinity;
+      return fresh;
+    },
     click: () => {
       const button = micButton();
       if (!button) return false;

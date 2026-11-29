@@ -395,9 +395,10 @@ struct MeetingAppsPane: View {
     }
 
     private var extensionCaption: String {
-        guard !model.browsers.isEmpty else { return "Not connected." }
-        let connected = "Connected: \(model.browsers.joined(separator: ", "))."
+        let connected = model.browsers.isEmpty ? "Not connected." : "Connected: \(model.browsers.joined(separator: ", "))."
         guard !model.outdatedBrowsers.isEmpty else { return connected }
+        // Said whether or not any browser is connected: an extension too old to talk to the
+        // app at all is the commonest case after an update.
         return connected + " An update is ready: reload the extension in \(model.outdatedBrowsers.joined(separator: ", ")), "
             + "then reload any Meet tab."
     }

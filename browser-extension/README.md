@@ -27,10 +27,12 @@ Meet tab (content/meet.js) ⇄ service worker (background.js)
   themselves, but they could equally mute or unmute the device through CoreAudio.
 - **The Meet page itself is not trusted.** Page scripts, and any other extension allowed
   on `meet.google.com`, can click or edit Meet's button. A change to live therefore counts
-  as the user's only within 2 s of a trusted click, tap or key press in the tab
-  (`event.isTrusted`, which scripts cannot set). Otherwise it is reported as an
-  observation, which the app answers by muting Meet back to a muted microphone. A change
-  to muted is always followed.
+  as the user's only within 1 s of a trusted click or tap on Meet's microphone button
+  itself (its `composedPath`, and a plausible size), or a trusted ⌘D (`event.isTrusted`,
+  which scripts cannot set), and each such gesture counts once. Otherwise it is reported
+  as an observation, which the app answers by muting Meet back to a muted microphone. A
+  change to muted is always followed. With more than one button labelled as the
+  microphone, none is used.
 - **Protocol** (JSON, version 2; parsed strictly in `SimpleMuteCore/BridgeProtocol.swift`;
   an extension speaking another version is shown in Settings as needing a reload):
   - extension → app: `hello`; `state` (a tab's mute, with its join time and the serial of
