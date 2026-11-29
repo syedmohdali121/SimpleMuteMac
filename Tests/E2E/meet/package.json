@@ -1,0 +1,11 @@
+{
+  "name": "simplemute-e2e-meet",
+  "private": true,
+  "description": "End-to-end test of the Google Meet extension against the running e2e app. Dev only, never shipped.",
+  "scripts": {
+    "test": "node meet.e2e.js"
+  },
+  "devDependencies": {
+    "playwright": "^1.65.1"
+  }
+}

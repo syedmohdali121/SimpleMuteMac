@@ -86,6 +86,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     // MARK: - Lifecycle
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        #if E2E
+        TestHook.start { [weak self] in self?.e2e($0) ?? ["error": "gone"] }
+        #endif
         startBrowserBridge()
         // Read first: the launch event is only current while this method runs.
         let atLogin = launchedAsLoginItem
@@ -1217,3 +1220,43 @@ extension AppDelegate: NSMenuDelegate {
         stopPreview()
     }
 }
+
+#if E2E
+extension AppDelegate {
+    /// What the end-to-end harness asks for. Presses go through the same handlers as the
+    /// real keys and menu, so only the key events themselves are left out.
+    func e2e(_ command: [String: Any]) -> [String: Any] {
+        switch command["do"] as? String {
+        case "state":
+            return e2eState()
+        case "shortcut":
+            shortcutPressed()
+            shortcutReleased()
+        case "menu":
+            toggleMute()
+        case "notify":
+            guard let name = command["name"] as? String else { return ["error": "name"] }
+            NSWorkspace.shared.notificationCenter.post(name: Notification.Name(name), object: nil)
+        default:
+            return ["error": "unknown command"]
+        }
+        return e2eState()
+    }
+
+    private func e2eState() -> [String: Any] {
+        let state = indicatorState
+        let devices: [[String: Any]] = audio.inputDevices().map { info in
+            var device: [String: Any] = ["id": info.id, "uid": info.uid, "capturing": audio.isCapturing(info.id)]
+            if let mute = audio.mute(of: info.id) { device["mute"] = mute }
+            if let volume = audio.volume(of: info.id) { device["volume"] = volume }
+            return device
+        }
+        return [
+            "muted": audio.isMuted, "leftover": audio.hasLeftoverMute, "inputActive": audio.isInputActive,
+            "visible": state.isVisible, "summary": state.summary, "synced": state.isSynced,
+            "platform": state.activePlatformName ?? "", "shortcutRegistered": shortcutRegistered,
+            "trusted": AX.isTrusted, "devices": devices,
+        ]
+    }
+}
+#endif
