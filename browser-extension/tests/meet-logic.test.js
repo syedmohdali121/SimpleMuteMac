@@ -2,15 +2,16 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 require("../lib/meet-logic.js");
-const { pickMic, createController, VERIFY_MS, MAX_CLICKS, RECONCILE_MS } = globalThis.SimpleMuteMeet;
+const { pickMic, createController, VERIFY_MS, MAX_CLICKS, RECONCILE_MS, OWN_CLICK_MS } = globalThis.SimpleMuteMeet;
 
 // A Meet page. `real` is Meet's mute, `shown` what its button says. A click flips `real`
 // (unless Meet ignores it); while visible Meet repaints at once, or only on paint() when
 // `autoPaint` is off; while hidden it repaints when shown again, as measured in Edge.
 function fakePage({ inCall = true, muted = false, visible = true, follows = true, autoPaint = true } = {}) {
   const page = {
-    inCall, visible, real: muted, shown: muted, clicks: 0, follows, autoPaint,
+    inCall, visible, real: muted, shown: muted, clicks: 0, follows, autoPaint, gesture: false,
     api: {
+      recentGesture: () => page.gesture,
       inCall: () => page.inCall,
       visible: () => page.visible,
       readMuted: () => (page.inCall ? page.shown : null),
@@ -58,7 +59,7 @@ function harness(options) {
     if (m.type === "state") {
       return `${m.cause} ${m.muted ? "muted" : "live"}${m.confirmed ? "" : " assumed"}${m.serial === undefined ? "" : ` #${m.serial}`}`;
     }
-    if (m.type === "ack") return `ack #${m.serial} ${m.result}`;
+    if (m.type === "ack") return `ack #${m.request} ${m.result}`;
     if (m.type === "checked") return `checked ${m.id} ${m.reading}`;
     return m.type;
   });
@@ -101,8 +102,9 @@ test("the pre-join screen is not a meeting", () => {
 
 test("a change made in Meet is reported as in-app, under the last command's serial", () => {
   const h = joined();
-  h.controller.setMute(5, false);
+  h.controller.setMute(5, 5, false);
   h.take();
+  h.page.gesture = true; // the user clicked it
   h.page.api.click();
   h.controller.evaluate();
   assert.deepEqual(h.take(), ["inApp muted #5"]);
@@ -110,11 +112,11 @@ test("a change made in Meet is reported as in-app, under the last command's seri
 
 test("a command clicks only when Meet shows otherwise, and is confirmed by reading back", () => {
   const h = joined({ muted: true });
-  h.controller.setMute(1, true);
+  h.controller.setMute(1, 1, true);
   assert.equal(h.page.clicks, 0, "already muted: no click");
   assert.deepEqual(h.take(), ["seen muted #1", "ack #1 shown"], "heard under the new command all the same");
 
-  h.controller.setMute(2, false);
+  h.controller.setMute(2, 2, false);
   assert.equal(h.page.clicks, 1);
   h.controller.evaluate();
   assert.deepEqual(h.take(), ["command live #2", "ack #2 shown"]);
@@ -122,9 +124,9 @@ test("a command clicks only when Meet shows otherwise, and is confirmed by readi
   assert.equal(h.page.clicks, 1, "no second click once shown");
 });
 
-test("a click Meet ignores is retried, then given up; a late landing is not the user's", () => {
+test("a click Meet ignores is retried, then given up; a late landing is still ours", () => {
   const h = joined({ follows: false });
-  h.controller.setMute(1, true);
+  h.controller.setMute(1, 1, true);
   h.advance(VERIFY_MS * MAX_CLICKS);
   assert.equal(h.page.clicks, MAX_CLICKS);
   assert.deepEqual(h.take(), ["ack #1 gaveUp"]);
@@ -136,9 +138,9 @@ test("a click Meet ignores is retried, then given up; a late landing is not the 
 // Tier A review, Phase 4a: unmute then mute before Meet repaints the first click.
 test("a newer command waits for the click on its way, and its repaint is not taken for the user", () => {
   const h = joined({ muted: true, autoPaint: false });
-  h.controller.setMute(1, false);
+  h.controller.setMute(1, 1, false);
   assert.equal(h.page.clicks, 1);
-  h.controller.setMute(2, true); // Meet still shows muted: that must not count as done
+  h.controller.setMute(2, 2, true); // Meet still shows muted: that must not count as done
   assert.deepEqual(h.take(), ["ack #1 superseded"]);
   assert.equal(h.page.clicks, 1);
 
@@ -153,9 +155,9 @@ test("a newer command waits for the click on its way, and its repaint is not tak
 
 test("a repaint landing between the two commands is not taken for the user either", () => {
   const h = joined({ muted: true, autoPaint: false });
-  h.controller.setMute(1, false);
+  h.controller.setMute(1, 1, false);
   h.page.paint(); // shown, but not yet looked at
-  h.controller.setMute(2, true);
+  h.controller.setMute(2, 2, true);
   assert.equal(h.page.clicks, 2);
   h.page.paint();
   h.controller.evaluate();
@@ -169,13 +171,13 @@ test("hidden: clicks go by the assumed state, and the real one is read once visi
   h.controller.evaluate();
   assert.deepEqual(h.take(), ["seen live assumed"], "hiding is reported: nothing is read from now on");
 
-  h.controller.setMute(1, true);
+  h.controller.setMute(1, 1, true);
   assert.equal(h.page.clicks, 1);
   assert.deepEqual(h.take(), ["command muted assumed #1", "ack #1 unconfirmed"]);
-  h.controller.setMute(2, true);
+  h.controller.setMute(2, 2, true);
   assert.equal(h.page.clicks, 1, "assumed muted already: no second click, which would unmute");
   h.take();
-  h.controller.setMute(3, false);
+  h.controller.setMute(3, 3, false);
   assert.equal(h.page.clicks, 2);
   assert.equal(h.page.real, false);
   h.take();
@@ -202,18 +204,18 @@ test("hidden: a change made by something else shows as a first reading once visi
 
 test("hidden in the middle of a command: the click is taken to have landed", () => {
   const h = joined({ autoPaint: false });
-  h.controller.setMute(1, true);
+  h.controller.setMute(1, 1, true);
   h.page.hide();
   h.advance(VERIFY_MS);
   assert.deepEqual(h.take(), ["command muted assumed #1", "ack #1 unconfirmed"]);
-  h.controller.setMute(2, true);
+  h.controller.setMute(2, 2, true);
   assert.equal(h.page.clicks, 1, "a second mute does not click it live again");
 });
 
 test("a stale repaint right after becoming visible is not taken for a change in Meet", () => {
   const h = joined();
   h.page.hide();
-  h.controller.setMute(1, true);
+  h.controller.setMute(1, 1, true);
   h.take();
   h.page.visible = true; // visible, but Meet has not repainted: still shows live
   h.controller.evaluate();
@@ -225,10 +227,10 @@ test("a stale repaint right after becoming visible is not taken for a change in 
 
 test("a change in Meet not reported yet goes out before the command that finds it", () => {
   const h = joined();
-  h.controller.setMute(1, false);
+  h.controller.setMute(1, 1, false);
   h.take();
   h.page.real = h.page.shown = true; // Meet muted itself just after joining
-  h.controller.setMute(2, true);
+  h.controller.setMute(2, 2, true);
   assert.equal(h.page.clicks, 0);
   assert.deepEqual(h.take(), ["inApp muted #1", "seen muted #2", "ack #2 shown"]);
 });
@@ -236,7 +238,7 @@ test("a change in Meet not reported yet goes out before the command that finds i
 test("a check answers only from what was read", () => {
   const h = joined({ muted: true, autoPaint: false });
   h.controller.check(1);
-  h.controller.setMute(2, false);
+  h.controller.setMute(2, 2, false);
   h.controller.check(3);
   h.take();
   h.page.paint();
@@ -249,7 +251,7 @@ test("a check answers only from what was read", () => {
   const fresh = joined({ muted: true });
   fresh.controller.check(1);
   fresh.page.autoPaint = false;
-  fresh.controller.setMute(2, false);
+  fresh.controller.setMute(2, 2, false);
   fresh.take();
   fresh.controller.check(3);
   assert.deepEqual(fresh.take(), ["checked 3 pressing"]);
@@ -257,13 +259,13 @@ test("a check answers only from what was read", () => {
 
 test("a command outside a meeting is answered, not held", () => {
   const h = harness({ inCall: false });
-  h.controller.setMute(1, true);
+  h.controller.setMute(1, 1, true);
   assert.deepEqual(h.take(), ["ack #1 noCall"]);
 });
 
 test("losing the app drops any retry still to come", () => {
   const h = joined({ follows: false });
-  h.controller.setMute(1, true);
+  h.controller.setMute(1, 1, true);
   h.controller.disconnected();
   h.advance(VERIFY_MS * MAX_CLICKS);
   assert.equal(h.page.clicks, 1);
@@ -273,4 +275,96 @@ test("resync reports the state again as a first reading", () => {
   const h = joined({ muted: true });
   h.controller.resync();
   assert.deepEqual(h.take(), ["first muted"]);
+});
+
+// Security review, Phase 4a: a script on meet.google.com (another extension, say) can click
+// Meet's button or edit it. It cannot fake a trusted gesture, so it cannot unmute anyone.
+test("an unmute without a real gesture is only an observation; a mute is always followed", () => {
+  const h = joined({ muted: true });
+  h.page.api.click(); // a script clicks Meet's button
+  h.controller.evaluate();
+  assert.deepEqual(h.take(), ["first live"], "the app mutes Meet back to a muted microphone");
+  h.page.api.click();
+  h.controller.evaluate();
+  assert.deepEqual(h.take(), ["inApp muted"], "a mute is safe to follow from anyone");
+  h.page.gesture = true;
+  h.page.api.click();
+  h.controller.evaluate();
+  assert.deepEqual(h.take(), ["inApp live"], "the user's own unmute is followed");
+});
+
+// Round 2: a superseded click that timed out, or one whose command was cancelled, still
+// shows later; that repaint is ours, not the user's.
+test("a click whose command timed out or was cancelled is still ours when it shows", () => {
+  const h = joined({ muted: true, autoPaint: false });
+  h.controller.setMute(1, 1, false);
+  h.controller.setMute(2, 2, true);
+  h.advance(VERIFY_MS); // Meet has not repainted: still shows muted, the newer target
+  assert.deepEqual(h.take(), ["ack #1 superseded", "command muted #2", "ack #2 shown"]);
+  h.page.paint(); // the unmute shows at last
+  h.page.gesture = true; // even right after the user did something in the page
+  h.controller.evaluate();
+  assert.deepEqual(h.take(), ["command live #2"], "filed as ours, never as an in-Meet unmute");
+
+  const c = joined({ muted: true, autoPaint: false });
+  c.controller.setMute(1, 1, false);
+  c.controller.cancel(1);
+  c.page.paint();
+  c.controller.evaluate();
+  assert.deepEqual(c.take(), ["command live #1"]);
+});
+
+test("after giving up, a mute the user makes is still followed", () => {
+  const h = joined({ muted: true, follows: false });
+  h.controller.setMute(1, 1, false); // an unmute Meet will not take
+  h.advance(VERIFY_MS * MAX_CLICKS);
+  assert.deepEqual(h.take(), ["ack #1 gaveUp"]);
+  h.page.follows = true;
+  h.page.gesture = true;
+  h.page.api.click(); // the user unmutes in Meet: what the app asked for
+  h.controller.evaluate();
+  h.page.api.click(); // then mutes again
+  h.controller.evaluate();
+  assert.deepEqual(h.take(), ["command live #1", "inApp muted #1"], "the mute is the user's, and followed");
+});
+
+// Round 2: a command in the moment after the tab is visible again waits for a fresh read,
+// rather than clicking from an assumption that may be stale.
+test("a command just after the tab is visible again waits for the fresh read", () => {
+  const h = joined();
+  h.page.hide();
+  h.controller.evaluate();
+  h.page.real = true; // a host muted you while hidden
+  h.take();
+  h.page.visible = true; // visible, not yet repainted
+  h.controller.evaluate();
+  h.controller.setMute(1, 1, true);
+  assert.equal(h.page.clicks, 0, "no click from the stale picture");
+  h.page.shown = h.page.real;
+  h.advance(RECONCILE_MS);
+  assert.equal(h.page.clicks, 0, "already muted once read");
+  assert.deepEqual(h.take(), ["first muted #1", "seen muted #1", "ack #1 shown"]);
+});
+
+// Round 2: verification that finds no button must not leave the command hanging.
+test("a button missing at verification is looked for again, then given up", () => {
+  const h = joined({ autoPaint: false });
+  h.controller.setMute(1, 1, true);
+  const read = h.page.api.readMuted;
+  h.page.api.readMuted = () => null;
+  h.advance(VERIFY_MS * 3);
+  assert.deepEqual(h.take(), ["ack #1 noCall"]);
+  h.page.api.readMuted = read;
+  h.controller.check(2);
+  assert.deepEqual(h.take(), ["checked 2 live"], "no command left pressing");
+});
+
+test("an unseen click of ours stops being expected after a while", () => {
+  const h = joined({ muted: true, autoPaint: false });
+  h.controller.setMute(1, 1, false);
+  h.controller.cancel(1);
+  h.advance(OWN_CLICK_MS + 1);
+  h.page.paint();
+  h.controller.evaluate();
+  assert.deepEqual(h.take(), ["first live #1"], "unattributed, and no gesture: an observation");
 });

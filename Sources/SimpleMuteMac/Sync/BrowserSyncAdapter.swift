@@ -22,14 +22,17 @@ final class BrowserSyncAdapter: MeetingSyncAdapter {
 
     /// How long a command waits for a Meet tab to join, as for apps.
     private static let requestTTL: TimeInterval = 10
-    /// How long a check waits for the tab's answer.
-    private static let checkTimeout: TimeInterval = 1
+    /// How long a check waits for the tab's answer: a round trip takes 30–75 ms, and the
+    /// question it serves gives all its attempts about a second.
+    private static let checkTimeout: TimeInterval = 0.4
 
     private let bridge: BrowserBridge
     private var sessions = BrowserSessions()
     /// Connected browsers that said hello with this protocol, by connection, and the
     /// extension's version each reported.
     private var browsers: [Int: (name: String, version: String)] = [:]
+    /// Connected browsers whose extension speaks another protocol: it needs reloading.
+    private var incompatible: [Int: String] = [:]
     private var watching = false
     private var serial = 0
     private var call = 0
@@ -37,8 +40,9 @@ final class BrowserSyncAdapter: MeetingSyncAdapter {
     private var reportedSerial = -1
     /// A command no tab could take yet.
     private var waiting: (muted: Bool, serial: Int, made: TimeInterval)?
-    /// The command sent to a tab and not yet answered.
-    private var inFlight: (tab: BrowserSessions.Tab, serial: Int, muted: Bool)?
+    /// The command sent to a tab and not yet answered, by its own request id.
+    private var inFlight: (tab: BrowserSessions.Tab, request: Int, serial: Int, muted: Bool)?
+    private var nextRequest = 1
     /// The last command sent to each tab.
     private var lastSent: [BrowserSessions.Tab: Int] = [:]
     private var checks: [Int: (tab: BrowserSessions.Tab, answer: (MeetingReading) -> Void)] = [:]
@@ -58,7 +62,8 @@ final class BrowserSyncAdapter: MeetingSyncAdapter {
     /// (one whose version names a build) is compared.
     var outdatedBrowsers: [String] {
         let mine = "\(AppInfo.version) (\(AppInfo.build))"
-        return Array(Set(browsers.values.filter { $0.version.contains("(") && $0.version != mine }.map(\.name))).sorted()
+        let older = browsers.values.filter { $0.version.contains("(") && $0.version != mine }.map(\.name)
+        return Array(Set(older + incompatible.values)).sorted()
     }
 
     // MARK: - From the bridge
@@ -71,8 +76,10 @@ final class BrowserSyncAdapter: MeetingSyncAdapter {
             // Answered either way, so an extension of another version can say so.
             send(.hello(appVersion: AppInfo.versionString), to: connection)
             guard version == BridgeProtocol.version else {
+                incompatible[connection] = browser
+                onConnectionsChange?()
                 return Log.write("meet: \(browser) extension \(ext) speaks protocol \(version), "
-                                 + "not \(BridgeProtocol.version); ignored")
+                                 + "not \(BridgeProtocol.version); ignored until it is reloaded")
             }
             browsers[connection] = (browser, ext)
             Log.write("meet: \(browser) extension \(ext) connected")
@@ -98,12 +105,13 @@ final class BrowserSyncAdapter: MeetingSyncAdapter {
             }
             // A command made before the tab joined is the user's latest word: it goes to the
             // tab, rather than the tab's first reading moving the microphone the other way.
-            if joining, waitingIsCurrent { events.removeAll { if case .changed = $0 { return true }; return false } }
+            if joining, waitingIsCurrent { events.removeAll(where: Self.isChange) }
             handle(events, serial: stamped)
             if joining { deliverWaiting() }
         case .snapshot(let tabs):
             Log.write("meet: \(browser) has \(tabs.count) tab(s) in a meeting")
-            let events = sessionsChange { $0.restore(connection, tabs) }
+            var events = sessionsChange { $0.restore(connection, tabs) }
+            if waitingIsCurrent { events.removeAll(where: Self.isChange) }
             handle(events, serial: serial)
             deliverWaiting()
         case .left(let tab), .bye(let tab):
@@ -111,11 +119,11 @@ final class BrowserSyncAdapter: MeetingSyncAdapter {
             if sessions.contains(key) { Log.write("meet: \(browser) tab \(tab) out of its meeting") }
             lastSent[key] = nil
             handle(sessionsChange { $0.remove(key) }, serial: serial)
-        case .ack(let tab, let ackSerial, let result):
+        case .ack(let tab, let request, let result):
             let key = BrowserSessions.Tab(connection: connection, tab: tab)
-            guard let flight = inFlight, flight.tab == key, flight.serial == ackSerial, result != .superseded else { return }
+            guard let flight = inFlight, flight.tab == key, flight.request == request, result != .superseded else { return }
             inFlight = nil
-            if result == .gaveUp, ackSerial == serial {
+            if result == .gaveUp, flight.serial == serial {
                 Log.write("meet: ⚠︎ tab \(tab) would not \(flight.muted ? "mute" : "unmute"), giving up")
                 onGaveUp?(flight.muted)
             }
@@ -128,6 +136,7 @@ final class BrowserSyncAdapter: MeetingSyncAdapter {
     }
 
     func closed(_ connection: Int) {
+        if incompatible.removeValue(forKey: connection) != nil { onConnectionsChange?() }
         guard browsers.removeValue(forKey: connection) != nil else { return }
         lastSent = lastSent.filter { $0.key.connection != connection }
         handle(sessionsChange { $0.removeConnection(connection) }, serial: serial)
@@ -149,9 +158,12 @@ final class BrowserSyncAdapter: MeetingSyncAdapter {
         self.call = call
         reported = nil
         Log.write("meet: watching (call \(call))")
-        // A tab already in a meeting when the microphone opens starts from a first reading.
+        // A tab already in a meeting when the microphone opens starts from a first reading,
+        // unless a command to it is on its way: what it showed before that is out of date.
         if let state = sessions.currentState {
-            handle([.seen(muted: state.muted), .changed(muted: state.muted, first: true)], serial: serial)
+            let commanded = inFlight != nil || waitingIsCurrent
+            handle(commanded ? [.seen(muted: state.muted)]
+                             : [.seen(muted: state.muted), .changed(muted: state.muted, first: true)], serial: serial)
         }
     }
 
@@ -179,6 +191,11 @@ final class BrowserSyncAdapter: MeetingSyncAdapter {
 
     // MARK: - Work
 
+    private static func isChange(_ event: BrowserSessions.Event) -> Bool {
+        if case .changed = event { return true }
+        return false
+    }
+
     private var waitingIsCurrent: Bool {
         guard let request = waiting else { return false }
         return now - request.made <= Self.requestTTL
@@ -186,16 +203,26 @@ final class BrowserSyncAdapter: MeetingSyncAdapter {
 
     /// Changes the sessions, and cancels a command still working on a tab that is no longer
     /// the one kept in step: it must not keep clicking a meeting that is not followed.
+    ///
+    /// A question still waiting on the old tab's answer asks the new one instead: the old
+    /// tab's answer says nothing about the meeting now followed.
     private func sessionsChange(_ change: (inout BrowserSessions) -> [BrowserSessions.Event]) -> [BrowserSessions.Event] {
+        let before = sessions.current
         let events = change(&sessions)
         if let flight = inFlight, sessions.current != flight.tab { cancelInFlight() }
+        if sessions.current != before {
+            for (id, check) in checks where check.tab != sessions.current {
+                checks[id] = nil
+                check.answer(.unknown)
+            }
+        }
         return events
     }
 
     private func cancelInFlight() {
         guard let flight = inFlight else { return }
         inFlight = nil
-        send(.cancel(tab: flight.tab.tab, serial: flight.serial), to: flight.tab.connection)
+        send(.cancel(tab: flight.tab.tab, request: flight.request), to: flight.tab.connection)
     }
 
     /// Sends the standing command to the tab kept in step, once there is one, unless it is
@@ -209,10 +236,12 @@ final class BrowserSyncAdapter: MeetingSyncAdapter {
         guard let tab = sessions.current else { return }
         waiting = nil
         if let flight = inFlight, flight.tab != tab { cancelInFlight() }
-        inFlight = (tab, request.serial, request.muted)
+        let id = nextRequest
+        nextRequest += 1
+        inFlight = (tab, id, request.serial, request.muted)
         lastSent[tab] = request.serial
         Log.write("meet: telling tab \(tab.tab) to \(request.muted ? "mute" : "unmute")")
-        send(.setMute(tab: tab.tab, serial: request.serial, muted: request.muted), to: tab.connection)
+        send(.setMute(tab: tab.tab, request: id, serial: request.serial, muted: request.muted), to: tab.connection)
     }
 
     /// Asks the tab kept in step, trying again after each delay in turn while it cannot say.

@@ -1025,7 +1025,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     }
                 }
             },
-            installExtension: { BrowserExtensionFiles.reveal() },
+            installExtension: {
+                // A browser first opened after SimpleMuteMac started has no host yet.
+                if Settings.syncs(.meet) { NativeHostInstaller.install() }
+                BrowserExtensionFiles.reveal()
+            },
             showWelcome: { [weak self] in self?.showWelcome() },
             openSettings: { [weak self] in self?.openSettings() },
             status: { [weak self] in

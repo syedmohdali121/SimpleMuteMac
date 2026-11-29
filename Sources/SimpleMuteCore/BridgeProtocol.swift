@@ -1,9 +1,12 @@
 import Foundation
 
-/// The messages between the browser extension and the app, version 1. Parsed strictly: a
+/// The messages between the browser extension and the app, version 2. Parsed strictly: a
 /// message with a missing or mistyped field is dropped, never guessed at.
+///
+/// Version 2 (0.6.0, after review): states carry the tab's last serial and join time, the
+/// extension sends a snapshot on connecting, and each command has its own request id.
 public enum BridgeProtocol {
-    public static let version = 1
+    public static let version = 2
 
     /// Why a tab reports its state.
     public enum Cause: String, Sendable {
@@ -61,7 +64,8 @@ public enum BridgeProtocol {
         case left(tab: Int)
         /// The tab closed or navigated away.
         case bye(tab: Int)
-        case ack(tab: Int, serial: Int, result: AckResult)
+        /// `request` names the `setMute` it answers.
+        case ack(tab: Int, request: Int, result: AckResult)
         case checked(id: Int, tab: Int?, reading: MeetingReading)
         case ping
 
@@ -87,9 +91,9 @@ public enum BridgeProtocol {
             case "bye":
                 return int("tab").map { .bye(tab: $0) }
             case "ack":
-                guard let tab = int("tab"), let serial = int("serial"),
+                guard let tab = int("tab"), let request = int("request"),
                       let result = (object["result"] as? String).flatMap(AckResult.init) else { return nil }
-                return .ack(tab: tab, serial: serial, result: result)
+                return .ack(tab: tab, request: request, result: result)
             case "checked":
                 guard let id = int("id"), let tab = optional(object, "tab", BridgeProtocol.int) else { return nil }
                 switch object["reading"] as? String {
@@ -127,16 +131,19 @@ public enum BridgeProtocol {
     /// To the extension.
     public enum Outgoing: Equatable, Sendable {
         case hello(appVersion: String)
-        case setMute(tab: Int, serial: Int, muted: Bool)
-        case cancel(tab: Int, serial: Int)
+        /// `request` is this message's own id, for its acknowledgement and cancellation;
+        /// `serial` is the app's command it carries, which the tab reports readings under.
+        case setMute(tab: Int, request: Int, serial: Int, muted: Bool)
+        case cancel(tab: Int, request: Int)
         case check(tab: Int, id: Int)
         case pong
 
         public var object: [String: Any] {
             switch self {
             case .hello(let app): return ["type": "hello", "v": BridgeProtocol.version, "app": app]
-            case .setMute(let tab, let serial, let muted): return ["type": "setMute", "tab": tab, "serial": serial, "muted": muted]
-            case .cancel(let tab, let serial): return ["type": "cancel", "tab": tab, "serial": serial]
+            case .setMute(let tab, let request, let serial, let muted):
+                return ["type": "setMute", "tab": tab, "request": request, "serial": serial, "muted": muted]
+            case .cancel(let tab, let request): return ["type": "cancel", "tab": tab, "request": request]
             case .check(let tab, let id): return ["type": "check", "tab": tab, "id": id]
             case .pong: return ["type": "pong"]
             }

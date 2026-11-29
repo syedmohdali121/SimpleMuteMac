@@ -6,7 +6,7 @@ final class BridgeProtocolTests: XCTestCase {
     private typealias State = BridgeProtocol.TabState
 
     func testParsesEachMessage() {
-        XCTAssertEqual(In.parse(["type": "hello", "v": 1, "ext": "0.6.0 (8)"]), .hello(version: 1, extensionVersion: "0.6.0 (8)"))
+        XCTAssertEqual(In.parse(["type": "hello", "v": 2, "ext": "0.6.0 (8)"]), .hello(version: 2, extensionVersion: "0.6.0 (8)"))
         XCTAssertEqual(In.parse(["type": "state", "tab": 7, "muted": true, "cause": "inApp"]),
                        .state(State(tab: 7, muted: true), cause: .inApp))
         XCTAssertEqual(In.parse(["type": "state", "tab": 7, "muted": false, "cause": "seen", "serial": 3,
@@ -18,8 +18,8 @@ final class BridgeProtocolTests: XCTestCase {
                        .snapshot([State(tab: 1, muted: true, joined: 5), State(tab: 2, muted: false)]))
         XCTAssertEqual(In.parse(["type": "left", "tab": 7]), .left(tab: 7))
         XCTAssertEqual(In.parse(["type": "bye", "tab": 7]), .bye(tab: 7))
-        XCTAssertEqual(In.parse(["type": "ack", "tab": 7, "serial": 3, "result": "superseded"]),
-                       .ack(tab: 7, serial: 3, result: .superseded))
+        XCTAssertEqual(In.parse(["type": "ack", "tab": 7, "request": 3, "result": "superseded"]),
+                       .ack(tab: 7, request: 3, result: .superseded))
         XCTAssertEqual(In.parse(["type": "checked", "id": 2, "tab": 7, "reading": "unknown"]),
                        .checked(id: 2, tab: 7, reading: .unknown))
     }
@@ -42,11 +42,12 @@ final class BridgeProtocolTests: XCTestCase {
         XCTAssertNil(In.parse(["type": "checked", "id": 2, "reading": "maybe"]))
         XCTAssertNil(In.parse(["type": "setMute", "tab": 7]), "an app-to-extension message is no input")
         XCTAssertNil(In.parse(["tab": 7]))
+        XCTAssertNil(In.parse(["type": "ack", "tab": 7, "serial": 3, "result": "shown"]), "version 1's ack has no request")
     }
 
     func testOutgoingObjects() {
-        XCTAssertEqual(BridgeProtocol.Outgoing.setMute(tab: 7, serial: 3, muted: true).object as NSDictionary,
-                       ["type": "setMute", "tab": 7, "serial": 3, "muted": true])
+        XCTAssertEqual(BridgeProtocol.Outgoing.setMute(tab: 7, request: 12, serial: 3, muted: true).object as NSDictionary,
+                       ["type": "setMute", "tab": 7, "request": 12, "serial": 3, "muted": true])
         XCTAssertEqual(BridgeProtocol.Outgoing.hello(appVersion: "x").object["v"] as? Int, BridgeProtocol.version)
     }
 

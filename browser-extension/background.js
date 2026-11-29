@@ -3,10 +3,13 @@
 // and the Meet tabs. An open native port also keeps this worker running.
 
 const HOST = "io.github.syedmohdali121.simplemutemac";
-const PROTOCOL = 1;
+const PROTOCOL = 2;
 const RETRY_ALARM = "reconnect";
 
 let port = null;
+// From connecting until the snapshot has gone: tab updates only refresh the cache, so the
+// app sees every tab at once before any single one.
+let handshaking = false;
 let retryDelay = 1000;
 /// What the popup shows.
 const status = { connected: false, app: null, problem: null };
@@ -23,11 +26,11 @@ chrome.runtime.onConnect.addListener((tabPort) => {
       entry.state = { muted: message.muted, confirmed: message.confirmed, joined: message.joined, serial: message.serial };
     }
     if (entry && message?.type === "left") entry.state = null;
-    post({ ...message, tab });
+    if (!handshaking) post({ ...message, tab });
   });
   tabPort.onDisconnect.addListener(() => {
     tabs.delete(tab);
-    post({ type: "bye", tab });
+    if (!handshaking) post({ type: "bye", tab });
   });
 });
 
@@ -46,6 +49,7 @@ function connect() {
     status.problem = String(error);
     return scheduleReconnect();
   }
+  handshaking = true;
   port.onMessage.addListener(onMessage);
   port.onDisconnect.addListener(() => {
     const why = chrome.runtime.lastError?.message;
@@ -102,12 +106,13 @@ function onMessage(message) {
         type: "snapshot",
         tabs: [...tabs.entries()].filter(([, entry]) => entry.state).map(([tab, entry]) => ({ tab, ...entry.state })),
       });
+      handshaking = false;
       break;
     case "unavailable":
       status.problem = "appNotRunning";
       break;
     case "setMute":
-      toTab(message, { type: "ack", tab: message.tab, serial: message.serial, result: "noCall" });
+      toTab(message, { type: "ack", tab: message.tab, request: message.request, result: "noCall" });
       break;
     case "cancel":
       toTab(message);

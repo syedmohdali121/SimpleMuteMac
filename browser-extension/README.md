@@ -25,11 +25,20 @@ Meet tab (content/meet.js) ⇄ service worker (background.js)
   (checked through the connection's audit token), and only once it has named an allowed
   origin. Out of scope: other programs running as the same user. They can start the relay
   themselves, but they could equally mute or unmute the device through CoreAudio.
-- **Protocol** (JSON, version 1; parsed strictly in `SimpleMuteCore/BridgeProtocol.swift`):
+- **The Meet page itself is not trusted.** Page scripts, and any other extension allowed
+  on `meet.google.com`, can click or edit Meet's button. A change to live therefore counts
+  as the user's only within 2 s of a trusted click, tap or key press in the tab
+  (`event.isTrusted`, which scripts cannot set). Otherwise it is reported as an
+  observation, which the app answers by muting Meet back to a muted microphone. A change
+  to muted is always followed.
+- **Protocol** (JSON, version 2; parsed strictly in `SimpleMuteCore/BridgeProtocol.swift`;
+  an extension speaking another version is shown in Settings as needing a reload):
   - extension → app: `hello`; `state` (a tab's mute, with its join time and the serial of
     the last command it was given: `first`, `inApp`, `command` or `seen`); `snapshot`
-    (every tab, after connecting); `left`; `bye`; `ack`; `checked`;
-  - app → extension: `hello`, `setMute`, `cancel`, `check`.
+    (every tab, sent before any single tab's update after connecting); `left`; `bye`;
+    `ack` (by request id); `checked`;
+  - app → extension: `hello`, `setMute` (with its own request id and the app's serial),
+    `cancel`, `check`.
 
 ## How it handles Meet
 
@@ -41,9 +50,10 @@ Meet tab (content/meet.js) ⇄ service worker (background.js)
   button; the pre-join screen has none.
 - **Commands are never a blind toggle.** The script reads Meet's button, clicks only if it
   shows otherwise, and reads it back. If Meet still shows otherwise, it clicks again, up to
-  three times, then gives up. A click stays accounted for until Meet shows it: a newer
-  command changes the target behind it, and its repaint is never reported as a change
-  made in Meet.
+  three times, then gives up. A click stays accounted for until Meet shows it, even after
+  its command was superseded, cancelled or given up: a newer command changes the target
+  behind it, and its repaint is never reported as a change made in Meet. A command that
+  arrives just as a hidden tab becomes visible waits for the first fresh read.
 - **Hidden tab:** Meet takes a click but shows nothing until the tab is visible again. So
   the script goes by what it last read plus its own clicks, and once the tab is visible it
   reads the real state again.

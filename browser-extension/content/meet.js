@@ -8,6 +8,16 @@
   const leaveButton = () =>
     [...document.querySelectorAll("button[aria-label]")].find((el) => /leave call/i.test(el.getAttribute("aria-label")));
 
+  // The last real click, tap or key press in this page. Only the browser can mark an event
+  // trusted; another extension's or the page's own scripts cannot fake one.
+  const GESTURE_MS = 2000;
+  let lastGesture = -Infinity;
+  for (const type of ["pointerdown", "click", "keydown"]) {
+    window.addEventListener(type, (event) => {
+      if (event.isTrusted) lastGesture = performance.now();
+    }, { capture: true, passive: true });
+  }
+
   const page = {
     // The pre-join screen has the same microphone button, but no Leave call.
     inCall: () => Boolean(leaveButton() && micButton()),
@@ -16,6 +26,7 @@
       const value = micButton()?.getAttribute("data-is-muted");
       return value === "true" ? true : value === "false" ? false : null;
     },
+    recentGesture: () => performance.now() - lastGesture <= GESTURE_MS,
     click: () => {
       const button = micButton();
       if (!button) return false;
@@ -35,8 +46,8 @@
     port = chrome.runtime.connect({ name: "meet" });
     port.onMessage.addListener((message) => {
       switch (message?.type) {
-        case "setMute": return controller.setMute(message.serial, message.muted === true);
-        case "cancel": return controller.cancel(message.serial);
+        case "setMute": return controller.setMute(message.request, message.serial, message.muted === true);
+        case "cancel": return controller.cancel(message.request);
         case "check": return controller.check(message.id);
         case "appGone": return controller.disconnected();
       }

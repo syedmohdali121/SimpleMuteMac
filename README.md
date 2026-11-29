@@ -334,8 +334,13 @@ everywhere else.
 **What can reach it:** only the SimpleMuteMac extension. The browser starts the bundled
 relay for that extension alone, the relay talks only to the SimpleMuteMac in its own app
 bundle, and the app only accepts that relay, run by you. Websites and other extensions
-cannot. A program already running as you could start the relay itself, but such a program
-could just as well mute or unmute the microphone directly, so the bridge adds no way in.
+cannot reach the app. They can, however, press buttons on the Meet page like any script
+there, and so can another extension allowed onto `meet.google.com`. So an unmute seen in
+Meet is only taken as yours right after you really clicked or pressed a key in that tab,
+which no script can fake. Anything else that turns Meet live is answered by muting Meet back
+to match a muted microphone. A mute seen in Meet is always followed: muting cannot expose
+you. A program already running as you could start the relay itself, but it could just as
+well mute or unmute the microphone directly, so the bridge adds no way in.
 
 ### What if I am in calls in two of these apps at once?
 

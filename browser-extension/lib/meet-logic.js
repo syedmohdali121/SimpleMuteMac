@@ -6,10 +6,15 @@
 // shows nothing until the tab is visible again, so there the state is assumed: the last one
 // read, plus our own clicks, which are the only thing that can change it while hidden.
 //
-// A click of ours stays accounted for until Meet shows it: a newer command changes the
-// target behind it rather than dropping it, and its repaint is never taken for a change
-// made in Meet. Every state carries the serial of the last command this tab was given, so
-// the app can tell a reading taken before a newer command from one taken after.
+// Three rules keep a reading from opening the microphone when the user did not ask:
+// - A click of ours is accounted for until Meet shows it, whatever happens to the command
+//   that made it: its repaint is filed as a command, never as the user.
+// - A change to live counts as the user's only right after a real gesture in the page (a
+//   trusted click or key press, which scripts cannot fake); otherwise it is an observation,
+//   which the app answers by muting Meet back to a muted microphone. A change to muted is
+//   always followed: muting cannot expose anyone.
+// - Every state carries the serial of the last command this tab was given, so the app can
+//   tell a reading taken before a newer command from one taken after.
 (function (root) {
   "use strict";
 
@@ -17,6 +22,10 @@
   const MAX_CLICKS = 3;
   // Meet repaints a moment after the tab becomes visible; reading sooner sees the old state.
   const RECONCILE_MS = 250;
+  // How long an unseen click of ours is still expected to show.
+  const OWN_CLICK_MS = 5000;
+  // Verification attempts that find no button before the command is given up.
+  const MAX_UNREADABLE = 3;
 
   // Meet's microphone control among the elements carrying data-is-muted: the one labelled as
   // the microphone, else the first, since the camera's comes after it.
@@ -25,21 +34,24 @@
     return elements.find((el) => /microphone/i.test(label(el))) || elements[0] || null;
   }
 
-  // page: { inCall(), visible(), readMuted() -> true | false | null, click() -> bool }
+  // page: { inCall(), visible(), readMuted() -> true | false | null, click() -> bool,
+  //         recentGesture() -> bool }
   // send(message): to the service worker. setTimer / clearTimer: setTimeout / clearTimeout.
-  // now(): milliseconds, for when the tab joined.
+  // now(): milliseconds.
   function createController({ page, send, setTimer, clearTimer, now = Date.now }) {
     let inCall = false;
     let joined = null;
     let assumed = null;
     let confirmed = true;
     let lastSerial = null;
-    // { serial, target, clicks, expected, timer }: expected is what Meet will show once
-    // every click made so far has landed.
+    // { request, serial, target, clicks, expected, timer, unreadable }: `expected` is what
+    // Meet will show once every click made so far has landed.
     let command = null;
+    // A command that arrived while the tab had just become visible, waiting for a fresh read.
+    let queued = null;
+    // What Meet will show once our clicks have all landed, and until when that is expected.
+    let ours = null;
     let reconcileTimer = null;
-    // After giving up, a click of ours may still land; its repaint is not the user's.
-    let quietUntil = 0;
 
     function report(cause) {
       const message = { type: "state", muted: assumed, cause, confirmed, joined };
@@ -47,25 +59,39 @@
       send(message);
     }
 
-    function ack(serial, result) {
-      send({ type: "ack", serial, result });
+    function ack(request, result) {
+      send({ type: "ack", request, result });
     }
 
     function finish(result) {
       if (!command) return;
       if (command.timer !== null) clearTimer(command.timer);
-      ack(command.serial, result);
+      ack(command.request, result);
       command = null;
     }
 
     function drop() {
       if (command && command.timer !== null) clearTimer(command.timer);
       command = null;
+      queued = null;
     }
 
     function stopReconcile() {
       if (reconcileTimer !== null) clearTimer(reconcileTimer);
       reconcileTimer = null;
+    }
+
+    // A change Meet shows that no command is waiting for: ours if it is what our clicks were
+    // to show, else the user's, if it is a mute or follows a real gesture, else something
+    // the app should only observe.
+    function causeOf(real) {
+      if (ours && now() <= ours.until && real === ours.expected) {
+        ours = null;
+        return "command";
+      }
+      ours = null;
+      if (real === true || page.recentGesture()) return "inApp";
+      return "first";
     }
 
     function reconcile() {
@@ -74,23 +100,34 @@
       const real = page.readMuted();
       if (real === null) return;
       confirmed = true;
+      ours = null;
       if (real !== assumed) {
         assumed = real;
         report("first");
       } else {
         report("seen");
       }
+      if (queued) {
+        const { request, serial, target } = queued;
+        queued = null;
+        setMute(request, serial, target);
+      }
+    }
+
+    function armVerify() {
+      if (command.timer !== null) clearTimer(command.timer);
+      command.timer = setTimer(() => {
+        if (command) command.timer = null;
+        resolve(true);
+      }, VERIFY_MS);
     }
 
     function click() {
       if (!page.click()) return finish("noCall");
       command.clicks += 1;
       command.expected = !command.expected;
-      if (command.timer !== null) clearTimer(command.timer);
-      command.timer = setTimer(() => {
-        if (command) command.timer = null;
-        resolve(true);
-      }, VERIFY_MS);
+      ours = { expected: command.expected, until: now() + OWN_CLICK_MS };
+      armVerify();
     }
 
     // Moves the command on from what Meet shows. `timedOut`: a click has had its time to
@@ -105,15 +142,22 @@
         if (assumed !== command.target) {
           if (!page.click()) return finish("noCall");
           command.expected = !command.expected;
+          ours = { expected: command.expected, until: now() + OWN_CLICK_MS };
           assumed = command.expected;
         }
         report("command");
         return finish("unconfirmed");
       }
       const real = page.readMuted();
-      if (real === null) return;
+      if (real === null) {
+        if (!timedOut) return;
+        command.unreadable += 1;
+        if (command.unreadable >= MAX_UNREADABLE) return finish("noCall");
+        return armVerify();
+      }
       if (real === command.expected) {
         // Every click has landed.
+        ours = null;
         assumed = real;
         confirmed = true;
         if (real === command.target) {
@@ -123,17 +167,14 @@
         return click(); // a newer command wants it back
       }
       if (!timedOut) return; // a click is still on its way
-      // The last click did not land.
+      // The last click did not land; a late repaint of it is still ours (see `ours`).
       assumed = real;
       confirmed = true;
       if (real === command.target) {
         report("command");
         return finish("shown");
       }
-      if (command.clicks >= MAX_CLICKS) {
-        quietUntil = now() + VERIFY_MS * 2;
-        return finish("gaveUp");
-      }
+      if (command.clicks >= MAX_CLICKS) return finish("gaveUp");
       command.expected = real;
       click();
     }
@@ -148,6 +189,7 @@
           stopReconcile();
           assumed = null;
           confirmed = true;
+          ours = null;
           send({ type: "left" });
         }
         return;
@@ -170,6 +212,11 @@
           confirmed = false;
           report("seen");
         }
+        if (queued) {
+          const { request, serial, target } = queued;
+          queued = null;
+          setMute(request, serial, target);
+        }
         return;
       }
       if (command) return resolve(false);
@@ -180,64 +227,80 @@
       const real = page.readMuted();
       if (real === null || real === assumed) return;
       assumed = real;
-      report(now() < quietUntil ? "command" : "inApp");
+      report(causeOf(real));
     }
 
     // Moves Meet to `target`: never a blind toggle. Visible, it reads first and clicks only
-    // if Meet shows otherwise, then checks; hidden, it goes by the assumed state.
-    function setMute(serial, target) {
+    // if Meet shows otherwise, then checks; hidden, it goes by the assumed state. `request`
+    // names this request in its acknowledgement; `serial` is the app's command it carries.
+    function setMute(request, serial, target) {
       if (!inCall) {
         lastSerial = serial;
-        return ack(serial, "noCall");
+        return ack(request, "noCall");
       }
       if (command) {
         // A click is on its way: it is accounted for when Meet shows it, then moved on to
         // this target if that differs.
-        ack(command.serial, "superseded");
+        ack(command.request, "superseded");
+        command.request = request;
         command.serial = serial;
         command.target = target;
         lastSerial = serial;
         return resolve(false);
       }
-      if (page.visible() && confirmed) {
+      const visible = page.visible();
+      if (visible && !confirmed) {
+        // Just visible again: Meet has not repainted yet, so this waits for a fresh read.
+        if (queued) ack(queued.request, "superseded");
+        queued = { request, serial, target };
+        lastSerial = serial;
+        if (reconcileTimer === null) reconcileTimer = setTimer(reconcile, RECONCILE_MS);
+        return;
+      }
+      if (visible) {
         const real = page.readMuted();
         if (real === null) {
           lastSerial = serial;
-          return ack(serial, "noCall");
+          return ack(request, "noCall");
         }
         // A change in Meet not reported yet (the page is looked at every second or on a
         // burst of changes) is reported first, as taken before this command.
         if (real !== assumed) {
           assumed = real;
-          report(now() < quietUntil ? "command" : "inApp");
+          report(causeOf(real));
         }
         lastSerial = serial;
         if (real === target) {
           // Nothing to click, but the app hears it under this command.
           report("seen");
-          return ack(serial, "shown");
+          return ack(request, "shown");
         }
-        command = { serial, target, clicks: 0, expected: real, timer: null };
+        command = { request, serial, target, clicks: 0, expected: real, timer: null, unreadable: 0 };
         return click();
       }
       lastSerial = serial;
       if (assumed !== target) {
-        if (!page.click()) return ack(serial, "noCall");
+        if (!page.click()) return ack(request, "noCall");
         assumed = target;
+        ours = { expected: target, until: now() + OWN_CLICK_MS };
       }
       confirmed = false;
       report("command");
-      ack(serial, "unconfirmed");
+      ack(request, "unconfirmed");
     }
 
-    function cancel(serial) {
-      if (command && command.serial === serial) drop();
+    function cancel(request) {
+      if (command && command.request === request) {
+        if (command.timer !== null) clearTimer(command.timer);
+        command = null;
+      }
+      if (queued && queued.request === request) queued = null;
     }
 
     // What Meet shows, for a question the app is deciding. Only what was read counts.
     function check(id) {
       let reading = "unknown";
-      if (command) reading = "pressing";
+      if (command || queued) reading = "pressing";
       else if (inCall && confirmed && page.visible()) {
         const real = page.readMuted();
         if (real !== null) reading = real ? "muted" : "live";
@@ -259,9 +322,9 @@
 
     return {
       evaluate, setMute, cancel, check, resync, disconnected,
-      get state() { return { inCall, joined, assumed, confirmed, command, lastSerial }; },
+      get state() { return { inCall, joined, assumed, confirmed, command, queued, lastSerial }; },
     };
   }
 
-  root.SimpleMuteMeet = { pickMic, createController, VERIFY_MS, MAX_CLICKS, RECONCILE_MS };
+  root.SimpleMuteMeet = { pickMic, createController, VERIFY_MS, MAX_CLICKS, RECONCILE_MS, OWN_CLICK_MS };
 })(globalThis);
