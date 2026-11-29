@@ -48,7 +48,7 @@ final class BrowserSessionsTests: XCTestCase {
 
     func testATabJoiningIsAFirstReading() {
         XCTAssertEqual(sessions.state(a, muted: false, cause: .first, confirmed: true),
-                       [.changed(muted: false, first: true), .seen(muted: false)])
+                       [.seen(muted: false), .changed(muted: false, first: true)])
         XCTAssertEqual(sessions.current, a)
     }
 
@@ -56,7 +56,7 @@ final class BrowserSessionsTests: XCTestCase {
     /// reading: one never heard from is still a tab joining.
     func testAnUnknownTabsChangeIsAFirstReading() {
         XCTAssertEqual(sessions.state(a, muted: true, cause: .inApp, confirmed: true),
-                       [.changed(muted: true, first: true), .seen(muted: true)])
+                       [.seen(muted: true), .changed(muted: true, first: true)])
     }
 
     func testOnlyTheNewestTabsChangesAreFollowed() {
@@ -65,7 +65,7 @@ final class BrowserSessionsTests: XCTestCase {
         XCTAssertEqual(sessions.current, b)
         XCTAssertEqual(sessions.state(a, muted: true, cause: .inApp, confirmed: true), [], "a keeps its own mute")
         XCTAssertEqual(sessions.state(b, muted: true, cause: .inApp, confirmed: true),
-                       [.changed(muted: true, first: false), .seen(muted: true)])
+                       [.seen(muted: true), .changed(muted: true, first: false)])
     }
 
     func testACommandTakingEffectIsSeenNotAChange() {
@@ -79,7 +79,7 @@ final class BrowserSessionsTests: XCTestCase {
     func testLeavingHandsOverThenEnds() {
         _ = sessions.state(a, muted: true, cause: .first, confirmed: true)
         _ = sessions.state(b, muted: false, cause: .first, confirmed: true)
-        XCTAssertEqual(sessions.remove(b), [.changed(muted: true, first: true), .seen(muted: true)])
+        XCTAssertEqual(sessions.remove(b), [.seen(muted: true), .changed(muted: true, first: true)])
         XCTAssertEqual(sessions.remove(b), [], "gone already")
         XCTAssertEqual(sessions.remove(a), [.seen(muted: nil)])
         XCTAssertTrue(sessions.isEmpty)
@@ -95,7 +95,7 @@ final class BrowserSessionsTests: XCTestCase {
     func testABrowserDisconnectingTakesItsTabs() {
         _ = sessions.state(a, muted: false, cause: .first, confirmed: true)
         _ = sessions.state(c, muted: true, cause: .first, confirmed: true)
-        XCTAssertEqual(sessions.removeConnection(2), [.changed(muted: false, first: true), .seen(muted: false)])
+        XCTAssertEqual(sessions.removeConnection(2), [.seen(muted: false), .changed(muted: false, first: true)])
         XCTAssertEqual(sessions.removeConnection(1), [.seen(muted: nil)])
     }
 }

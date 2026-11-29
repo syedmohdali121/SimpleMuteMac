@@ -118,12 +118,13 @@ final class BrowserSyncAdapter: MeetingSyncAdapter {
     func startWatching(serial latest: Int, call: Int) {
         guard !watching else { return }
         watching = true
+        Log.write("meet: watching (call \(call))")
         serial = max(serial, latest)
         self.call = call
         reported = nil
         // A tab already in a meeting when the microphone opens starts from a first reading.
         if let state = sessions.currentState {
-            handle([.changed(muted: state.muted, first: true), .seen(muted: state.muted)])
+            handle([.seen(muted: state.muted), .changed(muted: state.muted, first: true)])
         }
     }
 
@@ -189,7 +190,10 @@ final class BrowserSyncAdapter: MeetingSyncAdapter {
     }
 
     private func handle(_ events: [BrowserSessions.Event]) {
-        guard watching else { return }
+        guard watching else {
+            if !events.isEmpty { Log.write("meet: not watching (no call), reading kept for when one starts") }
+            return
+        }
         for event in events {
             switch event {
             case .changed(let muted, let first):

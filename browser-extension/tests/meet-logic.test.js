@@ -200,3 +200,16 @@ test("resync reports the state again as a first reading", () => {
   h.controller.resync();
   assert.deepEqual(h.take(), [{ type: "state", muted: true, cause: "first", confirmed: true }]);
 });
+
+test("a change in Meet not reported yet is reported before a command finds it", () => {
+  const h = harness();
+  h.controller.evaluate();
+  h.take();
+  h.page.real = h.page.shown = true; // Meet muted itself just after joining
+  h.controller.setMute(1, true);
+  assert.equal(h.page.clicks, 0);
+  assert.deepEqual(h.take(), [
+    { type: "state", muted: true, cause: "inApp", confirmed: true },
+    { type: "ack", serial: 1, result: "shown" },
+  ]);
+});

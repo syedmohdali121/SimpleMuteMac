@@ -135,7 +135,12 @@
       if (page.visible() && confirmed) {
         const real = page.readMuted();
         if (real === null) return send({ type: "ack", serial, result: "noCall" });
-        assumed = real;
+        // A change in Meet not reported yet (the page is looked at every second or on a
+        // burst of changes) is reported before the command, or the app never hears of it.
+        if (real !== assumed) {
+          assumed = real;
+          report("inApp");
+        }
         if (real === target) return send({ type: "ack", serial, result: "shown" });
         command = { serial, target, clicks: 0, timer: null };
         return clickAndVerify();

@@ -36,6 +36,7 @@ chrome.runtime.onMessage.addListener((message, _sender, reply) => {
 });
 
 function connect() {
+  if (port) return;
   try {
     port = chrome.runtime.connectNative(HOST);
   } catch (error) {
@@ -96,4 +97,9 @@ function onMessage(message) {
   }
 }
 
+// A Manifest V3 worker only runs when an event wakes it: these wake it when the browser
+// starts and when the extension is installed or updated, so it connects without waiting
+// for a Meet tab. Whatever woke it, connecting at the top level covers the rest.
+chrome.runtime.onStartup.addListener(connect);
+chrome.runtime.onInstalled.addListener(connect);
 connect();

@@ -13,7 +13,8 @@ public struct BrowserSessions: Sendable {
         }
     }
 
-    /// What the coordinator should hear, in order.
+    /// What the coordinator should hear, in order: what is seen before what changed, as the
+    /// app adapters report them.
     public enum Event: Equatable, Sendable {
         /// What the tab kept in step shows, or nil once no tab is in a meeting.
         case seen(muted: Bool?)
@@ -50,7 +51,7 @@ public struct BrowserSessions: Sendable {
             // A tab never heard from is a tab that joined, whatever it says caused it.
             sessions[tab] = Session(muted: muted, confirmed: confirmed, order: nextOrder)
             nextOrder += 1
-            return [.changed(muted: muted, first: true), .seen(muted: muted)]
+            return [.seen(muted: muted), .changed(muted: muted, first: true)]
         }
         let wasCurrent = current == tab
         let changed = session.muted != muted
@@ -60,9 +61,9 @@ public struct BrowserSessions: Sendable {
         guard wasCurrent else { return [] }
         switch cause {
         case .inApp:
-            return changed ? [.changed(muted: muted, first: false), .seen(muted: muted)] : [.seen(muted: muted)]
+            return changed ? [.seen(muted: muted), .changed(muted: muted, first: false)] : [.seen(muted: muted)]
         case .first:
-            return [.changed(muted: muted, first: true), .seen(muted: muted)]
+            return [.seen(muted: muted), .changed(muted: muted, first: true)]
         case .command:
             return [.seen(muted: muted)]
         }
@@ -86,6 +87,6 @@ public struct BrowserSessions: Sendable {
     /// state, read as a first reading, or no tab is in a meeting.
     private func handOver() -> [Event] {
         guard let next = current.flatMap({ sessions[$0] }) else { return [.seen(muted: nil)] }
-        return [.changed(muted: next.muted, first: true), .seen(muted: next.muted)]
+        return [.seen(muted: next.muted), .changed(muted: next.muted, first: true)]
     }
 }
