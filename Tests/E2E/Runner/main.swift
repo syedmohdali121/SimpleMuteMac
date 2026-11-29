@@ -1,0 +1,67 @@
+import Foundation
+
+// SimpleMuteE2E [--quick] [--keep-app] [--list] [scenario ...]
+// Drives a running (or freshly launched) --e2e build of SimpleMuteMac and checks what it
+// does from outside: the device's mute, the audio that arrives, the app's own state.
+let args = Array(CommandLine.arguments.dropFirst())
+let quick = args.contains("--quick")
+let keepApp = args.contains("--keep-app")
+let names = args.filter { !$0.hasPrefix("--") }
+
+if args.contains("--list") {
+    for s in Scenarios.all { print("\(s.name.padding(toLength: 16, withPad: " ", startingAt: 0)) \(s.summary)") }
+    exit(0)
+}
+if let i = args.firstIndex(of: "--app"), i + 1 < args.count { AppProcess.bundle = args[i + 1] }
+
+let unknown = names.filter { n in !Scenarios.all.contains { $0.name == n } }
+guard unknown.isEmpty else { print("unknown scenario(s): \(unknown.joined(separator: ", ")); see --list"); exit(2) }
+let chosen = names.isEmpty ? Scenarios.all : Scenarios.all.filter { names.contains($0.name) }
+
+setvbuf(stdout, nil, _IOLBF, 0)
+var report = ["SimpleMuteMac e2e \(ISO8601DateFormatter().string(from: Date()))\(quick ? " (quick)" : "")"]
+func say(_ line: String) { print(line); report.append(line) }
+
+do {
+    if AppProcess.running() == nil { _ = try AppProcess.launch() }
+} catch {
+    print("✖ \(error)"); exit(2)
+}
+let originalInput = InputDevice.defaultInput
+var failed = 0, skipped = 0
+for scenario in chosen {
+    let context = Context(quick: quick)
+    context.reset()
+    let mark = AppProcess.logMark()
+    let started = Date()
+    var status = "✔"
+    do {
+        try scenario.run(context)
+        if !context.failures.isEmpty { status = "✖"; failed += 1 }
+    } catch let skip as Skip {
+        status = "–"; skipped += 1
+        context.note("skipped: \(skip.reason)")
+    } catch {
+        status = "✖"; failed += 1
+        context.expect(false, "\(error)")
+    }
+    context.reset()
+    if !context.latencies.isEmpty {
+        context.note("sound stopped " + context.latencies.map { String(format: "%.0f", $0 * 1000) }.joined(separator: ", ") + " ms after each mute")
+    }
+    say(String(format: "%@ %@ (%.1f s) — %@", status, scenario.name, Date().timeIntervalSince(started), scenario.summary))
+    for note in context.notes { say("    · \(note)") }
+    for failure in context.failures { say("    ✖ \(failure)") }
+    if status == "✖" {
+        for line in AppProcess.logSince(mark).suffix(25) { report.append("      | \(line)") }
+    }
+}
+if let originalInput, InputDevice.defaultInput?.uid != originalInput.uid { _ = InputDevice.setDefaultInput(originalInput) }
+say("\(chosen.count - failed - skipped) passed, \(failed) failed, \(skipped) skipped")
+
+if !keepApp, let state = AppProcess.running() { _ = AppProcess.signal(state.pid, SIGTERM) }
+let out = URL(fileURLWithPath: "dist/e2e/report.txt")
+try? FileManager.default.createDirectory(at: out.deletingLastPathComponent(), withIntermediateDirectories: true)
+try? (report.joined(separator: "\n") + "\n").write(to: out, atomically: true, encoding: .utf8)
+print("report: \(out.path)")
+exit(failed == 0 ? 0 : 1)

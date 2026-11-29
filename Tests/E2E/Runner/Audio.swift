@@ -1,0 +1,138 @@
+import AVFoundation
+import CoreAudio
+import Foundation
+
+/// The Mac's input devices, read and written straight through CoreAudio: what the app did,
+/// seen from outside it.
+struct InputDevice: CustomStringConvertible {
+    let id: AudioObjectID
+    let uid: String
+    let name: String
+    var description: String { name }
+
+    static func all() -> [InputDevice] {
+        var address = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyDevices,
+                                                 mScope: kAudioObjectPropertyScopeGlobal,
+                                                 mElement: kAudioObjectPropertyElementMain)
+        var size: UInt32 = 0
+        AudioObjectGetPropertyDataSize(AudioObjectID(kAudioObjectSystemObject), &address, 0, nil, &size)
+        var ids = [AudioObjectID](repeating: 0, count: Int(size) / MemoryLayout<AudioObjectID>.size)
+        AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &address, 0, nil, &size, &ids)
+        return ids.compactMap { id in
+            var streams = AudioObjectPropertyAddress(mSelector: kAudioDevicePropertyStreams,
+                                                     mScope: kAudioDevicePropertyScopeInput,
+                                                     mElement: kAudioObjectPropertyElementMain)
+            var streamSize: UInt32 = 0
+            AudioObjectGetPropertyDataSize(id, &streams, 0, nil, &streamSize)
+            guard streamSize > 0, let uid = string(id, kAudioDevicePropertyDeviceUID),
+                  let name = string(id, kAudioObjectPropertyName) else { return nil }
+            return InputDevice(id: id, uid: uid, name: name)
+        }
+    }
+
+    static func named(uid: String) -> InputDevice? { all().first { $0.uid == uid } }
+
+    static var defaultInput: InputDevice? {
+        get {
+            var address = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyDefaultInputDevice,
+                                                     mScope: kAudioObjectPropertyScopeGlobal,
+                                                     mElement: kAudioObjectPropertyElementMain)
+            var id = AudioObjectID(0)
+            var size = UInt32(MemoryLayout<AudioObjectID>.size)
+            AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &address, 0, nil, &size, &id)
+            return all().first { $0.id == id }
+        }
+    }
+
+    static func setDefaultInput(_ device: InputDevice) -> Bool {
+        var address = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyDefaultInputDevice,
+                                                 mScope: kAudioObjectPropertyScopeGlobal,
+                                                 mElement: kAudioObjectPropertyElementMain)
+        var id = device.id
+        return AudioObjectSetPropertyData(AudioObjectID(kAudioObjectSystemObject), &address, 0, nil,
+                                          UInt32(MemoryLayout<AudioObjectID>.size), &id) == noErr
+    }
+
+    private static func string(_ id: AudioObjectID, _ selector: AudioObjectPropertySelector) -> String? {
+        var address = AudioObjectPropertyAddress(mSelector: selector, mScope: kAudioObjectPropertyScopeGlobal,
+                                                 mElement: kAudioObjectPropertyElementMain)
+        var value: Unmanaged<CFString>?
+        var size = UInt32(MemoryLayout<Unmanaged<CFString>?>.size)
+        guard AudioObjectGetPropertyData(id, &address, 0, nil, &size, &value) == noErr, let value else { return nil }
+        return value.takeRetainedValue() as String
+    }
+
+    private var muteAddress: AudioObjectPropertyAddress {
+        AudioObjectPropertyAddress(mSelector: kAudioDevicePropertyMute, mScope: kAudioDevicePropertyScopeInput,
+                                   mElement: kAudioObjectPropertyElementMain)
+    }
+
+    /// nil: the device has no mute.
+    var muted: Bool? {
+        var address = muteAddress
+        var value: UInt32 = 0
+        var size = UInt32(MemoryLayout<UInt32>.size)
+        guard AudioObjectGetPropertyData(id, &address, 0, nil, &size, &value) == noErr else { return nil }
+        return value != 0
+    }
+
+    /// Something other than SimpleMuteMac changing the device's mute.
+    func setMuted(_ muted: Bool) -> Bool {
+        var address = muteAddress
+        var value: UInt32 = muted ? 1 : 0
+        return AudioObjectSetPropertyData(id, &address, 0, nil, UInt32(MemoryLayout<UInt32>.size), &value) == noErr
+    }
+}
+
+/// Records from the default input, as a meeting app would, and measures what actually
+/// arrives: the proof that a mute is silence, not just a flag.
+final class Capture {
+    private let engine = AVAudioEngine()
+    private let lock = NSLock()
+    private var peak: Float = 0
+    private var buffers = 0
+    /// Each buffer's arrival and loudest sample, since `mark()`.
+    private var trace: [(at: Date, peak: Float)] = []
+    let device: InputDevice?
+
+    init() throws {
+        device = InputDevice.defaultInput
+        let input = engine.inputNode
+        input.installTap(onBus: 0, bufferSize: 1024, format: input.outputFormat(forBus: 0)) { [weak self] buffer, _ in
+            guard let self, let data = buffer.floatChannelData?[0] else { return }
+            var local: Float = 0
+            for i in 0..<Int(buffer.frameLength) { local = max(local, abs(data[i])) }
+            self.lock.lock()
+            self.peak = max(self.peak, local); self.buffers += 1
+            if self.trace.count < 2000 { self.trace.append((Date(), local)) }
+            self.lock.unlock()
+        }
+        try engine.start()
+    }
+
+    func stop() {
+        engine.inputNode.removeTap(onBus: 0)
+        engine.stop()
+    }
+
+    /// The loudest sample over the next `seconds`, and whether any audio arrived at all.
+    func peak(over seconds: TimeInterval) -> (peak: Float, buffers: Int) {
+        lock.lock(); peak = 0; buffers = 0; lock.unlock()
+        Thread.sleep(forTimeInterval: seconds)
+        lock.lock(); defer { lock.unlock() }
+        return (peak, buffers)
+    }
+
+    /// How long after `since` sound kept arriving, over the next `seconds`: audio already
+    /// captured when the mute lands is still on its way. nil: no audio arrived at all.
+    func silence(since: Date, watching seconds: TimeInterval) -> (lastSound: TimeInterval, buffers: Int)? {
+        lock.lock(); trace = []; lock.unlock()
+        Thread.sleep(forTimeInterval: max(0, since.addingTimeInterval(seconds).timeIntervalSinceNow))
+        lock.lock(); defer { lock.unlock() }
+        guard !trace.isEmpty else { return nil }
+        let loud = trace.filter { $0.peak >= 0.00001 }.map { $0.at.timeIntervalSince(since) }
+        return (loud.max() ?? 0, trace.count)
+    }
+
+    deinit { stop() }
+}

@@ -155,7 +155,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // otherwise show nothing at all. A launch at login is meant to be silent. The
         // first manual launch shows the welcome instead, which also asks about Teams
         // sync: Accessibility is no longer requested on its own at launch.
-        if WelcomeGate.shouldShow(launchedAtLogin: atLogin, welcomeSeen: Settings.welcomeSeen) {
+        if TestHook.isActive {
+            // Launched by the end-to-end harness: nothing on screen to get in its way.
+        } else if WelcomeGate.shouldShow(launchedAtLogin: atLogin, welcomeSeen: Settings.welcomeSeen) {
             showWelcome()
         } else if !atLogin {
             openSettings()
@@ -1256,6 +1258,9 @@ extension AppDelegate {
             "visible": state.isVisible, "summary": state.summary, "synced": state.isSynced,
             "platform": state.activePlatformName ?? "", "shortcutRegistered": shortcutRegistered,
             "trusted": AX.isTrusted, "devices": devices,
+            "shortcut": ["keyCode": shortcut.keyCode, "modifiers": shortcut.modifiers],
+            "singleKey": Settings.singleKey?.rawValue ?? "", "holdToTalk": Settings.holdToTalk,
+            "pid": ProcessInfo.processInfo.processIdentifier,
         ]
     }
 }

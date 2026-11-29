@@ -1,14 +1,20 @@
-#if E2E
 import Foundation
+
+#if !E2E
+enum TestHook {
+    static let isActive = false
+}
+#else
 
 /// The end-to-end harness's way in: compiled only into `./build.sh --e2e`, and listening only
 /// when launched with `SIMPLEMUTE_E2E=1`. One JSON command per connection, one JSON reply,
 /// on a socket in this user's temporary folder that only this user can open.
 enum TestHook {
     static var socketPath: String { NSTemporaryDirectory() + "simplemute-e2e.sock" }
+    static let isActive = ProcessInfo.processInfo.environment["SIMPLEMUTE_E2E"] == "1"
 
     static func start(_ handle: @escaping ([String: Any]) -> [String: Any]) {
-        guard ProcessInfo.processInfo.environment["SIMPLEMUTE_E2E"] == "1" else { return }
+        guard isActive else { return }
         let path = socketPath
         unlink(path)
         let fd = socket(AF_UNIX, SOCK_STREAM, 0)

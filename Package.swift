@@ -12,6 +12,9 @@ let package = Package(
         // The browser's native-messaging host: relays the extension to the running app.
         .executableTarget(name: "SimpleMuteBridge", dependencies: ["SimpleMuteCore"],
                           path: "Sources/SimpleMuteBridge"),
+        // The end-to-end harness (./e2e.sh): drives a --e2e build of the app on this Mac.
+        // Never bundled; it needs a microphone, so CI does not run it.
+        .executableTarget(name: "SimpleMuteE2E", dependencies: ["SimpleMuteCore"], path: "Tests/E2E/Runner"),
         .testTarget(name: "SimpleMuteCoreTests", dependencies: ["SimpleMuteCore"],
                     path: "Tests/SimpleMuteCoreTests"),
     ]
