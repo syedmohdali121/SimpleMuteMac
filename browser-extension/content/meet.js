@@ -35,7 +35,7 @@
     if (mic && onTheMic(mic, event)) gesture = { at: performance.now(), from: muted() };
   }, { capture: true, passive: true });
   window.addEventListener("keydown", (event) => {
-    if (event.isTrusted && event.metaKey && !event.ctrlKey && !event.altKey && event.key.toLowerCase() === "d") {
+    if (event.isTrusted && event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey && event.key.toLowerCase() === "d") {
       gesture = { at: performance.now(), from: muted() };
     }
   }, { capture: true, passive: true });

@@ -365,6 +365,11 @@ public struct SyncCoordinator {
                 return .unmuteRefused("microphone opened from outside while \(name) shows live, but "
                                       + "another meeting app is in a meeting; the mute stands", apps: live)
             }
+            // Its live says nothing about the device: a page script can set Meet's.
+            guard app.vouchesForDevice else {
+                return .unmuteRefused("microphone opened from outside; \(name) shows live but does not "
+                                      + "follow the device, the mute stands", apps: [app])
+            }
             guard mutedAt[app] == self.serial else {
                 return .unmuteRefused("microphone opened from outside; \(name) shows live but was not "
                                       + "seen muted since the last command, the mute stands", apps: [app])

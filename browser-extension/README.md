@@ -34,7 +34,12 @@ Meet tab (content/meet.js) ⇄ service worker (background.js)
   is reported as an observation, which the app answers by muting Meet back to a muted
   microphone. A change to muted is always followed. A late click of the extension's own
   that lands against the newest command is clicked back. With more than one button
-  labelled as the microphone, none is used.
+  labelled as the microphone, none is used. **Accepted risk:** a hostile script on the
+  page can redress it (a transparent real button kept under the pointer) so that a click
+  meant for something else is a trusted click on the microphone; that unmute is followed.
+  Making Meet mute-only closes it, but was rejected as too costly for normal use. A device
+  mute taken off from outside is never reopened on Meet's say-so (its live does not vouch
+  for the device).
 - **Protocol** (JSON, version 2; parsed strictly in `SimpleMuteCore/BridgeProtocol.swift`;
   an extension speaking another version is shown in Settings as needing a reload):
   - extension → app: `hello`; `state` (a tab's mute, with its join time and the serial of

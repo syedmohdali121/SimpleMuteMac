@@ -339,8 +339,11 @@ there, and so can another extension allowed onto `meet.google.com`. So an unmute
 Meet is only taken as yours right after you click Meet's own microphone button or press
 ⌘D, which no script can fake. Anything else that turns Meet live, Meet's "You're muted"
 pop-up included, is answered by muting Meet back to match a muted microphone: unmute with
-the microphone button, ⌘D or SimpleMuteMac's shortcut instead. A mute seen in Meet is always followed: muting cannot expose
-you. A program already running as you could start the relay itself, but it could just as
+the microphone button, ⌘D or SimpleMuteMac's shortcut instead. A mute seen in Meet is
+always followed: muting cannot expose you. One limit remains: a script on the Meet page
+that sets out to do so can disguise the page so that a click you meant for something
+else lands on Meet's microphone button, and that unmute is followed. Only allow
+extensions you trust onto `meet.google.com`. A program already running as you could start the relay itself, but it could just as
 well mute or unmute the microphone directly, so the bridge adds no way in.
 
 ### What if I am in calls in two of these apps at once?
