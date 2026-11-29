@@ -10,10 +10,12 @@
 // - A click of ours is accounted for until Meet shows it, whatever happens to the command
 //   that made it: its repaint is filed as a command, never as the user.
 // - A change to live counts as the user's only right after a real gesture on Meet's
-//   microphone control: a trusted click on that button or ⌘D, which scripts cannot fake
-//   (content/meet.js), used once. Otherwise it is an observation, which the app answers by
-//   muting Meet back to a muted microphone. A change to muted is always followed: muting
-//   cannot expose anyone.
+//   microphone control, made while Meet showed muted: a trusted click on that button or
+//   ⌘D, which scripts cannot fake (content/meet.js). The next change, either way, uses it
+//   up. Otherwise a change to live is an observation, which the app answers by muting Meet
+//   back to a muted microphone. A change to muted is always followed: muting cannot
+//   expose anyone.
+// - A click of ours that lands against the newest command is clicked back, not followed.
 // - Every state carries the serial of the last command this tab was given, so the app can
 //   tell a reading taken before a newer command from one taken after.
 (function (root) {
@@ -39,8 +41,8 @@
   }
 
   // page: { inCall(), visible(), readMuted() -> true | false | null, click() -> bool,
-  //         takeGesture() -> bool: whether the user just acted on the microphone control,
-  //         true at most once per gesture }
+  //         takeGesture(toMuted) -> bool: whether the user just acted on the microphone
+  //         control to move it this way; uses up the gesture either way }
   // send(message): to the service worker. setTimer / clearTimer: setTimeout / clearTimeout.
   // now(): milliseconds.
   function createController({ page, send, setTimer, clearTimer, now = Date.now }) {
@@ -56,6 +58,8 @@
     let queued = null;
     // What Meet will show once our clicks have all landed, and until when that is expected.
     let ours = null;
+    // The newest command's target: what Meet should show.
+    let lastTarget = null;
     let reconcileTimer = null;
 
     function report(cause) {
@@ -71,7 +75,8 @@
     function finish(result) {
       if (!command) return;
       if (command.timer !== null) clearTimer(command.timer);
-      ack(command.request, result);
+      // A correction of our own (request null) answers nobody.
+      if (command.request !== null) ack(command.request, result);
       command = null;
     }
 
@@ -86,17 +91,29 @@
       reconcileTimer = null;
     }
 
-    // A change Meet shows that no command is waiting for: ours if it is what our clicks were
-    // to show, else the user's, if it is a mute or follows a real gesture, else something
-    // the app should only observe.
+    // A change Meet shows that no command is waiting for: the user's, if it follows their
+    // real gesture toward it; else ours, if it is what our clicks were to show (clicked
+    // back if the newest command wants otherwise); else the user's if it is a mute, else
+    // something the app should only observe.
     function causeOf(real) {
+      if (page.takeGesture(real)) {
+        ours = null;
+        return "inApp";
+      }
       if (ours && now() <= ours.until && real === ours.expected) {
         ours = null;
+        correct(real);
         return "command";
       }
       ours = null;
-      if (real === true || page.takeGesture()) return "inApp";
-      return "first";
+      return real ? "inApp" : "first";
+    }
+
+    // A late click of ours put Meet where the newest command did not ask: back it goes.
+    function correct(real) {
+      if (command || queued || lastTarget === null || real === lastTarget) return;
+      command = { request: null, serial: lastSerial, target: lastTarget, clicks: 0, expected: real, timer: null, unreadable: 0 };
+      click();
     }
 
     function reconcile() {
@@ -111,6 +128,7 @@
       if (real !== assumed) {
         assumed = real;
         report(landed ? "command" : "first");
+        if (landed) correct(real);
       } else {
         report("seen");
       }
@@ -192,6 +210,7 @@
         if (inCall) {
           inCall = false;
           joined = null;
+          lastTarget = null;
           drop();
           stopReconcile();
           assumed = null;
@@ -246,10 +265,7 @@
         ack(queued.request, "superseded");
         queued = null;
       }
-      // An old click of ours, from a command already over, toward the other state is no
-      // longer what anyone wants: if it lands now, that shows as it is, not as ours. (Clicks
-      // of a command still on its way stay ours: it is retargeted below.)
-      if (!command && ours && ours.expected !== target) ours = null;
+      lastTarget = target;
       if (!inCall) {
         lastSerial = serial;
         return ack(request, "noCall");
@@ -257,7 +273,7 @@
       if (command) {
         // A click is on its way: it is accounted for when Meet shows it, then moved on to
         // this target if that differs.
-        ack(command.request, "superseded");
+        if (command.request !== null) ack(command.request, "superseded");
         command.request = request;
         command.serial = serial;
         command.target = target;
@@ -309,7 +325,11 @@
         if (command.timer !== null) clearTimer(command.timer);
         command = null;
       }
-      if (queued && queued.request === request) queued = null;
+      if (queued && queued.request === request) {
+        // The app counts it as sent: readings from now on are filed under it.
+        lastSerial = queued.serial;
+        queued = null;
+      }
     }
 
     // What Meet shows, for a question the app is deciding. Only what was read counts.
