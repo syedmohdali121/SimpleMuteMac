@@ -8,6 +8,38 @@
   const leaveButton = () =>
     [...document.querySelectorAll("button[aria-label]")].find((el) => /leave call/i.test(el.getAttribute("aria-label")));
 
+  // The user acting on the microphone control itself: a completed, real click on Meet's
+  // microphone button, or ⌘D. Only the browser marks an event trusted; another extension's
+  // or the page's own scripts cannot fake one. It remembers what Meet showed at that moment,
+  // and only authorises the change away from that, by the next change, within a moment.
+  const GESTURE_MS = 1000;
+  let gesture = null; // { at, from }
+  const muted = () => {
+    const value = micButton()?.getAttribute("data-is-muted");
+    return value === "true" ? true : value === "false" ? false : null;
+  };
+  // The button itself, seen and under the pointer: a full-page, transparent or covered
+  // look-alike must not turn some other click into one "on the mic".
+  const onTheMic = (mic, event) => {
+    const r = mic.getBoundingClientRect();
+    if (r.width < 16 || r.height < 16 || r.width > 200 || r.height > 200) return false;
+    const style = getComputedStyle(mic);
+    if (style.visibility !== "visible" || Number(style.opacity) < 0.9) return false;
+    const hit = document.elementFromPoint(event.clientX, event.clientY);
+    return Boolean(hit && mic.contains(hit) && event.composedPath().includes(mic));
+  };
+  // Capture phase on window: seen before Meet acts on it, so `muted()` is what it showed.
+  window.addEventListener("click", (event) => {
+    if (!event.isTrusted) return;
+    const mic = micButton();
+    if (mic && onTheMic(mic, event)) gesture = { at: performance.now(), from: muted() };
+  }, { capture: true, passive: true });
+  window.addEventListener("keydown", (event) => {
+    if (event.isTrusted && event.metaKey && !event.ctrlKey && !event.altKey && event.key.toLowerCase() === "d") {
+      gesture = { at: performance.now(), from: muted() };
+    }
+  }, { capture: true, passive: true });
+
   const page = {
     // The pre-join screen has the same microphone button, but no Leave call.
     inCall: () => Boolean(leaveButton() && micButton()),
@@ -15,6 +47,11 @@
     readMuted: () => {
       const value = micButton()?.getAttribute("data-is-muted");
       return value === "true" ? true : value === "false" ? false : null;
+    },
+    takeGesture: (toMuted) => {
+      const ok = gesture !== null && performance.now() - gesture.at <= GESTURE_MS && gesture.from === !toMuted;
+      gesture = null;
+      return ok;
     },
     click: () => {
       const button = micButton();

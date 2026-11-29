@@ -9,12 +9,12 @@
 // Three rules keep a reading from opening the microphone when the user did not ask:
 // - A click of ours is accounted for until Meet shows it, whatever happens to the command
 //   that made it: its repaint is filed as a command, never as the user.
-// - Meet can mute the microphone, never unmute it. Anything that can script the page (Meet
-//   itself, another extension allowed on it) can press or redraw its button, and nothing in
-//   the page can prove a person meant it (security review, Phase 4a). So a change to live
-//   is only an observation, which the app answers by muting Meet back to a muted
-//   microphone; a change to muted is followed, since muting cannot expose anyone. The user
-//   unmutes with SimpleMuteMac, which unmutes Meet too.
+// - A change to live counts as the user's only right after a real gesture on Meet's
+//   microphone control, made while Meet showed muted: a trusted click on that button or
+//   ⌘D, which scripts cannot fake (content/meet.js). The next change, either way, uses it
+//   up. Otherwise a change to live is an observation, which the app answers by muting Meet
+//   back to a muted microphone. A change to muted is always followed: muting cannot
+//   expose anyone.
 // - A click of ours that lands against the newest command is clicked back, not followed.
 // - Every state carries the serial of the last command this tab was given, so the app can
 //   tell a reading taken before a newer command from one taken after.
@@ -40,7 +40,9 @@
     return labelled[0] || elements[0] || null;
   }
 
-  // page: { inCall(), visible(), readMuted() -> true | false | null, click() -> bool }
+  // page: { inCall(), visible(), readMuted() -> true | false | null, click() -> bool,
+  //         takeGesture(toMuted) -> bool: whether the user just acted on the microphone
+  //         control to move it this way; uses up the gesture either way }
   // send(message): to the service worker. setTimer / clearTimer: setTimeout / clearTimeout.
   // now(): milliseconds.
   function createController({ page, send, setTimer, clearTimer, now = Date.now }) {
@@ -89,12 +91,12 @@
       reconcileTimer = null;
     }
 
-    // A change Meet shows that no command is waiting for. A mute is followed, whoever made
-    // it: an old mute click of ours landing late is safe to follow too. A change to live is
-    // ours if our clicks were to show it (clicked back if the newest command wants
-    // otherwise), else only observed.
+    // A change Meet shows that no command is waiting for: the user's, if it follows their
+    // real gesture toward it; else ours, if it is what our clicks were to show (clicked
+    // back if the newest command wants otherwise); else the user's if it is a mute, else
+    // something the app should only observe.
     function causeOf(real) {
-      if (real === true) {
+      if (page.takeGesture(real)) {
         ours = null;
         return "inApp";
       }

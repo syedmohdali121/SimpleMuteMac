@@ -66,9 +66,8 @@ The Accessibility API is the remaining way to keep that indicator in sync.
   **Settings › Meeting Apps** (requires Accessibility permission)
 - **Google Meet sync, through a browser extension** — in Edge, Chrome, Brave or Arc, the
   extension presses Meet's own microphone button and follows a mute made in Meet (its
-  button or ⌘D); unmuting is SimpleMuteMac's to do. It talks only to SimpleMuteMac on this
-  Mac, through the browser's native messaging: no network, no open port. See *Does it work
-  with Google Meet?*
+  button or ⌘D). It talks only to SimpleMuteMac on this Mac, through the browser's native
+  messaging: no network, no open port. See *Does it work with Google Meet?*
 - **Follows the meeting app, both ways** — the app is read for as long as the call has the
   microphone open: mute or unmute inside Teams, Zoom or WhatsApp — its button, its own shortcut, a
   headset it listens to — and the microphone follows, instead of the app showing you live
@@ -311,10 +310,8 @@ everywhere else, but WhatsApp's own button is not kept in step.
 Yes, from 0.6.0, with the SimpleMuteMac browser extension in a Chromium browser (tested
 in Microsoft Edge; Chrome, Brave and Arc use the same code). In a meeting, SimpleMuteMac
 tells the extension to mute or unmute, and it presses Meet's microphone button only if
-Meet shows otherwise, then checks Meet followed. A mute made in Meet — its button or ⌘D —
-mutes the microphone too. **An unmute made in Meet does not unmute the microphone:** while
-the microphone is muted, Meet is muted back to match. Unmute with SimpleMuteMac's shortcut
-or menu, which unmutes Meet as well. The pre-join screen is not a meeting.
+Meet shows otherwise, then checks Meet followed. A mute or unmute made in Meet — its
+button or ⌘D — mutes or unmutes the microphone too. The pre-join screen is not a meeting.
 Meet does not react to the device being muted, so a mute made by something else during a
 live Meet call is kept rather than undone.
 
@@ -338,11 +335,13 @@ everywhere else.
 relay for that extension alone, the relay talks only to the SimpleMuteMac in its own app
 bundle, and the app only accepts that relay, run by you. Websites and other extensions
 cannot reach the app. They can, however, press buttons on the Meet page like any script
-there, and so can another extension allowed onto `meet.google.com`, and nothing on the
-page can prove a person meant it. That is why Meet can mute your microphone but never
-unmute it: the worst a script on the page can do is mute you. A program already running as
-you could start the relay itself, but it could just as well mute or unmute the microphone
-directly, so the bridge adds no way in.
+there, and so can another extension allowed onto `meet.google.com`. So an unmute seen in
+Meet is only taken as yours right after you click Meet's own microphone button or press
+⌘D, which no script can fake. Anything else that turns Meet live, Meet's "You're muted"
+pop-up included, is answered by muting Meet back to match a muted microphone: unmute with
+the microphone button, ⌘D or SimpleMuteMac's shortcut instead. A mute seen in Meet is always followed: muting cannot expose
+you. A program already running as you could start the relay itself, but it could just as
+well mute or unmute the microphone directly, so the bridge adds no way in.
 
 ### What if I am in calls in two of these apps at once?
 
