@@ -1,13 +1,14 @@
 /// A meeting app whose own mute is kept in step with the microphone. An app listed here
 /// is only synced once an adapter for it is installed.
 public enum MeetingApp: String, CaseIterable, Codable, Sendable {
-    case teams, zoom, whatsapp
+    case teams, zoom, whatsapp, meet
 
     public var displayName: String {
         switch self {
         case .teams: return "Teams"
         case .zoom: return "Zoom"
         case .whatsapp: return "WhatsApp"
+        case .meet: return "Google Meet"
         }
     }
 
@@ -16,9 +17,17 @@ public enum MeetingApp: String, CaseIterable, Codable, Sendable {
     public var sessionNoun: String { self == .whatsapp ? "call" : "meeting" }
 
     /// Whether the app showing live says anything about a microphone muted by something
-    /// else. WhatsApp neither writes its mute into the device nor reacts to the device's,
-    /// so it shows live whatever happened to the device.
-    public var vouchesForDevice: Bool { self != .whatsapp }
+    /// else. WhatsApp and Google Meet neither write their mute into the device nor react to
+    /// the device's, so they show live whatever happened to the device.
+    public var vouchesForDevice: Bool {
+        switch self {
+        case .teams, .zoom: return true
+        case .whatsapp, .meet: return false
+        }
+    }
+
+    /// Kept in step through the browser extension rather than Accessibility.
+    public var isBrowser: Bool { self == .meet }
 }
 
 /// One look at a meeting app's mute, asked for rather than watched.
@@ -355,6 +364,11 @@ public struct SyncCoordinator {
             if !muted.isEmpty || live.count > 1 || othersInMeeting(than: app) {
                 return .unmuteRefused("microphone opened from outside while \(name) shows live, but "
                                       + "another meeting app is in a meeting; the mute stands", apps: live)
+            }
+            // Its live says nothing about the device: a page script can set Meet's.
+            guard app.vouchesForDevice else {
+                return .unmuteRefused("microphone opened from outside; \(name) shows live but does not "
+                                      + "follow the device, the mute stands", apps: [app])
             }
             guard mutedAt[app] == self.serial else {
                 return .unmuteRefused("microphone opened from outside; \(name) shows live but was not "

@@ -359,12 +359,7 @@ struct MeetingAppsPane: View {
              summary: "SimpleMuteMac presses the app's own Mute button too, so others see you "
                 + "muted, and follows a mute you make inside the app.") {
             Section {
-                ForEach(model.meetingApps, id: \.app) { status in
-                    SettingRow(title: status.app.displayName, caption: caption(status)) {
-                        RowSwitch(title: status.app.displayName, isOn: Binding(
-                            get: { status.enabled }, set: { model.setSync(status.app, $0) }))
-                    }
-                }
+                ForEach(model.meetingApps.filter { !$0.app.isBrowser }, id: \.app) { row($0) }
             } header: {
                 HStack(spacing: 4) {
                     GroupTitle("Apps")
@@ -379,6 +374,39 @@ struct MeetingAppsPane: View {
                 AttentionRow(message: "Needs Accessibility to read and press the apps' Mute buttons.",
                              buttonTitle: "Allow…") { model.requestAccessibility() }
             }
+            Section {
+                ForEach(model.meetingApps.filter(\.app.isBrowser), id: \.app) { row($0) }
+                SettingRow(title: "Browser extension", caption: extensionCaption,
+                           info: "The extension keeps Google Meet's own Mute button in step, in Edge, "
+                               + "Chrome, Brave or Arc. It talks only to SimpleMuteMac on this Mac. "
+                               + "To add it: Install… shows its folder and copies its path; in the browser, "
+                               + "open its Extensions page, turn on Developer mode, choose Load unpacked, "
+                               + "and pick that folder (⌘⇧G, then paste). Once is enough; SimpleMuteMac "
+                               + "updates the folder when it updates, and says here when to reload the "
+                               + "extension. Reload any Meet tab open while you add or reload it. "
+                               + "Meet's English labels are recognised; in another language a meeting "
+                               + "is not detected and only the microphone is muted.") {
+                    Button("Install…") { model.installExtension() }
+                }
+            } header: {
+                GroupTitle("Browser")
+            }
+        }
+    }
+
+    private var extensionCaption: String {
+        let connected = model.browsers.isEmpty ? "Not connected." : "Connected: \(model.browsers.joined(separator: ", "))."
+        guard !model.outdatedBrowsers.isEmpty else { return connected }
+        // Said whether or not any browser is connected: an extension too old to talk to the
+        // app at all is the commonest case after an update.
+        return connected + " An update is ready: reload the extension in \(model.outdatedBrowsers.joined(separator: ", ")), "
+            + "then reload any Meet tab."
+    }
+
+    private func row(_ status: SyncController.AppStatus) -> some View {
+        SettingRow(title: status.app.displayName, caption: caption(status)) {
+            RowSwitch(title: status.app.displayName, isOn: Binding(
+                get: { status.enabled }, set: { model.setSync(status.app, $0) }))
         }
     }
 
@@ -395,6 +423,9 @@ struct MeetingAppsPane: View {
                 + "microphone \(status.shows == true ? "live" : "muted")."
             case nil: return "In a \(noun)."
             }
+        }
+        if status.app.isBrowser {
+            return status.running ? "No \(noun) detected." : "Needs the browser extension, below."
         }
         return status.running ? "Running · no \(noun) detected." : "Not running."
     }

@@ -8,10 +8,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// an SDK lets it start a Live Activity.
     private lazy var presenters: [MuteIndicatorPresenter] = [menuBar]
     private let audio = AudioController()
+    /// The browser extension's way in.
+    private let bridge = BrowserBridge()
+    /// Google Meet, through the extension.
+    private lazy var meet = BrowserSyncAdapter(bridge: bridge)
     /// The meeting apps whose own mute follows the microphone, and back.
-    private let sync = SyncController(
+    private lazy var sync = SyncController(
         adapters: [MuteControlAdapter(TeamsControl()), MuteControlAdapter(ZoomControl()),
-                   MuteControlAdapter(WhatsAppControl())],
+                   MuteControlAdapter(WhatsAppControl()), meet],
         enabled: Settings.syncedApps)
     private let feedback = Feedback()
     private lazy var windows = WindowCoordinator(actions: settingsActions)
@@ -82,6 +86,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     // MARK: - Lifecycle
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        startBrowserBridge()
         // Read first: the launch event is only current while this method runs.
         let atLogin = launchedAsLoginItem
 
@@ -597,6 +602,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         feedback.play(.error)
     }
 
+    // MARK: - Browser bridge
+
+    /// Opens the way in for the browser extension, and registers it with each browser while
+    /// Google Meet sync is on. The socket stays open either way, so turning sync back on
+    /// needs no restart; with sync off no browser can start the relay to reach it.
+    private func startBrowserBridge() {
+        if Settings.syncs(.meet) {
+            NativeHostInstaller.install()
+            BrowserExtensionFiles.refresh()
+        } else {
+            NativeHostInstaller.uninstall()
+        }
+        bridge.onMessage = { [weak self] id, browser, message in
+            self?.meet.received(message, from: id, browser: browser)
+        }
+        bridge.onClose = { [weak self] id in self?.meet.closed(id) }
+        meet.onConnectionsChange = { [weak self] in
+            self?.windows.model.refresh()
+            self?.render()
+        }
+        bridge.start()
+    }
+
     /// Ends the call once nothing has captured for a moment: Teams stops being watched,
     /// and the mute is cleared, whoever set it.
     ///
@@ -987,6 +1015,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             setSync: { [weak self] app, on in
                 Settings.setSyncs(app, on)
                 self?.sync.setEnabled(app, on)
+                if app.isBrowser {
+                    if on {
+                        NativeHostInstaller.install()
+                        BrowserExtensionFiles.refresh()
+                    } else {
+                        NativeHostInstaller.uninstall()
+                        self?.bridge.closeAll()
+                    }
+                }
+            },
+            installExtension: {
+                // A browser first opened after SimpleMuteMac started has no host yet.
+                if Settings.syncs(.meet) { NativeHostInstaller.install() }
+                BrowserExtensionFiles.reveal()
             },
             showWelcome: { [weak self] in self?.showWelcome() },
             openSettings: { [weak self] in self?.openSettings() },
@@ -998,7 +1040,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 return SettingsModel.Status(shortcut: self.shortcut,
                                             shortcutRegistered: self.shortcutRegistered,
                                             singleKeyStatus: self.singleKeyStatus,
-                                            meetingApps: self.sync.status)
+                                            meetingApps: self.sync.status,
+                                            browsers: self.meet.connectedBrowsers,
+                                            outdatedBrowsers: self.meet.outdatedBrowsers)
             })
     }
 

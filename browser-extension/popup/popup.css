@@ -1,0 +1,10 @@
+body { font: 13px -apple-system, BlinkMacSystemFont, sans-serif; margin: 12px; min-width: 240px; color: #1d1d1f; }
+header { display: flex; align-items: center; gap: 8px; font-weight: 600; margin-bottom: 8px; }
+p { margin: 4px 0; }
+.detail { color: #6e6e73; }
+.ok::before { content: "● "; color: #34c759; }
+.off::before { content: "● "; color: #ff9f0a; }
+@media (prefers-color-scheme: dark) {
+  body { background: #1e1e1e; color: #f5f5f7; }
+  .detail { color: #a1a1a6; }
+}

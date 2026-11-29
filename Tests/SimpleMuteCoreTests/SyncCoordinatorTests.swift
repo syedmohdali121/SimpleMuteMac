@@ -198,6 +198,18 @@ final class SyncCoordinatorTests: XCTestCase {
                                from: .teams))
     }
 
+    func testReopenedWhileMutedNeverFollowsAnAppWhoseLiveSaysNothingOfTheDevice() {
+        for app in [MeetingApp.meet, .whatsapp] {
+            sync = SyncCoordinator()
+            sync.callStarted()
+            mutedByShortcut([app])
+            sync.seen(app, muted: false, call: sync.call)
+            guard case .unmuteRefused(_, apps: [app]) = decide(.reopenedWhileMuted, [app: .live], mic: true) else {
+                return XCTFail("\(app)'s live must not open a microphone the device reset unmuted")
+            }
+        }
+    }
+
     func testReopenedWhileMutedWithALoneLiveKeepsTheMuteAndMutesTheApp() {
         sync.callStarted()
         sync.seen(.teams, muted: false, call: sync.call)

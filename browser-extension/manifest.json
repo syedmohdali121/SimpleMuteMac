@@ -1,0 +1,38 @@
+{
+  "manifest_version": 3,
+  "name": "SimpleMuteMac",
+  "version": "0.6.0",
+  "description": "Keeps Google Meet's mute in step with SimpleMuteMac, the macOS microphone mute app. Talks only to the app on this Mac.",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAuLlg1dL2wgpyVYIJbQejT1AX7QUCHY1YdtNSjOckf8QXq55rRMZRa1I/ApHACDb444AB82TF1XwOI/r2EwEBB/8B3hTHh/YAm29Or7ysJ/sziS6TD5sp7kSrl1ykVULDx7CiCbgI74AOmei/0Mbnut+rzRtohbhv/dAZBOWe/vDfYSZnVAbik/lMuk25zBo6JPH/DMjwA7w5poKt45URSgejBx1TLx6YBMwhxet+ou637nqLZ+gcFassSYVZ5IsNHpQ/N/Vcs1BIs4jtm1hz5IyfTuWyNhAB7bTbgBWtN6Foi5mYWhc+Vn+D2fD4Ief5WTNBi+66Yx6sbu9D457pfwIDAQAB",
+  "minimum_chrome_version": "116",
+  "icons": {
+    "16": "icons/icon-16.png",
+    "32": "icons/icon-32.png",
+    "48": "icons/icon-48.png",
+    "128": "icons/icon-128.png"
+  },
+  "permissions": [
+    "nativeMessaging",
+    "alarms"
+  ],
+  "action": {
+    "default_popup": "popup/popup.html",
+    "default_title": "SimpleMuteMac"
+  },
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://meet.google.com/*"
+      ],
+      "js": [
+        "lib/meet-logic.js",
+        "content/meet.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ]
+}
