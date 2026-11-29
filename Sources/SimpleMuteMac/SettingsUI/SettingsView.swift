@@ -382,7 +382,10 @@ struct MeetingAppsPane: View {
                                + "To add it: Install… shows its folder and copies its path; in the browser, "
                                + "open its Extensions page, turn on Developer mode, choose Load unpacked, "
                                + "and pick that folder (⌘⇧G, then paste). Once is enough; SimpleMuteMac "
-                               + "updates the folder when it updates.") {
+                               + "updates the folder when it updates, and says here when to reload the "
+                               + "extension. Reload any Meet tab open while you add or reload it. "
+                               + "Meet's English labels are recognised; in another language a meeting "
+                               + "is not detected and only the microphone is muted.") {
                     Button("Install…") { model.installExtension() }
                 }
             } header: {
@@ -392,7 +395,11 @@ struct MeetingAppsPane: View {
     }
 
     private var extensionCaption: String {
-        model.browsers.isEmpty ? "Not connected." : "Connected: \(model.browsers.joined(separator: ", "))."
+        guard !model.browsers.isEmpty else { return "Not connected." }
+        let connected = "Connected: \(model.browsers.joined(separator: ", "))."
+        guard !model.outdatedBrowsers.isEmpty else { return connected }
+        return connected + " An update is ready: reload the extension in \(model.outdatedBrowsers.joined(separator: ", ")), "
+            + "then reload any Meet tab."
     }
 
     private func row(_ status: SyncController.AppStatus) -> some View {

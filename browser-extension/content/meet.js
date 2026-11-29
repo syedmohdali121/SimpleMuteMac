@@ -29,26 +29,27 @@
   const controller = createController({ page, send, setTimer: setTimeout, clearTimer: clearTimeout });
 
   function connect() {
-    // The extension was reloaded or removed: this copy of the script is orphaned.
-    if (!chrome.runtime?.id) return;
+    // The extension was reloaded or removed: this copy of the script is orphaned. Chromium
+    // does not put the new copy into a tab that was already open, so the tab needs a reload.
+    if (!chrome.runtime?.id) return stop();
     port = chrome.runtime.connect({ name: "meet" });
     port.onMessage.addListener((message) => {
       switch (message?.type) {
         case "setMute": return controller.setMute(message.serial, message.muted === true);
         case "cancel": return controller.cancel(message.serial);
         case "check": return controller.check(message.id);
-        case "resync": return controller.resync();
+        case "appGone": return controller.disconnected();
       }
     });
     port.onDisconnect.addListener(() => {
       port = null;
+      controller.disconnected();
       setTimeout(() => {
         connect();
         controller.resync();
       }, 1000);
     });
   }
-  connect();
 
   // Meet changes its page constantly; a burst of changes is looked at once.
   let scheduled = false;
@@ -60,10 +61,20 @@
       controller.evaluate();
     }, 50);
   };
-  new MutationObserver(schedule).observe(document.documentElement, {
+  const observer = new MutationObserver(schedule);
+  observer.observe(document.documentElement, {
     subtree: true, childList: true, attributes: true, attributeFilter: ["data-is-muted", "aria-label"],
   });
   document.addEventListener("visibilitychange", schedule);
-  setInterval(() => controller.evaluate(), 1000);
+  const interval = setInterval(() => controller.evaluate(), 1000);
+
+  function stop() {
+    observer.disconnect();
+    document.removeEventListener("visibilitychange", schedule);
+    clearInterval(interval);
+    controller.disconnected();
+  }
+
+  connect();
   controller.evaluate();
 })();

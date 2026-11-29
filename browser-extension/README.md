@@ -16,12 +16,20 @@ Meet tab (content/meet.js) ⇄ service worker (background.js)
   browser starts the relay when the extension connects. The relay passes messages, byte
   for byte, to the running app over a socket only this user can open; the app accepts
   only that relay.
-- **Permissions:** `nativeMessaging`, and a content script on `https://meet.google.com/*`.
-  No host permissions elsewhere, no storage, no network requests.
+- **Permissions:** `nativeMessaging`; `alarms`, to retry after the worker has gone idle
+  with the app not running; and a content script on `https://meet.google.com/*`. No host
+  permissions elsewhere, no storage, no network requests.
+- **Who can talk to whom:** the browser starts the relay only for the IDs in the host
+  manifest. The relay refuses any other origin, and talks only to a socket owned by the
+  `SimpleMuteMac` in its own bundle, run by the same user. The app accepts only that relay
+  (checked through the connection's audit token), and only once it has named an allowed
+  origin. Out of scope: other programs running as the same user. They can start the relay
+  themselves, but they could equally mute or unmute the device through CoreAudio.
 - **Protocol** (JSON, version 1; parsed strictly in `SimpleMuteCore/BridgeProtocol.swift`):
-  - extension → app: `hello`, `state` (a tab's mute: `first`, `inApp` or `command`), `left`,
-    `bye`, `ack`, `checked`;
-  - app → extension: `hello`, `setMute`, `cancel`, `check`, `resync`.
+  - extension → app: `hello`; `state` (a tab's mute, with its join time and the serial of
+    the last command it was given: `first`, `inApp`, `command` or `seen`); `snapshot`
+    (every tab, after connecting); `left`; `bye`; `ack`; `checked`;
+  - app → extension: `hello`, `setMute`, `cancel`, `check`.
 
 ## How it handles Meet
 
@@ -33,7 +41,9 @@ Meet tab (content/meet.js) ⇄ service worker (background.js)
   button; the pre-join screen has none.
 - **Commands are never a blind toggle.** The script reads Meet's button, clicks only if it
   shows otherwise, and reads it back. If Meet still shows otherwise, it clicks again, up to
-  three times, then gives up.
+  three times, then gives up. A click stays accounted for until Meet shows it: a newer
+  command changes the target behind it, and its repaint is never reported as a change
+  made in Meet.
 - **Hidden tab:** Meet takes a click but shows nothing until the tab is visible again. So
   the script goes by what it last read plus its own clicks, and once the tab is visible it
   reads the real state again.
@@ -46,5 +56,8 @@ node --test browser-extension/tests
 
 Load the folder unpacked (Extensions › Developer mode › Load unpacked). The `key` in
 `manifest.json` pins its ID to `geghhhjeichbmidiecodcecehlgndcbp`, which is the ID the app
-allows. Reload the extension after changing it. The app bundles a copy of this folder and
-keeps it at `~/Library/Application Support/SimpleMuteMac/BrowserExtension`.
+allows. Reload the extension after changing it, then reload any Meet tab: Chromium does not
+add a reloaded extension's content script to pages already open. The app bundles a copy of
+this folder, with `version_name` stamped to the app's build, and keeps it at
+`~/Library/Application Support/SimpleMuteMac/BrowserExtension`. Settings says when a
+browser is still running an older copy. Meet is recognised by its English labels only.

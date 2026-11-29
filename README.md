@@ -220,7 +220,8 @@ checked for whether another key went down, never stored or logged, and nothing i
 blocked or changed. Deny it and the shortcut still works.
 SimpleMuteMac never asks for microphone access, because it silences the device rather than
 listening to it. The browser extension asks only for **native messaging**, to reach the
-app, and runs only on `meet.google.com`.
+app, and **alarms**, to try again when the app starts later; it runs only on
+`meet.google.com`.
 
 ### Does it work with AirPods, USB microphones and Bluetooth headsets?
 
@@ -317,16 +318,24 @@ live Meet call is kept rather than undone.
 **Adding the extension:** Settings › Meeting Apps › Browser extension › **Install…** shows
 its folder and copies the folder's path. In the browser, open the Extensions page (Edge:
 `edge://extensions`, Chrome: `chrome://extensions`), turn on **Developer mode**, choose
-**Load unpacked**, and pick that folder (⌘⇧G, then paste the path). Once is enough:
-SimpleMuteMac keeps the folder up to date, and the browser loads it again when it
-restarts. It will be in the Edge Add-ons store at the public launch.
+**Load unpacked**, and pick that folder (⌘⇧G, then paste the path). Reload any Meet tab
+that was already open: a browser only adds an extension to pages opened after it. Once is
+enough: SimpleMuteMac keeps the folder up to date, and Settings says when to reload the
+extension to pick up an update. It will be in the Edge Add-ons store at the public launch.
 
 **With the Meet tab in the background** (another tab in front of it in its window), Meet
 still takes the press but does not show it until you look at the tab again. SimpleMuteMac
 then goes by what it last saw plus its own presses, and checks again as soon as the tab is
 in front. With the browser behind another app, nothing changes: Meet shows the press at
-once. Meet's labels are matched in English; in another language the microphone button is
-still found, but a meeting may not be recognised.
+once. Meet's labels are matched in English: with Meet in another language no meeting is
+recognised, so Meet's own button is left alone, and muting the microphone works as
+everywhere else.
+
+**What can reach it:** only the SimpleMuteMac extension. The browser starts the bundled
+relay for that extension alone, the relay talks only to the SimpleMuteMac in its own app
+bundle, and the app only accepts that relay, run by you. Websites and other extensions
+cannot. A program already running as you could start the relay itself, but such a program
+could just as well mute or unmute the microphone directly, so the bridge adds no way in.
 
 ### What if I am in calls in two of these apps at once?
 

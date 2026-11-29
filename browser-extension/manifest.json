@@ -12,7 +12,8 @@
     "128": "icons/icon-128.png"
   },
   "permissions": [
-    "nativeMessaging"
+    "nativeMessaging",
+    "alarms"
   ],
   "action": {
     "default_popup": "popup/popup.html",

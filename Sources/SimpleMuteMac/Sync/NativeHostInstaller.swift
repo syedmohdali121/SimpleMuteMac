@@ -5,10 +5,6 @@ import SimpleMuteCore
 /// user has, so the SimpleMuteMac extension can reach the app. A browser only reads its own
 /// folder, and only for the extension IDs listed, so nothing else can start the relay.
 enum NativeHostInstaller {
-    /// Extension IDs allowed to connect: the unpacked one, pinned by the `key` in its
-    /// manifest. Store IDs are added when it is published.
-    static let extensionIDs = ["geghhhjeichbmidiecodcecehlgndcbp"]
-
     /// Each browser's profile root, under ~/Library/Application Support.
     static let browsers: [(name: String, root: String)] = [
         ("Microsoft Edge", "Microsoft Edge"),
@@ -36,7 +32,7 @@ enum NativeHostInstaller {
             "description": "SimpleMuteMac browser bridge",
             "path": relay.path,
             "type": "stdio",
-            "allowed_origins": extensionIDs.map { "chrome-extension://\($0)/" },
+            "allowed_origins": BridgeEndpoint.extensionIDs.map { "chrome-extension://\($0)/" },
         ]
         guard let data = try? JSONSerialization.data(withJSONObject: manifest,
                                                      options: [.prettyPrinted, .sortedKeys]) else { return }
@@ -80,6 +76,18 @@ enum BrowserExtensionFiles {
         Bundle.main.resourceURL?.appendingPathComponent("BrowserExtension", isDirectory: true)
     }
 
+    /// Every file under `root` by relative path, or nil when it cannot be read.
+    private static func contents(of root: URL) -> [String: Data]? {
+        guard let walker = FileManager.default.enumerator(at: root, includingPropertiesForKeys: [.isRegularFileKey])
+        else { return nil }
+        var files: [String: Data] = [:]
+        for case let url as URL in walker where (try? url.resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile == true {
+            guard let data = try? Data(contentsOf: url) else { return nil }
+            files[String(url.path.dropFirst(root.path.count))] = data
+        }
+        return files
+    }
+
     /// Refreshes the copy when the bundled extension differs, so a browser picks up an
     /// updated extension the next time it loads it. True when the folder is ready.
     @discardableResult
@@ -88,12 +96,8 @@ enum BrowserExtensionFiles {
             Log.write("bridge: no browser extension in the app bundle")
             return false
         }
-        let manifest = "manifest.json"
-        if let old = try? Data(contentsOf: folder.appendingPathComponent(manifest)),
-           let new = try? Data(contentsOf: source.appendingPathComponent(manifest)), old == new,
-           (try? FileManager.default.contentsOfDirectory(atPath: folder.path))?.isEmpty == false {
-            return true
-        }
+        // Every file compared, not just the manifest: a fix to a script alone is an update.
+        if let installed = contents(of: folder), installed == contents(of: source) { return true }
         let staging = BridgeEndpoint.directory.appendingPathComponent("BrowserExtension.new", isDirectory: true)
         do {
             try? FileManager.default.removeItem(at: staging)

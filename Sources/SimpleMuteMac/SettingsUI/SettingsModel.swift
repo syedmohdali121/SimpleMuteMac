@@ -37,8 +37,9 @@ final class SettingsModel: ObservableObject {
         var shortcutRegistered: Bool
         var singleKeyStatus: SingleKeyStatus
         var meetingApps: [SyncController.AppStatus]
-        /// Browsers whose extension is connected.
+        /// Browsers whose extension is connected, and those running an older copy of it.
         var browsers: [String] = []
+        var outdatedBrowsers: [String] = []
     }
 
     let actions: Actions
@@ -56,6 +57,7 @@ final class SettingsModel: ObservableObject {
     @Published private(set) var accessibilityAllowed = false
     @Published private(set) var meetingApps: [SyncController.AppStatus] = []
     @Published private(set) var browsers: [String] = []
+    @Published private(set) var outdatedBrowsers: [String] = []
     /// Briefly true after Force Unmute, so the click visibly did something.
     @Published private(set) var forceUnmuteSent = false
 
@@ -78,6 +80,7 @@ final class SettingsModel: ObservableObject {
         set(\.accessibilityAllowed, AX.isTrusted)
         set(\.meetingApps, status.meetingApps)
         set(\.browsers, status.browsers)
+        set(\.outdatedBrowsers, status.outdatedBrowsers)
     }
 
     /// Only publishes real changes, so a refresh on every activation does not redraw.

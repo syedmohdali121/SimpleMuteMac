@@ -15,8 +15,10 @@ final class BrowserBridge {
         fileprivate var decoder = NativeFraming.Decoder()
         fileprivate var source: DispatchSourceRead?
         /// From the relay's first message: the extension's origin and the browser's path.
+        /// Nothing else is accepted before it.
         fileprivate(set) var origin = ""
         fileprivate(set) var browser = ""
+        fileprivate var introduced = false
 
         fileprivate init(id: Int, fd: Int32) {
             self.id = id
@@ -32,12 +34,24 @@ final class BrowserBridge {
     private var acceptSource: DispatchSourceRead?
     private var connections: [Int: Connection] = [:]
     private var nextID = 1
+    /// More than this many browsers at once is not a real setup: further connections are
+    /// refused rather than tracked.
+    private static let maxConnections = 8
     /// The relay this app ships, the only program allowed to connect.
     private let relayPath = Bundle.main.bundleURL
         .appendingPathComponent("Contents/MacOS/SimpleMuteBridge").resolvingSymlinksInPath().path
 
     func start() {
         queue.async { [weak self] in self?.listen() }
+    }
+
+    /// Ends every connection, for when browser sync is switched off: the extension cannot
+    /// reconnect, since its host is no longer registered.
+    func closeAll() {
+        queue.async { [weak self] in
+            guard let self else { return }
+            for connection in Array(self.connections.values) { self.close(connection, "browser sync switched off") }
+        }
     }
 
     func send(_ message: [String: Any], to id: Int) {
@@ -112,7 +126,7 @@ final class BrowserBridge {
         while true {
             let fd = accept(listener, nil, nil)
             guard fd >= 0 else { return }
-            guard let refusal = refusal(of: fd) else {
+            guard let refusal = connections.count >= Self.maxConnections ? "too many connections" : refusal(of: fd) else {
                 open(fd)
                 continue
             }
@@ -123,18 +137,11 @@ final class BrowserBridge {
 
     /// Why a peer may not talk to the app, or nil when it is this app's relay run by this
     /// user. The socket's permissions already keep other users out; this keeps out other
-    /// programs of this user that would pose as the extension.
+    /// programs of this user that would talk to the app directly. It does not keep out a
+    /// program of this user that runs the relay itself: such a program could equally mute
+    /// or unmute the microphone through CoreAudio, so that is not a line this draws.
     private func refusal(of fd: Int32) -> String? {
-        var uid: uid_t = 0, gid: gid_t = 0
-        guard getpeereid(fd, &uid, &gid) == 0, uid == getuid() else { return "another user" }
-        var pid: pid_t = 0
-        var size = socklen_t(MemoryLayout<pid_t>.size)
-        guard getsockopt(fd, SOL_LOCAL, LOCAL_PEERPID, &pid, &size) == 0, pid > 0 else {
-            return "no peer process"
-        }
-        var buffer = [CChar](repeating: 0, count: Int(MAXPATHLEN) * 4)
-        guard proc_pidpath(pid, &buffer, UInt32(buffer.count)) > 0 else { return "peer path unknown" }
-        let peer = URL(fileURLWithPath: String(cString: buffer)).resolvingSymlinksInPath().path
+        guard let peer = BridgeEndpoint.peerExecutable(of: fd) else { return "another user, or no peer process" }
         return peer == relayPath ? nil : "not the bundled relay (\(peer))"
     }
 
@@ -152,7 +159,15 @@ final class BrowserBridge {
             guard let self, let connection else { return }
             self.read(connection)
         }
+        // The descriptor is closed only once the source is done with it, so a new
+        // connection given the same number is never read by the old source.
+        source.setCancelHandler { Darwin.close(fd) }
         source.resume()
+        // The relay introduces itself at once; one that does not is dropped.
+        queue.asyncAfter(deadline: .now() + 2) { [weak self, weak connection] in
+            guard let self, let connection, !connection.introduced else { return }
+            self.close(connection, "no introduction from the relay")
+        }
         connection.source = source
     }
 
@@ -175,13 +190,22 @@ final class BrowserBridge {
                   let type = object["type"] as? String else {
                 return close(connection, "a message that is not a JSON object with a type")
             }
-            if type == "relay" {
-                connection.origin = object["origin"] as? String ?? ""
+            guard connection.introduced else {
+                // Only the relay's own first message, naming the extension the browser
+                // started it for. The browser only starts it for allowed extensions; this
+                // is the same check made again here.
+                let origin = object["origin"] as? String ?? ""
+                guard type == "relay", BridgeEndpoint.isAllowed(origin: origin) else {
+                    return close(connection, "not introduced as the SimpleMuteMac extension (\(type), \(origin))")
+                }
+                connection.introduced = true
+                connection.origin = origin
                 connection.browser = object["browser"] as? String ?? ""
                 Log.write("bridge: connection \(connection.id) from \(Self.browserName(connection.browser)), "
                           + "origin \(connection.origin)")
                 continue
             }
+            if type == "relay" { return close(connection, "introduced twice") }
             let id = connection.id
             let browser = Self.browserName(connection.browser)
             DispatchQueue.main.async { [weak self] in self?.onMessage?(id, browser, object) }
@@ -190,8 +214,8 @@ final class BrowserBridge {
 
     private func close(_ connection: Connection, _ why: String) {
         guard connections.removeValue(forKey: connection.id) != nil else { return }
+        // Closes the descriptor once the source is cancelled.
         connection.source?.cancel()
-        Darwin.close(connection.fd)
         Log.write("bridge: connection \(connection.id) ended: \(why)")
         let id = connection.id
         DispatchQueue.main.async { [weak self] in self?.onClose?(id) }

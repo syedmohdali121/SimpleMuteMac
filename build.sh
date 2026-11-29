@@ -28,6 +28,9 @@ cp -R Resources/Sounds "$APP/Contents/Resources/Sounds"
 
 # The browser extension, which the app copies to a fixed folder for "Load unpacked".
 rsync -a --delete --exclude tests --exclude README.md browser-extension/ "$APP/Contents/Resources/BrowserExtension/"
+# Stamped with this build, so the app can tell a browser still running an older copy.
+sed -i '' -E "s/\"version\": \"[^\"]*\"/\"version\": \"$VERSION\", \"version_name\": \"$VERSION ($BUILD)\"/" \
+    "$APP/Contents/Resources/BrowserExtension/manifest.json"
 
 # The MIT notice ships inside the app, so every download carries it. As .txt so
 # Finder and Settings › About open it in a text editor.

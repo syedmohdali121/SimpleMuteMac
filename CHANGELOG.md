@@ -20,8 +20,10 @@ TuanBT; its earlier history is in that repository.
 - Settings › Meeting Apps › Browser: a Google Meet switch, on, and the browser extension's
   status, with **Install…** to add it (Load unpacked; Edge Add-ons at the public launch).
 - The extension reaches the app through the browser's native messaging and a relay in the
-  app bundle (`SimpleMuteBridge`), over a socket only this user can open; the app accepts
-  only that relay. No network, no open port.
+  app bundle (`SimpleMuteBridge`), over a socket only this user can open. The app accepts
+  only that relay, introduced for the SimpleMuteMac extension; the relay talks only to the
+  app it came with. No network, no open port. The extension asks for native messaging and
+  alarms (to reconnect when the app starts later), on meet.google.com only.
 
 ### Changed
 - A microphone muted by something else during a live Google Meet call stays muted, as

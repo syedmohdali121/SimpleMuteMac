@@ -4,6 +4,7 @@
 
 const HOST = "io.github.syedmohdali121.simplemutemac";
 const PROTOCOL = 1;
+const RETRY_ALARM = "reconnect";
 
 let port = null;
 let retryDelay = 1000;
@@ -18,7 +19,9 @@ chrome.runtime.onConnect.addListener((tabPort) => {
   tabs.set(tab, { port: tabPort, state: null });
   tabPort.onMessage.addListener((message) => {
     const entry = tabs.get(tab);
-    if (entry && message?.type === "state") entry.state = { muted: message.muted, confirmed: message.confirmed };
+    if (entry && message?.type === "state") {
+      entry.state = { muted: message.muted, confirmed: message.confirmed, joined: message.joined, serial: message.serial };
+    }
     if (entry && message?.type === "left") entry.state = null;
     post({ ...message, tab });
   });
@@ -47,19 +50,32 @@ function connect() {
   port.onDisconnect.addListener(() => {
     const why = chrome.runtime.lastError?.message;
     // "Specified native messaging host not found." means the app has not registered with
-    // this browser: not installed, or Google Meet sync is off.
-    if (why) status.problem = /not found/i.test(why) ? "notRegistered" : why;
+    // this browser: not installed, or Google Meet sync is off. The relay saying the app is
+    // not running is followed by its exit, which is no news.
+    if (why && !(status.problem === "appNotRunning" && /exited/i.test(why))) {
+      status.problem = /not found/i.test(why) ? "notRegistered" : why;
+    }
     status.connected = false;
     port = null;
+    // No command of a connection that is gone may still click.
+    for (const entry of tabs.values()) entry.port.postMessage({ type: "appGone" });
     scheduleReconnect();
   });
-  post({ type: "hello", v: PROTOCOL, ext: chrome.runtime.getManifest().version });
+  const manifest = chrome.runtime.getManifest();
+  post({ type: "hello", v: PROTOCOL, ext: manifest.version_name ?? manifest.version });
 }
 
+// A timer for quick retries while this worker is awake, and an alarm, which wakes it, for
+// when it has gone idle without a port: starting the app later still reconnects.
 function scheduleReconnect() {
   setTimeout(connect, retryDelay);
   retryDelay = Math.min(retryDelay * 2, 30000);
+  chrome.alarms.create(RETRY_ALARM, { periodInMinutes: 0.5 });
 }
+
+chrome.alarms.onAlarm.addListener((alarm) => {
+  if (alarm.name === RETRY_ALARM) connect();
+});
 
 function post(message) {
   if (port) port.postMessage(message);
@@ -78,6 +94,14 @@ function onMessage(message) {
       status.connected = message.v === PROTOCOL;
       status.app = message.app ?? null;
       status.problem = status.connected ? null : "protocol";
+      if (!status.connected) break;
+      chrome.alarms.clear(RETRY_ALARM);
+      // Every tab in a meeting at once, with when each joined, so the app picks the one to
+      // keep in step before acting on any of them.
+      post({
+        type: "snapshot",
+        tabs: [...tabs.entries()].filter(([, entry]) => entry.state).map(([tab, entry]) => ({ tab, ...entry.state })),
+      });
       break;
     case "unavailable":
       status.problem = "appNotRunning";
@@ -89,10 +113,7 @@ function onMessage(message) {
       toTab(message);
       break;
     case "check":
-      toTab(message, { type: "checked", id: message.id, reading: "unknown" });
-      break;
-    case "resync":
-      for (const entry of tabs.values()) entry.port.postMessage(message);
+      toTab(message, { type: "checked", tab: message.tab, id: message.id, reading: "unknown" });
       break;
   }
 }

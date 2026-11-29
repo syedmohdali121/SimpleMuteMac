@@ -4,11 +4,12 @@ const assert = require("node:assert/strict");
 require("../lib/meet-logic.js");
 const { pickMic, createController, VERIFY_MS, MAX_CLICKS, RECONCILE_MS } = globalThis.SimpleMuteMeet;
 
-// A Meet page whose button follows clicks: at once while visible, and only when it is
-// visible again while hidden, as measured in Edge.
-function fakePage({ inCall = true, muted = false, visible = true, follows = true } = {}) {
+// A Meet page. `real` is Meet's mute, `shown` what its button says. A click flips `real`
+// (unless Meet ignores it); while visible Meet repaints at once, or only on paint() when
+// `autoPaint` is off; while hidden it repaints when shown again, as measured in Edge.
+function fakePage({ inCall = true, muted = false, visible = true, follows = true, autoPaint = true } = {}) {
   const page = {
-    inCall, visible, real: muted, shown: muted, clicks: 0, follows,
+    inCall, visible, real: muted, shown: muted, clicks: 0, follows, autoPaint,
     api: {
       inCall: () => page.inCall,
       visible: () => page.visible,
@@ -17,10 +18,11 @@ function fakePage({ inCall = true, muted = false, visible = true, follows = true
         if (!page.inCall) return false;
         page.clicks += 1;
         if (page.follows) page.real = !page.real;
-        if (page.visible) page.shown = page.real;
+        if (page.visible && page.autoPaint) page.shown = page.real;
         return true;
       },
     },
+    paint() { page.shown = page.real; },
     show() { page.visible = true; page.shown = page.real; },
     hide() { page.visible = false; },
   };
@@ -30,13 +32,14 @@ function fakePage({ inCall = true, muted = false, visible = true, follows = true
 function harness(options) {
   const page = fakePage(options);
   const sent = [];
-  let now = 0;
+  let now = 1000;
   let timers = [];
   const controller = createController({
     page: page.api,
     send: (m) => sent.push(m),
     setTimer: (fn, ms) => { const t = { fn, at: now + ms }; timers.push(t); return t; },
     clearTimer: (t) => { timers = timers.filter((x) => x !== t); },
+    now: () => now,
   });
   // Runs each timer at its own time, so one scheduled by another runs too if it falls due.
   const advance = (ms) => {
@@ -50,7 +53,23 @@ function harness(options) {
     }
     now = end;
   };
-  return { page, sent, controller, advance, take: () => sent.splice(0) };
+  // Messages as short strings: "inApp muted #3", "seen live assumed", "ack #3 shown".
+  const take = () => sent.splice(0).map((m) => {
+    if (m.type === "state") {
+      return `${m.cause} ${m.muted ? "muted" : "live"}${m.confirmed ? "" : " assumed"}${m.serial === undefined ? "" : ` #${m.serial}`}`;
+    }
+    if (m.type === "ack") return `ack #${m.serial} ${m.result}`;
+    if (m.type === "checked") return `checked ${m.id} ${m.reading}`;
+    return m.type;
+  });
+  return { page, sent, controller, advance, take };
+}
+
+function joined(options) {
+  const h = harness(options);
+  h.controller.evaluate();
+  h.take();
+  return h;
 }
 
 const el = (attrs) => ({ getAttribute: (name) => attrs[name] ?? null });
@@ -64,13 +83,14 @@ test("the microphone is the button labelled so, else the first", () => {
   assert.equal(pickMic([]), null);
 });
 
-test("joining is a first reading; leaving says so", () => {
+test("joining is a first reading with its join time; leaving says so", () => {
   const h = harness({ muted: true });
   h.controller.evaluate();
-  assert.deepEqual(h.take(), [{ type: "state", muted: true, cause: "first", confirmed: true }]);
+  assert.equal(h.sent[0].joined, 1000);
+  assert.deepEqual(h.take(), ["first muted"]);
   h.page.inCall = false;
   h.controller.evaluate();
-  assert.deepEqual(h.take(), [{ type: "left" }]);
+  assert.deepEqual(h.take(), ["left"]);
 });
 
 test("the pre-join screen is not a meeting", () => {
@@ -79,91 +99,119 @@ test("the pre-join screen is not a meeting", () => {
   assert.deepEqual(h.take(), []);
 });
 
-test("a change made in Meet is reported as in-app", () => {
-  const h = harness();
-  h.controller.evaluate();
+test("a change made in Meet is reported as in-app, under the last command's serial", () => {
+  const h = joined();
+  h.controller.setMute(5, false);
   h.take();
   h.page.api.click();
   h.controller.evaluate();
-  assert.deepEqual(h.take(), [{ type: "state", muted: true, cause: "inApp", confirmed: true }]);
+  assert.deepEqual(h.take(), ["inApp muted #5"]);
 });
 
 test("a command clicks only when Meet shows otherwise, and is confirmed by reading back", () => {
-  const h = harness({ muted: true });
-  h.controller.evaluate();
-  h.take();
+  const h = joined({ muted: true });
   h.controller.setMute(1, true);
   assert.equal(h.page.clicks, 0, "already muted: no click");
-  assert.deepEqual(h.take(), [{ type: "ack", serial: 1, result: "shown" }]);
+  assert.deepEqual(h.take(), ["seen muted #1", "ack #1 shown"], "heard under the new command all the same");
 
   h.controller.setMute(2, false);
   assert.equal(h.page.clicks, 1);
   h.controller.evaluate();
-  assert.deepEqual(h.take(), [
-    { type: "ack", serial: 2, result: "shown" },
-    { type: "state", muted: false, cause: "command", confirmed: true, serial: 2 },
-  ]);
+  assert.deepEqual(h.take(), ["command live #2", "ack #2 shown"]);
   h.advance(VERIFY_MS);
   assert.equal(h.page.clicks, 1, "no second click once shown");
 });
 
-test("a click Meet ignores is retried, then given up", () => {
-  const h = harness({ follows: false });
-  h.controller.evaluate();
-  h.take();
+test("a click Meet ignores is retried, then given up; a late landing is not the user's", () => {
+  const h = joined({ follows: false });
   h.controller.setMute(1, true);
   h.advance(VERIFY_MS * MAX_CLICKS);
   assert.equal(h.page.clicks, MAX_CLICKS);
-  assert.deepEqual(h.take(), [{ type: "ack", serial: 1, result: "gaveUp" }]);
+  assert.deepEqual(h.take(), ["ack #1 gaveUp"]);
+  h.page.real = h.page.shown = true; // one of them lands after all
+  h.controller.evaluate();
+  assert.deepEqual(h.take(), ["command muted #1"]);
+});
+
+// Tier A review, Phase 4a: unmute then mute before Meet repaints the first click.
+test("a newer command waits for the click on its way, and its repaint is not taken for the user", () => {
+  const h = joined({ muted: true, autoPaint: false });
+  h.controller.setMute(1, false);
+  assert.equal(h.page.clicks, 1);
+  h.controller.setMute(2, true); // Meet still shows muted: that must not count as done
+  assert.deepEqual(h.take(), ["ack #1 superseded"]);
+  assert.equal(h.page.clicks, 1);
+
+  h.page.paint(); // the unmute shows
+  h.controller.evaluate();
+  assert.equal(h.page.clicks, 2, "clicked back to the newer target");
+  h.page.paint();
+  h.controller.evaluate();
+  assert.deepEqual(h.take(), ["command muted #2", "ack #2 shown"]);
+  assert.equal(h.page.real, true);
+});
+
+test("a repaint landing between the two commands is not taken for the user either", () => {
+  const h = joined({ muted: true, autoPaint: false });
+  h.controller.setMute(1, false);
+  h.page.paint(); // shown, but not yet looked at
+  h.controller.setMute(2, true);
+  assert.equal(h.page.clicks, 2);
+  h.page.paint();
+  h.controller.evaluate();
+  assert.deepEqual(h.take(), ["ack #1 superseded", "command muted #2", "ack #2 shown"]);
+  assert.equal(h.page.real, true);
 });
 
 test("hidden: clicks go by the assumed state, and the real one is read once visible", () => {
-  const h = harness();
-  h.controller.evaluate();
-  h.take();
+  const h = joined();
   h.page.hide();
   h.controller.evaluate();
+  assert.deepEqual(h.take(), ["seen live assumed"], "hiding is reported: nothing is read from now on");
 
   h.controller.setMute(1, true);
   assert.equal(h.page.clicks, 1);
-  assert.deepEqual(h.take(), [
-    { type: "state", muted: true, cause: "command", confirmed: false, serial: 1 },
-    { type: "ack", serial: 1, result: "unconfirmed" },
-  ]);
+  assert.deepEqual(h.take(), ["command muted assumed #1", "ack #1 unconfirmed"]);
   h.controller.setMute(2, true);
   assert.equal(h.page.clicks, 1, "assumed muted already: no second click, which would unmute");
   h.take();
-
   h.controller.setMute(3, false);
   assert.equal(h.page.clicks, 2);
   assert.equal(h.page.real, false);
   h.take();
 
-  // Visible again: nothing is read until Meet has repainted, then it matches.
   h.page.show();
   h.controller.evaluate();
-  assert.deepEqual(h.take(), []);
+  assert.deepEqual(h.take(), [], "nothing read before Meet has repainted");
   h.advance(RECONCILE_MS);
-  assert.deepEqual(h.take(), []);
+  assert.deepEqual(h.take(), ["seen live #3"]);
   assert.equal(h.controller.state.confirmed, true);
 });
 
-test("hidden: a state other than assumed shows as a first reading once visible", () => {
-  const h = harness();
-  h.controller.evaluate();
+test("hidden: a change made by something else shows as a first reading once visible", () => {
+  const h = joined();
   h.page.hide();
-  h.controller.setMute(1, true);
-  h.page.real = false; // changed by something else while hidden, say a host
+  h.controller.evaluate();
+  h.page.real = true; // a host mutes you while the tab is hidden
   h.take();
   h.page.show();
   h.controller.evaluate();
   h.advance(RECONCILE_MS);
-  assert.deepEqual(h.take(), [{ type: "state", muted: false, cause: "first", confirmed: true }]);
+  assert.deepEqual(h.take(), ["first muted"], "an observation, not a change made in Meet");
+});
+
+test("hidden in the middle of a command: the click is taken to have landed", () => {
+  const h = joined({ autoPaint: false });
+  h.controller.setMute(1, true);
+  h.page.hide();
+  h.advance(VERIFY_MS);
+  assert.deepEqual(h.take(), ["command muted assumed #1", "ack #1 unconfirmed"]);
+  h.controller.setMute(2, true);
+  assert.equal(h.page.clicks, 1, "a second mute does not click it live again");
 });
 
 test("a stale repaint right after becoming visible is not taken for a change in Meet", () => {
-  const h = harness();
-  h.controller.evaluate();
+  const h = joined();
   h.page.hide();
   h.controller.setMute(1, true);
   h.take();
@@ -172,44 +220,57 @@ test("a stale repaint right after becoming visible is not taken for a change in 
   assert.deepEqual(h.take(), [], "no in-app unmute from the old picture");
   h.page.shown = h.page.real;
   h.advance(RECONCILE_MS);
-  assert.deepEqual(h.take(), []);
+  assert.deepEqual(h.take(), ["seen muted #1"]);
+});
+
+test("a change in Meet not reported yet goes out before the command that finds it", () => {
+  const h = joined();
+  h.controller.setMute(1, false);
+  h.take();
+  h.page.real = h.page.shown = true; // Meet muted itself just after joining
+  h.controller.setMute(2, true);
+  assert.equal(h.page.clicks, 0);
+  assert.deepEqual(h.take(), ["inApp muted #1", "seen muted #2", "ack #2 shown"]);
 });
 
 test("a check answers only from what was read", () => {
-  const h = harness({ muted: true });
+  const h = joined({ muted: true, autoPaint: false });
+  h.controller.check(1);
+  h.controller.setMute(2, false);
+  h.controller.check(3);
+  h.take();
+  h.page.paint();
+  h.controller.evaluate();
+  h.page.hide();
   h.controller.evaluate();
   h.take();
-  h.controller.check(1);
-  h.page.hide();
-  h.controller.setMute(2, false);
-  h.take();
-  h.controller.check(3);
-  assert.deepEqual(h.take(), [{ type: "checked", id: 3, reading: "unknown" }]);
+  h.controller.check(4);
+  assert.deepEqual(h.take(), ["checked 4 unknown"]);
+  const fresh = joined({ muted: true });
+  fresh.controller.check(1);
+  fresh.page.autoPaint = false;
+  fresh.controller.setMute(2, false);
+  fresh.take();
+  fresh.controller.check(3);
+  assert.deepEqual(fresh.take(), ["checked 3 pressing"]);
 });
 
 test("a command outside a meeting is answered, not held", () => {
   const h = harness({ inCall: false });
   h.controller.setMute(1, true);
-  assert.deepEqual(h.take(), [{ type: "ack", serial: 1, result: "noCall" }]);
+  assert.deepEqual(h.take(), ["ack #1 noCall"]);
+});
+
+test("losing the app drops any retry still to come", () => {
+  const h = joined({ follows: false });
+  h.controller.setMute(1, true);
+  h.controller.disconnected();
+  h.advance(VERIFY_MS * MAX_CLICKS);
+  assert.equal(h.page.clicks, 1);
 });
 
 test("resync reports the state again as a first reading", () => {
-  const h = harness({ muted: true });
-  h.controller.evaluate();
-  h.take();
+  const h = joined({ muted: true });
   h.controller.resync();
-  assert.deepEqual(h.take(), [{ type: "state", muted: true, cause: "first", confirmed: true }]);
-});
-
-test("a change in Meet not reported yet is reported before a command finds it", () => {
-  const h = harness();
-  h.controller.evaluate();
-  h.take();
-  h.page.real = h.page.shown = true; // Meet muted itself just after joining
-  h.controller.setMute(1, true);
-  assert.equal(h.page.clicks, 0);
-  assert.deepEqual(h.take(), [
-    { type: "state", muted: true, cause: "inApp", confirmed: true },
-    { type: "ack", serial: 1, result: "shown" },
-  ]);
+  assert.deepEqual(h.take(), ["first muted"]);
 });

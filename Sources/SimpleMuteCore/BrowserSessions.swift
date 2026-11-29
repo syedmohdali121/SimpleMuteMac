@@ -27,11 +27,12 @@ public struct BrowserSessions: Sendable {
     private struct Session: Sendable {
         var muted: Bool
         var confirmed: Bool
-        let order: Int
+        /// When it joined, as the browser reports it; tabs never told are ordered as they
+        /// arrive, after every known time.
+        let order: Double
     }
 
     private var sessions: [Tab: Session] = [:]
-    private var nextOrder = 0
 
     public init() {}
 
@@ -39,53 +40,73 @@ public struct BrowserSessions: Sendable {
     public var current: Tab? { sessions.max { $0.value.order < $1.value.order }?.key }
     public var isEmpty: Bool { sessions.isEmpty }
     public func contains(_ tab: Tab) -> Bool { sessions[tab] != nil }
-    public var connections: Set<Int> { Set(sessions.keys.map(\.connection)) }
+    public func count(on connection: Int) -> Int { sessions.keys.filter { $0.connection == connection }.count }
 
     /// What the tab kept in step shows, and whether that was read rather than assumed.
     public var currentState: (muted: Bool, confirmed: Bool)? {
         current.flatMap { sessions[$0] }.map { ($0.muted, $0.confirmed) }
     }
 
-    public mutating func state(_ tab: Tab, muted: Bool, cause: BridgeProtocol.Cause, confirmed: Bool) -> [Event] {
+    private var nextOrder: Double { (sessions.values.map(\.order).max() ?? 0) + 1 }
+
+    public mutating func state(_ tab: Tab, muted: Bool, cause: BridgeProtocol.Cause, confirmed: Bool,
+                               joined: Double? = nil) -> [Event] {
+        let before = current
         guard var session = sessions[tab] else {
-            // A tab never heard from is a tab that joined, whatever it says caused it.
-            sessions[tab] = Session(muted: muted, confirmed: confirmed, order: nextOrder)
-            nextOrder += 1
-            return [.seen(muted: muted), .changed(muted: muted, first: true)]
+            // A tab never heard from is a tab that joined, whatever it says caused it. It is
+            // kept in step only if it joined after the one that is.
+            sessions[tab] = Session(muted: muted, confirmed: confirmed, order: joined ?? nextOrder)
+            return current == before ? [] : firstReading()
         }
-        let wasCurrent = current == tab
         let changed = session.muted != muted
         session.muted = muted
         session.confirmed = confirmed
         sessions[tab] = session
-        guard wasCurrent else { return [] }
+        guard current == tab else { return [] }
         switch cause {
         case .inApp:
             return changed ? [.seen(muted: muted), .changed(muted: muted, first: false)] : [.seen(muted: muted)]
         case .first:
             return [.seen(muted: muted), .changed(muted: muted, first: true)]
-        case .command:
+        case .command, .seen:
             return [.seen(muted: muted)]
         }
+    }
+
+    /// A browser's tabs, all at once, after it connected: the tab to keep in step is chosen
+    /// before anything is reported, so an older tab never moves the microphone on the way.
+    public mutating func restore(_ connection: Int, _ tabs: [BridgeProtocol.TabState]) -> [Event] {
+        let before = current
+        let beforeState = currentState
+        sessions = sessions.filter { $0.key.connection != connection }
+        var order = nextOrder
+        for state in tabs {
+            sessions[Tab(connection: connection, tab: state.tab)] =
+                Session(muted: state.muted, confirmed: state.confirmed, order: state.joined ?? order)
+            order += 1
+        }
+        if current == nil { return before == nil ? [] : [.seen(muted: nil)] }
+        if current == before, currentState?.muted == beforeState?.muted { return [] }
+        return firstReading()
     }
 
     /// The tab left its meeting or closed.
     public mutating func remove(_ tab: Tab) -> [Event] {
         let wasCurrent = current == tab
         guard sessions.removeValue(forKey: tab) != nil, wasCurrent else { return [] }
-        return handOver()
+        return firstReading()
     }
 
     /// A browser's connection ended: every tab it reported is gone.
     public mutating func removeConnection(_ connection: Int) -> [Event] {
         let wasCurrent = current?.connection == connection
         sessions = sessions.filter { $0.key.connection != connection }
-        return wasCurrent ? handOver() : []
+        return wasCurrent ? firstReading() : []
     }
 
-    /// The tab kept in step is gone: the next most recent is kept in step from its own
-    /// state, read as a first reading, or no tab is in a meeting.
-    private func handOver() -> [Event] {
+    /// The tab kept in step changed: the new one is reported from its own state, as a first
+    /// reading, or no tab is in a meeting.
+    private func firstReading() -> [Event] {
         guard let next = current.flatMap({ sessions[$0] }) else { return [.seen(muted: nil)] }
         return [.seen(muted: next.muted), .changed(muted: next.muted, first: true)]
     }

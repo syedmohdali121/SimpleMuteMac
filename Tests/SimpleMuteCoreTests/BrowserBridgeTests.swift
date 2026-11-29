@@ -3,18 +3,25 @@ import XCTest
 
 final class BridgeProtocolTests: XCTestCase {
     private typealias In = BridgeProtocol.Incoming
+    private typealias State = BridgeProtocol.TabState
 
     func testParsesEachMessage() {
-        XCTAssertEqual(In.parse(["type": "hello", "v": 1, "ext": "0.6.0"]), .hello(version: 1, extensionVersion: "0.6.0"))
+        XCTAssertEqual(In.parse(["type": "hello", "v": 1, "ext": "0.6.0 (8)"]), .hello(version: 1, extensionVersion: "0.6.0 (8)"))
         XCTAssertEqual(In.parse(["type": "state", "tab": 7, "muted": true, "cause": "inApp"]),
-                       .state(tab: 7, muted: true, cause: .inApp, serial: nil, confirmed: true))
-        XCTAssertEqual(In.parse(["type": "state", "tab": 7, "muted": false, "cause": "command", "serial": 3, "confirmed": false]),
-                       .state(tab: 7, muted: false, cause: .command, serial: 3, confirmed: false))
+                       .state(State(tab: 7, muted: true), cause: .inApp))
+        XCTAssertEqual(In.parse(["type": "state", "tab": 7, "muted": false, "cause": "seen", "serial": 3,
+                                 "confirmed": false, "joined": 1_795_000_000_000.5]),
+                       .state(State(tab: 7, muted: false, confirmed: false, joined: 1_795_000_000_000.5, serial: 3), cause: .seen))
+        XCTAssertEqual(In.parse(["type": "state", "tab": 7, "muted": true, "cause": "first", "joined": NSNull()]),
+                       .state(State(tab: 7, muted: true), cause: .first))
+        XCTAssertEqual(In.parse(["type": "snapshot", "tabs": [["tab": 1, "muted": true, "joined": 5], ["tab": 2, "muted": false]]]),
+                       .snapshot([State(tab: 1, muted: true, joined: 5), State(tab: 2, muted: false)]))
         XCTAssertEqual(In.parse(["type": "left", "tab": 7]), .left(tab: 7))
         XCTAssertEqual(In.parse(["type": "bye", "tab": 7]), .bye(tab: 7))
-        XCTAssertEqual(In.parse(["type": "ack", "tab": 7, "serial": 3, "result": "gaveUp"]),
-                       .ack(tab: 7, serial: 3, result: .gaveUp))
-        XCTAssertEqual(In.parse(["type": "checked", "id": 2, "reading": "unknown"]), .checked(id: 2, reading: .unknown))
+        XCTAssertEqual(In.parse(["type": "ack", "tab": 7, "serial": 3, "result": "superseded"]),
+                       .ack(tab: 7, serial: 3, result: .superseded))
+        XCTAssertEqual(In.parse(["type": "checked", "id": 2, "tab": 7, "reading": "unknown"]),
+                       .checked(id: 2, tab: 7, reading: .unknown))
     }
 
     /// A field of the wrong type is a message dropped, never a guess: a JSON `true` is not
@@ -25,7 +32,13 @@ final class BridgeProtocolTests: XCTestCase {
         XCTAssertNil(In.parse(["type": "state", "tab": 7.5, "muted": true, "cause": "inApp"]))
         XCTAssertNil(In.parse(["type": "state", "tab": 7, "muted": true, "cause": "guess"]))
         XCTAssertNil(In.parse(["type": "state", "tab": 7, "muted": true, "cause": "command", "serial": "3"]))
+        XCTAssertNil(In.parse(["type": "state", "tab": 7, "muted": true, "cause": "first", "confirmed": 1]))
+        XCTAssertNil(In.parse(["type": "state", "tab": 7, "muted": true, "cause": "first", "joined": "now"]))
         XCTAssertNil(In.parse(["type": "state", "tab": 7, "cause": "inApp"]))
+        XCTAssertNil(In.parse(["type": "snapshot", "tabs": [["tab": 1, "muted": true], ["tab": "2", "muted": false]]]),
+                     "one bad tab drops the snapshot rather than leaving it out")
+        XCTAssertNil(In.parse(["type": "snapshot", "tabs": Array(repeating: ["tab": 1, "muted": true], count: 33)]))
+        XCTAssertNil(In.parse(["type": "checked", "id": 2, "tab": "7", "reading": "live"]))
         XCTAssertNil(In.parse(["type": "checked", "id": 2, "reading": "maybe"]))
         XCTAssertNil(In.parse(["type": "setMute", "tab": 7]), "an app-to-extension message is no input")
         XCTAssertNil(In.parse(["tab": 7]))
@@ -35,6 +48,23 @@ final class BridgeProtocolTests: XCTestCase {
         XCTAssertEqual(BridgeProtocol.Outgoing.setMute(tab: 7, serial: 3, muted: true).object as NSDictionary,
                        ["type": "setMute", "tab": 7, "serial": 3, "muted": true])
         XCTAssertEqual(BridgeProtocol.Outgoing.hello(appVersion: "x").object["v"] as? Int, BridgeProtocol.version)
+    }
+
+    /// A reading from a tab that has not yet seen the latest command sent to it keeps its
+    /// old number, so the coordinator drops it; otherwise it is as current as the app.
+    func testReadingsAreFiledUnderTheCommandTheyFollow() {
+        XCTAssertEqual(BridgeProtocol.serial(reported: nil, lastSentToTab: 0, current: 9), 9)
+        XCTAssertEqual(BridgeProtocol.serial(reported: 4, lastSentToTab: 4, current: 9), 9,
+                       "commands after 4 were never sent to this tab")
+        XCTAssertEqual(BridgeProtocol.serial(reported: 3, lastSentToTab: 4, current: 9), 3)
+        XCTAssertEqual(BridgeProtocol.serial(reported: nil, lastSentToTab: 4, current: 9), 0)
+    }
+
+    func testOnlyTheExtensionsOwnOriginIsAllowed() {
+        XCTAssertTrue(BridgeEndpoint.isAllowed(origin: "chrome-extension://geghhhjeichbmidiecodcecehlgndcbp/"))
+        XCTAssertFalse(BridgeEndpoint.isAllowed(origin: "chrome-extension://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/"))
+        XCTAssertFalse(BridgeEndpoint.isAllowed(origin: "chrome-extension://geghhhjeichbmidiecodcecehlgndcbp"))
+        XCTAssertFalse(BridgeEndpoint.isAllowed(origin: ""))
     }
 }
 
@@ -68,10 +98,19 @@ final class BrowserSessionsTests: XCTestCase {
                        [.seen(muted: true), .changed(muted: true, first: false)])
     }
 
-    func testACommandTakingEffectIsSeenNotAChange() {
+    /// Reported out of order, say as tabs reconnect: the one that joined later is still the
+    /// one kept in step, and the older one moves nothing.
+    func testJoinTimeDecidesWhichTabIsKeptInStep() {
+        _ = sessions.state(b, muted: false, cause: .first, confirmed: true, joined: 200)
+        XCTAssertEqual(sessions.state(a, muted: true, cause: .first, confirmed: true, joined: 100), [])
+        XCTAssertEqual(sessions.current, b)
+    }
+
+    func testACommandOrAPlainReadingIsSeenNotAChange() {
         _ = sessions.state(a, muted: false, cause: .first, confirmed: true)
         XCTAssertEqual(sessions.state(a, muted: true, cause: .command, confirmed: false), [.seen(muted: true)])
-        XCTAssertEqual(sessions.currentState?.confirmed, false)
+        XCTAssertEqual(sessions.state(a, muted: true, cause: .seen, confirmed: true), [.seen(muted: true)])
+        XCTAssertEqual(sessions.currentState?.confirmed, true)
     }
 
     /// When the newest tab leaves, the next newest is kept in step from what it shows, as
@@ -97,5 +136,23 @@ final class BrowserSessionsTests: XCTestCase {
         _ = sessions.state(c, muted: true, cause: .first, confirmed: true)
         XCTAssertEqual(sessions.removeConnection(2), [.seen(muted: false), .changed(muted: false, first: true)])
         XCTAssertEqual(sessions.removeConnection(1), [.seen(muted: nil)])
+    }
+
+    /// A reconnecting browser's tabs arrive together: only the newest is reported, once.
+    func testASnapshotReportsOnlyTheTabKeptInStep() {
+        let tabs = [BridgeProtocol.TabState(tab: 10, muted: true, joined: 100),
+                    BridgeProtocol.TabState(tab: 11, muted: false, joined: 200)]
+        XCTAssertEqual(sessions.restore(1, tabs), [.seen(muted: false), .changed(muted: false, first: true)])
+        XCTAssertEqual(sessions.current, b)
+        XCTAssertEqual(sessions.restore(1, tabs), [], "the same again changes nothing")
+        XCTAssertEqual(sessions.restore(1, []), [.seen(muted: nil)])
+        XCTAssertEqual(sessions.restore(1, []), [])
+    }
+
+    func testTabsAreCountedPerConnection() {
+        _ = sessions.state(a, muted: false, cause: .first, confirmed: true)
+        _ = sessions.state(b, muted: false, cause: .first, confirmed: true)
+        _ = sessions.state(c, muted: false, cause: .first, confirmed: true)
+        XCTAssertEqual(sessions.count(on: 1), 2)
     }
 }

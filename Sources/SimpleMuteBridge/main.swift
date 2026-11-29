@@ -20,6 +20,22 @@ func parentPath() -> String {
     return length > 0 ? String(cString: buffer) : ""
 }
 
+/// This program's own path, resolved: the app it serves is its neighbour in Contents/MacOS.
+func ownPath() -> String {
+    var size = UInt32(MAXPATHLEN) * 4
+    var buffer = [CChar](repeating: 0, count: Int(size))
+    guard _NSGetExecutablePath(&buffer, &size) == 0 else { return "" }
+    return URL(fileURLWithPath: String(cString: buffer)).resolvingSymlinksInPath().path
+}
+
+// A browser only starts this for the extension IDs in the host manifest; anything else
+// starting it is not let through either.
+let origin = CommandLine.arguments.dropFirst().first ?? ""
+guard BridgeEndpoint.isAllowed(origin: origin) else {
+    send(["type": "unavailable", "reason": "not started for the SimpleMuteMac extension"])
+    exit(0)
+}
+
 let path = BridgeEndpoint.socket.path
 let fd = socket(AF_UNIX, SOCK_STREAM, 0)
 var address = sockaddr_un()
@@ -38,9 +54,16 @@ guard connected else {
     exit(0)
 }
 
+// The socket must belong to the app this relay came with, run by this user: anything else
+// listening there does not get to talk to the extension.
+let app = URL(fileURLWithPath: ownPath()).deletingLastPathComponent().appendingPathComponent("SimpleMuteMac").path
+guard BridgeEndpoint.peerExecutable(of: fd) == app else {
+    send(["type": "unavailable", "reason": "the socket does not belong to SimpleMuteMac"])
+    exit(0)
+}
+
 // Told first, before anything the extension sends: which extension and which browser.
-let hello: [String: Any] = ["type": "relay", "origin": CommandLine.arguments.dropFirst().first ?? "",
-                            "browser": parentPath()]
+let hello: [String: Any] = ["type": "relay", "origin": origin, "browser": parentPath()]
 if let json = try? JSONSerialization.data(withJSONObject: hello) {
     let framed = NativeFraming.frame(json)
     framed.withUnsafeBytes { _ = write(fd, $0.baseAddress, $0.count) }

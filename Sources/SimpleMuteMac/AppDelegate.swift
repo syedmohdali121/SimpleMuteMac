@@ -1015,7 +1015,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             setSync: { [weak self] app, on in
                 Settings.setSyncs(app, on)
                 self?.sync.setEnabled(app, on)
-                if app.isBrowser { on ? NativeHostInstaller.install() : NativeHostInstaller.uninstall() }
+                if app.isBrowser {
+                    if on {
+                        NativeHostInstaller.install()
+                        BrowserExtensionFiles.refresh()
+                    } else {
+                        NativeHostInstaller.uninstall()
+                        self?.bridge.closeAll()
+                    }
+                }
             },
             installExtension: { BrowserExtensionFiles.reveal() },
             showWelcome: { [weak self] in self?.showWelcome() },
@@ -1029,7 +1037,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                                             shortcutRegistered: self.shortcutRegistered,
                                             singleKeyStatus: self.singleKeyStatus,
                                             meetingApps: self.sync.status,
-                                            browsers: self.meet.connectedBrowsers)
+                                            browsers: self.meet.connectedBrowsers,
+                                            outdatedBrowsers: self.meet.outdatedBrowsers)
             })
     }
 
