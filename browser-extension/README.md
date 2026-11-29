@@ -70,7 +70,7 @@ Meet tab (content/meet.js) ⇄ service worker (background.js)
 ## Develop
 
 ```bash
-node --test browser-extension/tests
+node --test browser-extension/tests/*.test.js
 ```
 
 Load the folder unpacked (Extensions › Developer mode › Load unpacked). The `key` in

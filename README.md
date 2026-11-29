@@ -392,7 +392,7 @@ or anything you type. Look it over before posting it publicly.
 git clone https://github.com/syedmohdali121/SimpleMuteMac.git
 cd SimpleMuteMac
 swift test
-node --test browser-extension/tests   # the extension's logic
+node --test browser-extension/tests/*.test.js   # the extension's logic
 ./build.sh       # builds dist/SimpleMuteMac.app
 ```
 

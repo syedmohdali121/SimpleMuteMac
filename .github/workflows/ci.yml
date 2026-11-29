@@ -19,7 +19,7 @@ jobs:
         run: swift test
 
       - name: Test browser extension
-        run: node --test browser-extension/tests
+        run: node --test browser-extension/tests/*.test.js
 
       - name: Build app bundle
         run: ./build.sh
