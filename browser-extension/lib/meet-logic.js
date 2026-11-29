@@ -200,6 +200,10 @@
         }
         return click(); // a newer command wants it back
       }
+      // Not ours landing: the user's real gesture on the microphone, toward what Meet now
+      // shows. The command gives way, or its verify would click the user back. Asked on
+      // the verify too: the click can land just as it fires.
+      if (page.takeGesture(real)) return userTookOver(real);
       if (!timedOut) return; // a click is still on its way
       // The last click did not land; a late repaint of it is still ours (see `ours`).
       see(real);
@@ -211,6 +215,25 @@
       if (command.clicks >= MAX_CLICKS) return finish("gaveUp");
       command.expected = real;
       click();
+    }
+
+    // The user acted in Meet while a command was on its way: theirs is followed, and any
+    // click of ours still to show is clicked back toward it rather than toward the app's.
+    function userTookOver(real) {
+      const request = command.request;
+      if (command.timer !== null) clearTimer(command.timer);
+      command = null;
+      confirmed = true;
+      lastTarget = real;
+      // The gesture was made while Meet showed the other state, so our click had shown it,
+      // even if it was never looked at: said first, or the user's change says nothing new.
+      if (assumed !== !real) {
+        assumed = !real;
+        report("command");
+      }
+      assumed = real;
+      report("inApp");
+      if (request !== null) ack(request, "unconfirmed");
     }
 
     // Called on every change to the page, and on a timer.

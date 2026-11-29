@@ -141,9 +141,10 @@ final class SingleKeyMonitor {
     }
 
     #if E2E
-    /// As macOS does when it stops a tap, minus the attempt to turn it back on.
+    /// The tap gone for good, as when macOS stops it and it cannot come back. Turning it
+    /// off alone races the disabled notice, whose handler turns it back on.
     func disableForTesting() {
-        if let tap { CGEvent.tapEnable(tap: tap, enable: false) }
+        stop()
     }
     #endif
 

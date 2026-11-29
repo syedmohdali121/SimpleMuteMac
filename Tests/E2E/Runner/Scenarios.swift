@@ -108,6 +108,9 @@ enum Scenarios {
         Scenario(name: "amber-unconfirmed", summary: "muted, recording from another input: red only if the hardware confirms it", run: amberUnconfirmed),
         Scenario(name: "playback-only", summary: "playing to a duplex device is not a microphone in use; recording on it is", run: playbackOnly),
         Scenario(name: "trigger-broken", summary: "a way to mute stops working: badge until the menu is seen; menu says why", run: triggerBroken),
+        Scenario(name: "meet", summary: "Google Meet through the extension, in headless Chromium against a stand-in page", run: meet),
+        Scenario(name: "zoom", summary: "a solo Zoom meeting: the shortcut and Zoom's own mute, both ways", run: zoom),
+        Scenario(name: "teams", summary: "a solo Teams meeting: the shortcut and Teams' own mute, both ways", run: teams),
         Scenario(name: "outside-unmute", summary: "something else unmutes the device while muted: put back", run: outsideUnmute),
         Scenario(name: "input-switch", summary: "the default input changes mid-call while muted", run: inputSwitch),
         Scenario(name: "sleep-wake", summary: "sleep and wake notifications while muted", run: sleepWake),
@@ -263,6 +266,148 @@ enum Scenarios {
         try c.expectSilent(mic, "the repaired shortcut")
         Keys.pressShortcut(keyCode: shortcut.keyCode, carbonModifiers: shortcut.modifiers)
         try c.expectLive(mic, "the repaired shortcut again")
+    }
+
+    static func meet(_ c: Context) throws {
+        let folder = URL(fileURLWithPath: "Tests/E2E/meet")
+        guard FileManager.default.fileExists(atPath: folder.appendingPathComponent("node_modules/playwright").path) else {
+            throw Skip(reason: "Playwright is not installed: cd Tests/E2E/meet && npm install && npx playwright install chromium")
+        }
+        let app = URL(fileURLWithPath: AppProcess.bundle)
+        try c.startCall()
+        let node = Process()
+        node.executableURL = URL(fileURLWithPath: "/usr/bin/env")
+        node.arguments = ["node", "meet.e2e.js"]
+        node.currentDirectoryURL = folder
+        var env = ProcessInfo.processInfo.environment
+        env["E2E_HOOK"] = Hook.socketPath
+        env["E2E_EXT"] = app.appendingPathComponent("Contents/Resources/BrowserExtension").path
+        env["E2E_RELAY"] = app.appendingPathComponent("Contents/MacOS/SimpleMuteBridge").path
+        node.environment = env
+        let out = Pipe()
+        node.standardOutput = out
+        node.standardError = out
+        try node.run()
+        let text = String(decoding: out.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+        node.waitUntilExit()
+        for line in text.split(separator: "\n").map(String.init) {
+            if line.hasPrefix("✖") { c.expect(false, String(line.dropFirst(2))) }
+            else if line.hasPrefix("✔") { c.note(String(line.dropFirst(2))) }
+            else if !line.isEmpty { c.note(line) }
+        }
+        c.expect(node.terminationStatus == 0 || !c.failures.isEmpty, "the Meet script exited \(node.terminationStatus)")
+    }
+
+    /// The checks every meeting app gets once its meeting is up: `muted` reads the app's
+    /// own control (nil: not found), `press` presses it.
+    static func inMeeting(_ c: Context, _ name: String, muted: @escaping () -> Bool?, press: () -> Bool) throws {
+        guard wait(25, every: 0.5, { muted() }) != nil else { throw Skip(reason: "\(name)'s meeting did not start (signed out?)") }
+        guard waitFor(15, { (try? Hook.state().platform.contains(name)) == true }) else {
+            return c.expect(false, "\(name) is in a meeting, yet the app does not see it")
+        }
+        guard let mic = InputDevice.defaultInput else { throw Skip(reason: "no default input") }
+        let shortcut = try c.state.shortcut
+        c.expect(muted() == false, "\(name) did not start live")
+        Keys.pressShortcut(keyCode: shortcut.keyCode, carbonModifiers: shortcut.modifiers)
+        c.expect(wait(4, every: 0.3) { muted() == true ? true : nil } ?? false, "\(name) did not follow the shortcut's mute")
+        c.expect(mic.muted == true && (try? c.state.muted) == true, "the shortcut did not mute \(mic)")
+        Keys.pressShortcut(keyCode: shortcut.keyCode, carbonModifiers: shortcut.modifiers)
+        c.expect(wait(4, every: 0.3) { muted() == false ? true : nil } ?? false, "\(name) did not follow the shortcut's unmute")
+        c.expect(waitFor(2) { mic.muted == false }, "the shortcut did not unmute \(mic)")
+        Thread.sleep(forTimeInterval: 1)
+        c.expect(press(), "could not press \(name)'s own mute")
+        c.expect(waitFor(4) { (try? Hook.state().muted) == true && mic.muted == true }, "a mute inside \(name) did not mute the microphone")
+        Thread.sleep(forTimeInterval: 1)
+        c.expect(press(), "could not press \(name)'s own unmute")
+        c.expect(waitFor(4) { (try? Hook.state().muted) == false && mic.muted == false }, "an unmute inside \(name) did not unmute the microphone")
+    }
+
+    static func zoom(_ c: Context) throws {
+        guard Keys.trusted else { throw Skip(reason: "this terminal needs Accessibility") }
+        guard let zoom = AXApp.open("us.zoom.xos") else { throw Skip(reason: "Zoom is not installed") }
+        defer { zoom.quitIfLaunchedHere() }
+        let item = { (title: String) in zoom.find(inMenus: true) { $0.role == "AXMenuItem" && $0.title == title } }
+        // Zoom's Meeting menu says what a press would do: "Unmute audio" while muted.
+        let muted = { () -> Bool? in
+            zoom.find(inMenus: true) { $0.role == "AXMenuItem" && ($0.title == "Mute audio" || $0.title == "Unmute audio") }
+                .map { $0.title == "Unmute audio" }
+        }
+        // A cold start lists the menu item before it is signed in and ready to use it.
+        guard let start = wait(zoom.launchedHere ? 40 : 5, every: 0.5, { item("Start meeting").flatMap { $0.enabled ? $0 : nil } })
+        else { throw Skip(reason: "Zoom is not ready to start a meeting (signed out?)") }
+        start.press()
+        c.note("Zoom: Start meeting")
+        // The preview: camera off, then Start. Zoom skips it when the preview is turned off.
+        if let video = zoom.await(15, { $0.role == "AXButton" && $0.label.hasPrefix("Video, turn off") }) {
+            video.press()
+            c.note("Zoom: video off")
+        }
+        if let go = zoom.await(10, { $0.role == "AXButton" && $0.label == "Start" && $0.enabled }) {
+            go.press()
+            c.note("Zoom: preview Start")
+        }
+        defer {
+            // Window › Close on the meeting asks whether to end it for everyone: yes.
+            if muted() != nil {
+                zoom.activate()
+                item("Close")?.press()
+                zoom.await(5, { $0.identifier == "zm.meeting.leavemeeting.endMeetingButton" })?.press()
+                _ = waitFor(10) { (try? Hook.state().platform.contains("Zoom")) == false }
+                Thread.sleep(forTimeInterval: 2)
+                zoom.closeDialogs()
+            }
+        }
+        try inMeeting(c, "Zoom", muted: muted) {
+            (item("Mute audio") ?? item("Unmute audio"))?.press() ?? false
+        }
+    }
+
+    static func teams(_ c: Context) throws {
+        guard Keys.trusted else { throw Skip(reason: "this terminal needs Accessibility") }
+        guard let teams = AXApp.open("com.microsoft.teams2", enhanced: true) else { throw Skip(reason: "Teams is not installed") }
+        defer { teams.quitIfLaunchedHere() }
+        let button = { (title: String) in teams.find { $0.role == "AXButton" && $0.title == title } }
+        let muted = { () -> Bool? in
+            teams.find { $0.role == "AXButton" && ($0.title == "Mute mic" || $0.title == "Unmute mic") }
+                .map { $0.title == "Unmute mic" }
+        }
+        // Meet now is on the Calendar.
+        // A cold start takes about 20 s before the Calendar is built.
+        var meetNow = teams.await(teams.launchedHere ? 35 : 8) { $0.role == "AXButton" && $0.title == "Meet now" }
+        if meetNow == nil {
+            teams.find { ["AXCheckBox", "AXButton", "AXRadioButton"].contains($0.role) && $0.title == "Calendar" }?.press()
+            meetNow = teams.await(15) { $0.role == "AXButton" && $0.title == "Meet now" }
+        }
+        guard let meetNow else { throw Skip(reason: "no Meet now in Teams (signed out?)") }
+        meetNow.press()
+        c.note("Teams: Meet now")
+        if let start = teams.await(15, { $0.role == "AXButton" && $0.title == "Start meeting" && $0.enabled }) {
+            start.press()
+            c.note("Teams: Start meeting")
+        }
+        guard let join = teams.await(30, { $0.role == "AXButton" && $0.title == "Join now" && $0.enabled }) else {
+            throw Skip(reason: "Teams showed no Join now")
+        }
+        if let camera = teams.find({ $0.role == "AXCheckBox" && $0.title.hasPrefix("Turn camera off") }) {
+            camera.press()
+            c.note("Teams: camera off")
+        }
+        join.press()
+        c.note("Teams: Join now")
+        // A new meeting opens with an invite dialog over its controls.
+        if wait(15, every: 0.5, { muted() }) == nil, let close = button("Close") {
+            close.press()
+            c.note("Teams: closed the invite dialog")
+        }
+        defer {
+            if let leave = button("Leave") {
+                leave.press()
+                _ = waitFor(10) { (try? Hook.state().platform.contains("Teams")) == false }
+            }
+        }
+        try inMeeting(c, "Teams", muted: muted) {
+            (button("Mute mic") ?? button("Unmute mic"))?.press() ?? false
+        }
     }
 
     static func outsideUnmute(_ c: Context) throws {

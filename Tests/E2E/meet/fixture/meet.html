@@ -21,6 +21,9 @@
   addEventListener("keydown", (e) => {
     if (e.metaKey && !e.shiftKey && e.key.toLowerCase() === "d") { e.preventDefault(); toggle(); }
   });
-  document.getElementById("leave").addEventListener("click", () => document.getElementById("controls").remove());
+  const leave = document.getElementById("leave");
+  leave.addEventListener("click", () => document.getElementById("controls").remove());
+  // ?lobby: the pre-join screen, which has the microphone button but no Leave call.
+  if (new URLSearchParams(location.search).has("lobby")) leave.remove();
 </script>
 </body></html>

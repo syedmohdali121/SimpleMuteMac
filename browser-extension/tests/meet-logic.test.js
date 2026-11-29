@@ -561,3 +561,47 @@ for (const [name, revoke] of [
     assert.equal(h.page.clicks, 1, "the tab is let go: no click toward the old target");
   });
 }
+
+// Phase 5a e2e: a mute in Meet within the 1.5 s a command waits to verify was clicked back.
+test("a real gesture in Meet while a command is on its way is the user's: followed, not clicked back", () => {
+  const h = joined();
+  h.controller.setMute(1, 1, true);
+  h.controller.setMute(2, 2, false); // retargeted: clicked back to live, verify pending
+  h.take();
+  const clicks = h.page.clicks;
+  h.page.press(); // the user mutes in Meet before the verify
+  h.controller.evaluate();
+  assert.deepEqual(h.take(), ["command live #2", "inApp muted #2", "ack #2 unconfirmed"],
+                   "the live our click showed, then the user's mute");
+  h.advance(VERIFY_MS * 2);
+  h.controller.evaluate();
+  assert.equal(h.page.clicks, clicks + 1, "only the user's own click");
+  assert.equal(h.page.real, true, "still muted");
+
+  const g = joined();
+  g.controller.setMute(1, 1, true);
+  g.controller.setMute(2, 2, false);
+  g.take();
+  g.page.api.click(); // a script, not a person: still the command's to finish
+  g.controller.evaluate();
+  g.advance(VERIFY_MS);
+  assert.equal(g.page.real, false, "clicked back to the app's target");
+
+  const v = joined();
+  v.controller.setMute(1, 1, true);
+  v.controller.setMute(2, 2, false);
+  v.take();
+  v.page.press(); // lands just as the verify fires, before any look at the page
+  v.advance(VERIFY_MS);
+  assert.deepEqual(v.take(), ["command live #2", "inApp muted #2", "ack #2 unconfirmed"], "the verify finds the user's gesture");
+  assert.equal(v.page.real, true);
+
+  // Muted and reported so; the unmute's click lands, but before it is looked at the user
+  // mutes again. Without the live in between, the app hears no change at all.
+  const w = joined({ muted: true });
+  w.controller.setMute(1, 1, false);
+  w.take();
+  w.page.press();
+  w.controller.evaluate();
+  assert.deepEqual(w.take(), ["command live #1", "inApp muted #1", "ack #1 unconfirmed"]);
+});
