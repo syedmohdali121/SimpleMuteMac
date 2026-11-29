@@ -55,6 +55,9 @@ final class AudioController: AudioBackend {
         var info: AudioDeviceInfo
         var name: String
         var volumeTargets: [VolumeTarget]
+        /// It plays as well as records (a headset, a virtual meeting device), so running
+        /// says nothing on its own about anyone recording from it.
+        var hasOutput: Bool
     }
 
     /// Where a device's input level can be written. Some devices expose no writable
@@ -76,6 +79,22 @@ final class AudioController: AudioBackend {
     private var volumeGuards: [AudioDeviceID: (block: AudioObjectPropertyListenerBlock,
                                                address: AudioObjectPropertyAddress)] = [:]
     private var muteListeners: [AudioDeviceID: AudioObjectPropertyListenerBlock] = [:]
+    /// Every input level, so a level-only mute undone elsewhere reaches the icon.
+    private var levelListeners: [AudioDeviceID: [(block: AudioObjectPropertyListenerBlock,
+                                                  address: AudioObjectPropertyAddress)]] = [:]
+    /// Each audio process's input running state: recording starting on a device already
+    /// running for playback changes nothing the device itself reports.
+    private var processListeners: [AudioObjectID: AudioObjectPropertyListenerBlock] = [:]
+    private var levelRenderPending = false
+    #if E2E
+    /// Listener callbacks by kind, for the e2e harness's idle check.
+    private(set) var wakeups: [String: Int] = [:]
+    #endif
+    private func woke(_ kind: String) {
+        #if E2E
+        wakeups[kind, default: 0] += 1
+        #endif
+    }
 
     init() {
         refreshCache()
@@ -93,6 +112,7 @@ final class AudioController: AudioBackend {
         }
         recoverFromCrashIfNeeded()
         observeDeviceList()
+        observeProcesses()
         refreshActivityListeners()
         logSnapshot("launch")
     }
@@ -116,10 +136,12 @@ final class AudioController: AudioBackend {
     /// The listeners below already tell us exactly when it changes.
     private(set) var isInputActive = false
     private var capturingDevices: Set<UInt32> = []
-    /// Every device that captured since the session was last closed.
-    private var sessionDevices: Set<UInt32> = []
-    /// Devices the last closed session used that were still silent when it closed.
-    private var leftoverDevices: Set<UInt32> = []
+    /// Every device that captured since the session was last closed, by UID: CoreAudio
+    /// can hand a departed device's id to a different one, so ids are only trusted for
+    /// what is on the list right now.
+    private var sessionDevices: Set<String> = []
+    /// Devices the last closed session used that were still silent when it closed, by UID.
+    private var leftoverDevices: Set<String> = []
     /// The last device-list read failed or left a device out, so `order` may be
     /// missing devices.
     private var enumerationFailed = false
@@ -155,13 +177,13 @@ final class AudioController: AudioBackend {
         // still silent; a later call on another microphone says nothing about them.
         // Devices still wearing a mute of ours, because restoring them failed, are
         // leftovers too, whether or not the call used them.
-        let awaitingRestore = order.filter { cache[$0].map { engine.baseline[$0.info.uid] != nil } ?? false }
+        let awaitingRestore = Set(order.compactMap { cache[$0]?.info.uid }.filter { engine.baseline[$0] != nil })
         var candidates = leftoverDevices.union(sessionDevices).union(awaitingRestore)
         // An incomplete device list says nothing about which devices are gone.
-        if !enumerationFailed { candidates.formIntersection(order) }
-        leftoverDevices = candidates.filter { isSilent($0) != false }
-        sessionDevices = capturingDevices
-        return names(leftoverDevices)
+        if !enumerationFailed { candidates.formIntersection(currentUIDs) }
+        leftoverDevices = candidates.filter { isSilent(uid: $0) != false }
+        sessionDevices = uids(capturingDevices)
+        return names(ids(leftoverDevices))
     }
 
     /// Whether a leftover mute is the whole story: with nothing listening, any
@@ -174,12 +196,25 @@ final class AudioController: AudioBackend {
     /// it back as a leftover.
     var hasLeftoverMute: Bool {
         // A device missing from an incomplete list may still be there, and muted.
-        if !enumerationFailed { leftoverDevices.formIntersection(order) }
-        leftoverDevices = leftoverDevices.filter { isSilent($0) != false }
+        if !enumerationFailed { leftoverDevices.formIntersection(currentUIDs) }
+        leftoverDevices = leftoverDevices.filter { isSilent(uid: $0) != false }
         guard !capturingDevices.isEmpty else {
-            return leftoverDevices.contains { isSilent($0) == true }
+            return leftoverDevices.contains { isSilent(uid: $0) == true }
         }
-        return capturingDevices.allSatisfy { leftoverDevices.contains($0) && isSilent($0) == true }
+        return capturingDevices.allSatisfy { id in
+            guard let uid = cache[id]?.info.uid else { return false }
+            return leftoverDevices.contains(uid) && isSilent(id) == true
+        }
+    }
+
+    private var currentUIDs: Set<String> { Set(order.compactMap { cache[$0]?.info.uid }) }
+    private func uids(_ ids: Set<UInt32>) -> Set<String> { Set(ids.compactMap { cache[$0]?.info.uid }) }
+    private func ids(_ uids: Set<String>) -> Set<UInt32> { Set(order.filter { cache[$0].map { uids.contains($0.info.uid) } ?? false }) }
+
+    /// As `isSilent`, for a device known by UID; nil while it is not on the list.
+    private func isSilent(uid: String) -> Bool? {
+        guard let id = order.first(where: { cache[$0]?.info.uid == uid }) else { return nil }
+        return isSilent(id)
     }
 
     /// True when the device is muted, or every input level it exposes reads zero; false
@@ -208,9 +243,13 @@ final class AudioController: AudioBackend {
         // a second pass could disagree with the first.
         var running: Set<UInt32> = []
         var failed = false
+        let recorded = devicesRecorded()
         for id in order {
             switch runningState(id) {
-            case true?: running.insert(id)
+            case true?:
+                // Running only to play (music on a headset) is not a microphone in use.
+                if let recorded, cache[id]?.hasOutput == true, !recorded.contains(id) { continue }
+                running.insert(id)
             case nil: failed = true
             case false?: break
             }
@@ -218,7 +257,7 @@ final class AudioController: AudioBackend {
         activityReadFailed = failed
         capturingDevices = running
         isInputActive = !capturingDevices.isEmpty
-        sessionDevices.formUnion(capturingDevices)
+        sessionDevices.formUnion(uids(capturingDevices))
         let started = capturingDevices.subtracting(previous)
         let stopped = previous.subtracting(capturingDevices)
         if !started.isEmpty || !stopped.isEmpty {
@@ -236,6 +275,21 @@ final class AudioController: AudioBackend {
                 onSilencedWhileLive?()
             }
         }
+    }
+
+    /// Inputs in use that the hardware does not confirm silent while the app is muted: a
+    /// device ignoring the mute, or one whose mute or level does not read. An aggregate
+    /// (built by macOS for one app, or in Audio MIDI Setup) has no mute of its own: it is
+    /// silent when every input device inside it is.
+    var unconfirmedInputs: [String] {
+        guard engine.isMuted else { return [] }
+        return names(capturingDevices.filter { id in
+            let inside = (Self.objects(id, kAudioAggregateDevicePropertyActiveSubDeviceList) ?? [])
+                .filter { cache[$0] != nil }
+            if !inside.isEmpty { return !inside.allSatisfy { isSilent($0) == true } }
+            if let uid = cache[id]?.info.uid, MuteEngine.isEphemeral(uid) { return false }
+            return isSilent(id) != true
+        })
     }
 
     private func names(_ ids: Set<UInt32>) -> [String] {
@@ -444,7 +498,8 @@ final class AudioController: AudioBackend {
                                       muteSettable: isMuteSettable(device),
                                       hasWritableVolume: !targets.isEmpty),
                 name: name(of: device) ?? uid,
-                volumeTargets: targets)
+                volumeTargets: targets,
+                hasOutput: hasStreams(device, kAudioDevicePropertyScopeOutput))
             nextOrder.append(device)
         }
         cache = next
@@ -601,6 +656,7 @@ final class AudioController: AudioBackend {
             var address = runningAddress()
             let block: AudioObjectPropertyListenerBlock = { [weak self] _, _ in
                 guard let self else { return }
+                self.woke("running")
                 self.refreshInputActivity()
                 self.onInputActivityChange?()
             }
@@ -609,6 +665,83 @@ final class AudioController: AudioBackend {
             }
         }
         refreshMuteListeners(devices)
+        refreshLevelListeners(devices)
+    }
+
+    private func observeProcesses() {
+        guard #available(macOS 14.0, *) else { return }
+        var address = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyProcessObjectList,
+                                                 mScope: kAudioObjectPropertyScopeGlobal,
+                                                 mElement: kAudioObjectPropertyElementMain)
+        AudioObjectAddPropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &address, DispatchQueue.main) { [weak self] _, _ in
+            self?.woke("processList")
+            self?.refreshProcessListeners()
+            self?.processInputChanged()
+        }
+        refreshProcessListeners()
+    }
+
+    private func refreshProcessListeners() {
+        guard #available(macOS 14.0, *) else { return }
+        let processes = Set(Self.objects(AudioObjectID(kAudioObjectSystemObject), kAudioHardwarePropertyProcessObjectList) ?? [])
+        var address = AudioObjectPropertyAddress(mSelector: kAudioProcessPropertyIsRunningInput,
+                                                 mScope: kAudioObjectPropertyScopeGlobal,
+                                                 mElement: kAudioObjectPropertyElementMain)
+        for (process, block) in processListeners where !processes.contains(process) {
+            AudioObjectRemovePropertyListenerBlock(process, &address, DispatchQueue.main, block)
+            processListeners.removeValue(forKey: process)
+        }
+        for process in processes where processListeners[process] == nil {
+            let block: AudioObjectPropertyListenerBlock = { [weak self] _, _ in
+                self?.woke("processInput")
+                self?.processInputChanged()
+            }
+            if AudioObjectAddPropertyListenerBlock(process, &address, DispatchQueue.main, block) == noErr {
+                processListeners[process] = block
+            }
+        }
+    }
+
+    /// Only a duplex device's capture can turn on this way; the rest change their own
+    /// running state, which is listened to already.
+    private func processInputChanged() {
+        let was = capturingDevices
+        refreshInputActivity()
+        if capturingDevices != was { onInputActivityChange?() }
+    }
+
+    private func refreshLevelListeners(_ devices: Set<UInt32>) {
+        for (device, listeners) in levelListeners where !devices.contains(device) {
+            for listener in listeners {
+                var address = listener.address
+                AudioObjectRemovePropertyListenerBlock(device, &address, DispatchQueue.main, listener.block)
+            }
+            levelListeners.removeValue(forKey: device)
+        }
+        for device in devices where levelListeners[device] == nil {
+            var listeners: [(block: AudioObjectPropertyListenerBlock, address: AudioObjectPropertyAddress)] = []
+            for target in cache[device]?.volumeTargets ?? [] {
+                var address = volumeAddress(target)
+                let block: AudioObjectPropertyListenerBlock = { [weak self] _, _ in
+                    self?.woke("level")
+                    self?.levelChanged()
+                }
+                if AudioObjectAddPropertyListenerBlock(device, &address, DispatchQueue.main, block) == noErr {
+                    listeners.append((block, address))
+                }
+            }
+            levelListeners[device] = listeners
+        }
+    }
+
+    /// Meeting apps ride input gain constantly; one redraw per burst is plenty.
+    private func levelChanged() {
+        guard !levelRenderPending else { return }
+        levelRenderPending = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self] in
+            self?.levelRenderPending = false
+            self?.onMuteChange?()
+        }
     }
 
     /// Watches the mute property of every input device, and puts back a mute of ours
@@ -700,6 +833,51 @@ final class AudioController: AudioBackend {
     }
 
     /// nil when the HAL did not answer.
+    /// The devices some process is recording from right now, from macOS's per-process
+    /// audio objects, with the devices under any aggregate it records through. A process
+    /// that only plays can still list a duplex device for input, so only one whose input
+    /// is running counts. nil when this cannot be read; running alone decides then.
+    private func devicesRecorded() -> Set<UInt32>? {
+        guard #available(macOS 14.0, *) else { return nil }
+        guard let processes = Self.objects(AudioObjectID(kAudioObjectSystemObject), kAudioHardwarePropertyProcessObjectList)
+        else { return nil }
+        var devices: Set<UInt32> = []
+        for process in processes {
+            var address = AudioObjectPropertyAddress(mSelector: kAudioProcessPropertyIsRunningInput,
+                                                     mScope: kAudioObjectPropertyScopeGlobal,
+                                                     mElement: kAudioObjectPropertyElementMain)
+            var running: UInt32 = 0
+            var size = UInt32(MemoryLayout<UInt32>.size)
+            // A process gone between the list and this read is not recording.
+            guard AudioObjectGetPropertyData(process, &address, 0, nil, &size, &running) == noErr, running != 0
+            else { continue }
+            guard let used = Self.objects(process, kAudioProcessPropertyDevices, scope: kAudioObjectPropertyScopeInput)
+            else { return nil }
+            for device in used {
+                devices.insert(device)
+                devices.formUnion(Self.objects(device, kAudioAggregateDevicePropertyActiveSubDeviceList) ?? [])
+            }
+        }
+        return devices
+    }
+
+    private static func objects(_ object: AudioObjectID, _ selector: AudioObjectPropertySelector,
+                                scope: AudioObjectPropertyScope = kAudioObjectPropertyScopeGlobal) -> [AudioObjectID]? {
+        var address = AudioObjectPropertyAddress(mSelector: selector, mScope: scope, mElement: kAudioObjectPropertyElementMain)
+        var size: UInt32 = 0
+        guard AudioObjectGetPropertyDataSize(object, &address, 0, nil, &size) == noErr else { return nil }
+        var out = [AudioObjectID](repeating: 0, count: Int(size) / MemoryLayout<AudioObjectID>.size)
+        guard out.isEmpty || AudioObjectGetPropertyData(object, &address, 0, nil, &size, &out) == noErr else { return nil }
+        return out
+    }
+
+    private func hasStreams(_ device: AudioDeviceID, _ scope: AudioObjectPropertyScope) -> Bool {
+        var address = AudioObjectPropertyAddress(mSelector: kAudioDevicePropertyStreams, mScope: scope,
+                                                 mElement: kAudioObjectPropertyElementMain)
+        var size: UInt32 = 0
+        return AudioObjectGetPropertyDataSize(device, &address, 0, nil, &size) == noErr && size > 0
+    }
+
     private func runningState(_ device: AudioDeviceID) -> Bool? {
         var address = runningAddress()
         var value: UInt32 = 0

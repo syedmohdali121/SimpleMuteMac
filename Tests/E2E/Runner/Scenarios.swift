@@ -29,14 +29,30 @@ final class Context {
 
     // MARK: The microphone, as a meeting app uses it
 
-    /// Starts recording from the default input and waits for the app to notice.
+    /// Starts recording from `device` (or the default input) and waits for the app to notice.
     @discardableResult
-    func startCall() throws -> InputDevice {
-        if capture == nil { capture = try Capture() }
+    func startCall(on device: InputDevice? = nil) throws -> InputDevice {
+        if capture == nil { capture = try Capture(device: device) }
         guard let device = capture?.device else { throw Skip(reason: "no default input device") }
         expect(waitFor(6) { (try? Hook.state().capturing(device.uid)) == true },
                "the app did not see \(device) start capturing")
         return device
+    }
+
+    /// Records from `device` if it can be recorded from here, trying twice: some devices
+    /// stop at once (a meeting app's virtual device with its app closed, an aggregate
+    /// still settling). Whether recording works is this Mac's business, not the app's.
+    func tryCall(on device: InputDevice) -> Bool {
+        for _ in 0..<2 {
+            endCall()
+            capture = try? Capture(device: device)
+            if waitFor(2, { (try? Hook.state().capturing(device.uid)) == true }) {
+                Thread.sleep(forTimeInterval: 0.5)
+                if (try? Hook.state().capturing(device.uid)) == true { return true }
+            }
+        }
+        endCall()
+        return false
     }
 
     func endCall() {
@@ -89,6 +105,8 @@ enum Scenarios {
         Scenario(name: "toggle", summary: "mute and unmute in a call, through the menu path", run: toggle),
         Scenario(name: "shortcut-keys", summary: "the shortcut, pressed as real keys, both ways", run: shortcutKeys),
         Scenario(name: "single-key", summary: "the single key, tapped as a real key, both ways", run: singleKey),
+        Scenario(name: "amber-unconfirmed", summary: "muted, recording from another input: red only if the hardware confirms it", run: amberUnconfirmed),
+        Scenario(name: "playback-only", summary: "playing to a duplex device is not a microphone in use; recording on it is", run: playbackOnly),
         Scenario(name: "outside-unmute", summary: "something else unmutes the device while muted: put back", run: outsideUnmute),
         Scenario(name: "input-switch", summary: "the default input changes mid-call while muted", run: inputSwitch),
         Scenario(name: "sleep-wake", summary: "sleep and wake notifications while muted", run: sleepWake),
@@ -99,12 +117,16 @@ enum Scenarios {
     static func idleCPU(_ c: Context) throws {
         let pid = try c.state.pid
         Thread.sleep(forTimeInterval: 3)
+        let wokeBefore = try c.state.raw["wakeups"] as? [String: Int] ?? [:]
         let seconds: TimeInterval = c.quick ? 10 : 60
         guard let before = AppProcess.cpuSeconds(pid) else { throw Skip(reason: "cannot read the app's CPU time") }
         Thread.sleep(forTimeInterval: seconds)
         let used = (AppProcess.cpuSeconds(pid) ?? before) - before
         let percent = used / seconds * 100
         c.note(String(format: "%.3f%% CPU over %.0f s (%.3f s used)", percent, seconds, used))
+        let woke = (try c.state.raw["wakeups"] as? [String: Int] ?? [:]).map { ($0.key, $0.value - (wokeBefore[$0.key] ?? 0)) }
+            .filter { $0.1 > 0 }.sorted { $0.0 < $1.0 }
+        c.note("listener wakeups: " + (woke.isEmpty ? "none" : woke.map { "\($0.0) \($0.1)" }.joined(separator: ", ")))
         c.expect(percent < 0.5, String(format: "idle CPU %.2f%% is over 0.5%%", percent))
     }
 
@@ -137,6 +159,68 @@ enum Scenarios {
         try c.expectLive(mic, "after another tap")
     }
 
+    /// Red only when every input in use confirms the mute; amber, naming it, otherwise.
+    /// Each device gets its own call, muted inside it: a call that ends clears the mute.
+    static func amberUnconfirmed(_ c: Context) throws {
+        guard let mic = InputDevice.defaultInput else { throw Skip(reason: "no default input") }
+        // An aggregate has no mute of its own: silent because the microphone inside is.
+        let aggregate = try Aggregate(around: mic)
+        defer { aggregate.destroy() }
+        if c.tryCall(on: aggregate.device) {
+            try Hook.menu()
+            try c.expectSilent(mic, "recording through \(aggregate.device)")
+            let state = try c.state
+            c.note("through \(aggregate.device): app \"\(state.summary)\"")
+            c.expect(state.unconfirmed.isEmpty, "an aggregate around a muted \(mic) is called unconfirmed (\"\(state.summary)\")")
+            try Hook.menu()
+            c.endCall()
+        } else {
+            c.note("could not record through \(aggregate.device) here: not checked")
+        }
+        try c.startCall()
+        try Hook.menu()
+        try c.expectSilent(mic, "muted on \(mic)")
+        c.expect(try c.state.unconfirmed.isEmpty, "\(mic) confirms the mute, yet the app calls it unconfirmed")
+        try Hook.menu()
+        c.endCall()
+        // A device that does not take the mute, where one can be recorded from here.
+        for other in InputDevice.all() where other.uid != mic.uid && other.uid != aggregate.device.uid
+            && !other.uid.hasPrefix("CADefaultDeviceAggregate") {
+            guard c.tryCall(on: other) else {
+                c.note("\(other) stops at once when recorded from here (its app is not running?): not checked")
+                continue
+            }
+            try Hook.menu()
+            Thread.sleep(forTimeInterval: 0.5)
+            let now = try c.state
+            c.note("recording from \(other): device mute=\(String(describing: other.muted)), app \"\(now.summary)\"")
+            if other.muted == true {
+                c.expect(now.unconfirmed.isEmpty, "\(other) is muted, yet the app calls it unconfirmed")
+            } else {
+                c.expect(now.unconfirmed.contains(other.name), "\(other) is not muted, yet the app does not say so")
+            }
+            try Hook.menu()
+            c.endCall()
+        }
+    }
+
+    /// macOS keeps a process's input marked running while it still plays to the same duplex
+    /// device after it stops recording, so only the start is checked (SPEC, Phase 5a).
+    static func playbackOnly(_ c: Context) throws {
+        guard let duplex = InputDevice.all().first(where: { $0.hasOutput && !$0.uid.hasPrefix("CADefaultDeviceAggregate") })
+        else { throw Skip(reason: "no input device here also plays") }
+        let player = try Playback(to: duplex)
+        defer { player.stop() }
+        Thread.sleep(forTimeInterval: 2)
+        let state = try c.state
+        c.note("playing to \(duplex): app \"\(state.summary)\"")
+        c.expect(!state.capturing(duplex.uid) && !state.inputActive, "playing to \(duplex) counted as the microphone in use")
+        // Recording starts on a device already running for playback: nothing about the
+        // device changes, only the process's input.
+        try c.startCall(on: duplex)
+        c.endCall()
+    }
+
     static func outsideUnmute(_ c: Context) throws {
         let mic = try c.startCall()
         try Hook.menu()
@@ -161,9 +245,13 @@ enum Scenarios {
         c.endCall()
         c.expect(InputDevice.setDefaultInput(other), "could not make \(other) the default input")
         try c.startCall()
+        Thread.sleep(forTimeInterval: 1)
         let state = try c.state
         c.expect(state.muted, "after switching to \(other): the app no longer says muted")
         c.note("on \(other): device mute=\(String(describing: other.muted)), app summary \"\(state.summary)\"")
+        if state.capturing(other.uid), other.muted != true {
+            c.expect(state.unconfirmed.contains(other.name), "on \(other), not muted: the app shows a confirmed mute")
+        }
         c.endCall()
         c.expect(InputDevice.setDefaultInput(original), "could not switch back to \(original)")
         try c.startCall()

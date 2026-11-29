@@ -8,14 +8,22 @@ public struct MuteIndicatorState: Equatable, Sendable {
     public var activePlatformName: String?
     /// Whether that meeting app's own mute button agrees with the microphone.
     public var isSynced: Bool
+    /// Inputs in use that the hardware does not confirm silent while muted: a device that
+    /// ignores the mute, or one whose mute cannot be read. Red means none.
+    public var unconfirmedInputs: [String]
 
     public init(isMicActive: Bool, isMuted: Bool,
-                activePlatformName: String? = nil, isSynced: Bool = false) {
+                activePlatformName: String? = nil, isSynced: Bool = false,
+                unconfirmedInputs: [String] = []) {
         self.isMicActive = isMicActive
         self.isMuted = isMuted
         self.activePlatformName = activePlatformName
         self.isSynced = isSynced
+        self.unconfirmedInputs = unconfirmedInputs
     }
+
+    /// Muted, with something listening that may still hear you.
+    public var isMutedUnconfirmed: Bool { isMicActive && isMuted && !unconfirmedInputs.isEmpty }
 
     /// Shown while something is listening, and hidden otherwise — unless the mute is on.
     ///
@@ -27,6 +35,10 @@ public struct MuteIndicatorState: Equatable, Sendable {
 
     public var summary: String {
         guard isMicActive else { return isMuted ? "Muted, nothing listening" : "Mic idle" }
+        if isMutedUnconfirmed {
+            let count = unconfirmedInputs.count
+            return "Muted, \(count) input\(count == 1 ? "" : "s") not confirmed: " + unconfirmedInputs.joined(separator: ", ")
+        }
         return isMuted ? "Muted" : "Mic live"
     }
 }

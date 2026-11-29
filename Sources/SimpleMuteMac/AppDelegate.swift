@@ -819,7 +819,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return MuteIndicatorState(
             isMicActive: audio.isInputActive, isMuted: muted,
             activePlatformName: meeting.isEmpty ? nil : meeting.map(\.displayName).joined(separator: ", "),
-            isSynced: !meeting.isEmpty && meeting.allSatisfy { sync.coordinator.seen[$0] == muted })
+            isSynced: !meeting.isEmpty && meeting.allSatisfy { sync.coordinator.seen[$0] == muted },
+            unconfirmedInputs: audio.isMuted && audio.isInputActive ? audio.unconfirmedInputs : [])
     }
 
     private func render() {
@@ -1256,11 +1257,12 @@ extension AppDelegate {
         return [
             "muted": audio.isMuted, "leftover": audio.hasLeftoverMute, "inputActive": audio.isInputActive,
             "visible": state.isVisible, "summary": state.summary, "synced": state.isSynced,
+            "unconfirmed": state.unconfirmedInputs,
             "platform": state.activePlatformName ?? "", "shortcutRegistered": shortcutRegistered,
             "trusted": AX.isTrusted, "devices": devices,
             "shortcut": ["keyCode": shortcut.keyCode, "modifiers": shortcut.modifiers],
             "singleKey": Settings.singleKey?.rawValue ?? "", "holdToTalk": Settings.holdToTalk,
-            "pid": ProcessInfo.processInfo.processIdentifier,
+            "pid": ProcessInfo.processInfo.processIdentifier, "wakeups": audio.wakeups,
         ]
     }
 }

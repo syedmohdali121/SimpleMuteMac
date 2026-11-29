@@ -30,6 +30,7 @@ final class MenuBarPresenter: MuteIndicatorPresenter {
 
     private static func icon(for state: MuteIndicatorState) -> StatusIcon.State {
         guard state.isMicActive else { return state.isMuted ? .mutedIdle : .idle }
-        return state.isMuted ? .muted : .live
+        guard state.isMuted else { return .live }
+        return state.isMutedUnconfirmed ? .mutedUnconfirmed : .muted
     }
 }

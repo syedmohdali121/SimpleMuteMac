@@ -68,6 +68,14 @@ struct InputDevice: CustomStringConvertible {
     }
 
     /// nil: the device has no mute.
+    /// It plays as well as records.
+    var hasOutput: Bool {
+        var address = AudioObjectPropertyAddress(mSelector: kAudioDevicePropertyStreams, mScope: kAudioDevicePropertyScopeOutput,
+                                                 mElement: kAudioObjectPropertyElementMain)
+        var size: UInt32 = 0
+        return AudioObjectGetPropertyDataSize(id, &address, 0, nil, &size) == noErr && size > 0
+    }
+
     var muted: Bool? {
         var address = muteAddress
         var value: UInt32 = 0
@@ -95,9 +103,19 @@ final class Capture {
     private var trace: [(at: Date, peak: Float)] = []
     let device: InputDevice?
 
-    init() throws {
-        device = InputDevice.defaultInput
+    /// From `device`, or the default input.
+    init(device chosen: InputDevice? = nil) throws {
+        device = chosen ?? InputDevice.defaultInput
         let input = engine.inputNode
+        if let chosen {
+            var id = chosen.id
+            AudioUnitSetProperty(input.audioUnit!, kAudioOutputUnitProperty_CurrentDevice, kAudioUnitScope_Global, 0,
+                                 &id, UInt32(MemoryLayout<AudioObjectID>.size))
+            // Measured: a tap installed straight after switching the device often never
+            // runs; a moment's wait, and the format read again, and it does.
+            Thread.sleep(forTimeInterval: 0.2)
+            _ = input.outputFormat(forBus: 0)
+        }
         input.installTap(onBus: 0, bufferSize: 1024, format: input.outputFormat(forBus: 0)) { [weak self] buffer, _ in
             guard let self, let data = buffer.floatChannelData?[0] else { return }
             var local: Float = 0
@@ -134,5 +152,58 @@ final class Capture {
         return (loud.max() ?? 0, trace.count)
     }
 
+    deinit { stop() }
+}
+
+/// An aggregate input device, as made in Audio MIDI Setup, around one real microphone.
+/// It has no mute of its own. Destroyed when done.
+final class Aggregate {
+    let device: InputDevice
+    private let id: AudioObjectID
+
+    init(around inner: InputDevice) throws {
+        let uid = "io.github.syedmohdali121.simplemute.e2e.aggregate"
+        let description: [String: Any] = [
+            kAudioAggregateDeviceUIDKey: uid,
+            kAudioAggregateDeviceNameKey: "SimpleMuteE2E Aggregate",
+            kAudioAggregateDeviceIsPrivateKey: 0,
+            kAudioAggregateDeviceMainSubDeviceKey: inner.uid,
+            kAudioAggregateDeviceSubDeviceListKey: [[kAudioSubDeviceUIDKey: inner.uid]],
+        ]
+        var id = AudioObjectID(0)
+        let status = AudioHardwareCreateAggregateDevice(description as CFDictionary, &id)
+        guard status == noErr else { throw E2EError("could not create an aggregate device (\(status))") }
+        self.id = id
+        guard let found = wait(3, { InputDevice.named(uid: uid) }) else {
+            AudioHardwareDestroyAggregateDevice(id)
+            throw E2EError("the aggregate device did not appear")
+        }
+        device = found
+        // Listed before its microphone is wired in: recording at once gets nothing.
+        Thread.sleep(forTimeInterval: 1)
+    }
+
+    func destroy() { AudioHardwareDestroyAggregateDevice(id) }
+}
+
+/// Plays silence to one device's output, recording nothing: a headset playing music.
+final class Playback {
+    private let engine = AVAudioEngine()
+
+    init(to device: InputDevice) throws {
+        var id = device.id
+        AudioUnitSetProperty(engine.outputNode.audioUnit!, kAudioOutputUnitProperty_CurrentDevice, kAudioUnitScope_Global, 0,
+                             &id, UInt32(MemoryLayout<AudioObjectID>.size))
+        let format = engine.outputNode.inputFormat(forBus: 0)
+        let source = AVAudioSourceNode(format: format) { _, _, _, list in
+            for buffer in UnsafeMutableAudioBufferListPointer(list) { memset(buffer.mData, 0, Int(buffer.mDataByteSize)) }
+            return noErr
+        }
+        engine.attach(source)
+        engine.connect(source, to: engine.mainMixerNode, format: format)
+        try engine.start()
+    }
+
+    func stop() { engine.stop() }
     deinit { stop() }
 }
