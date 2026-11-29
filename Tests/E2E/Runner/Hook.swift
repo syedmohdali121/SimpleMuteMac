@@ -14,6 +14,8 @@ enum Hook {
         var synced: Bool { raw["synced"] as? Bool ?? false }
         var unconfirmed: [String] { raw["unconfirmed"] as? [String] ?? [] }
         var visible: Bool { raw["visible"] as? Bool ?? false }
+        var badge: Bool { raw["badge"] as? Bool ?? false }
+        var triggerProblems: [String] { raw["triggerProblems"] as? [String] ?? [] }
         var pid: pid_t { pid_t(raw["pid"] as? Int ?? 0) }
         var singleKey: String { raw["singleKey"] as? String ?? "" }
         var holdToTalk: Bool { raw["holdToTalk"] as? Bool ?? false }

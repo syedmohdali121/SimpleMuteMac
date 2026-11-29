@@ -1,0 +1,44 @@
+import XCTest
+@testable import SimpleMuteCore
+
+final class TriggerHealthTests: XCTestCase {
+    private let fine = TriggerHealth(shortcut: "⌃⌥⌘M", shortcutRegistered: true, singleKey: "Right Option ⌥")
+
+    func testProblemsNameTheTriggerAndWhereToFixIt() {
+        XCTAssertEqual(fine.problems, [])
+        let shortcut = TriggerHealth(shortcut: "⌃⌥⌘M", shortcutRegistered: false)
+        XCTAssertEqual(shortcut.problems, ["Shortcut ⌃⌥⌘M isn't working: another app may be using it"])
+        XCTAssertEqual(shortcut.pane, .general)
+        let permission = TriggerHealth(shortcut: "⌃⌥⌘M", shortcutRegistered: true, singleKey: "Right Option ⌥",
+                                       singleKeyProblem: .needsPermission)
+        XCTAssertEqual(permission.problems, ["Right Option ⌥ isn't working: Input Monitoring is off"])
+        XCTAssertEqual(permission.pane, .permissions)
+        XCTAssertEqual(TriggerHealth(shortcut: "⌃⌥⌘M", shortcutRegistered: true, singleKeyProblem: .unavailable).problems, [],
+                       "no single key chosen: nothing to be broken")
+    }
+
+    func testTheBadgeStaysUntilSeenAndReturnsOnlyForSomethingNew() {
+        var alert = TriggerAlert()
+        XCTAssertFalse(alert.update(fine))
+        XCTAssertFalse(alert.badge)
+
+        let broken = TriggerHealth(shortcut: "⌃⌥⌘M", shortcutRegistered: true, singleKey: "Right Option ⌥",
+                                   singleKeyProblem: .unavailable)
+        XCTAssertTrue(alert.update(broken))
+        XCTAssertTrue(alert.badge)
+        XCTAssertFalse(alert.update(broken), "checked again: nothing new to say")
+        alert.acknowledge()
+        XCTAssertFalse(alert.badge)
+        XCTAssertFalse(alert.update(broken), "seen: no badge again for the same problem")
+
+        var worse = broken
+        worse.shortcutRegistered = false
+        XCTAssertTrue(alert.update(worse))
+        XCTAssertTrue(alert.badge, "a new problem is said again")
+
+        alert.acknowledge()
+        XCTAssertTrue(alert.update(fine))
+        XCTAssertTrue(alert.update(broken))
+        XCTAssertTrue(alert.badge, "fixed, then broken again: said again")
+    }
+}

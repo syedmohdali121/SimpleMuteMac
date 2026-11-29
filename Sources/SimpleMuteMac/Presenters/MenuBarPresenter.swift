@@ -20,7 +20,8 @@ final class MenuBarPresenter: MuteIndicatorPresenter {
 
     func update(_ state: MuteIndicatorState) {
         if let button = statusItem.button {
-            button.image = StatusIcon.image(for: Self.icon(for: state), description: state.summary)
+            button.image = StatusIcon.image(for: Self.icon(for: state), badge: state.triggerBadge,
+                                            description: state.summary)
             button.toolTip = "SimpleMuteMac — \(state.summary)"
         }
         if statusItem.isVisible != state.isVisible {

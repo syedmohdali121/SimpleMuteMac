@@ -107,6 +107,7 @@ enum Scenarios {
         Scenario(name: "single-key", summary: "the single key, tapped as a real key, both ways", run: singleKey),
         Scenario(name: "amber-unconfirmed", summary: "muted, recording from another input: red only if the hardware confirms it", run: amberUnconfirmed),
         Scenario(name: "playback-only", summary: "playing to a duplex device is not a microphone in use; recording on it is", run: playbackOnly),
+        Scenario(name: "trigger-broken", summary: "a way to mute stops working: badge until the menu is seen; menu says why", run: triggerBroken),
         Scenario(name: "outside-unmute", summary: "something else unmutes the device while muted: put back", run: outsideUnmute),
         Scenario(name: "input-switch", summary: "the default input changes mid-call while muted", run: inputSwitch),
         Scenario(name: "sleep-wake", summary: "sleep and wake notifications while muted", run: sleepWake),
@@ -219,6 +220,49 @@ enum Scenarios {
         // device changes, only the process's input.
         try c.startCall(on: duplex)
         c.endCall()
+    }
+
+    static func triggerBroken(_ c: Context) throws {
+        guard Keys.trusted else { throw Skip(reason: "this terminal needs Accessibility to post keys") }
+        defer { _ = try? Hook.send(["do": "repairTriggers"]) }
+        var state = try c.state
+        c.expect(state.triggerProblems.isEmpty && !state.badge, "starting with a problem already: \(state.triggerProblems)")
+        c.expect(!state.visible, "the icon is shown with nothing listening")
+        let shortcut = state.shortcut
+
+        _ = try Hook.send(["do": "breakTrigger", "what": "shortcut"])
+        state = try c.state
+        c.note("shortcut broken: \(state.triggerProblems)")
+        c.expect(state.badge && state.visible, "the shortcut stopped working, yet no badge on a visible icon")
+        c.expect(state.triggerProblems.first?.hasPrefix("Shortcut") == true, "the menu does not name the shortcut")
+        let mic = try c.startCall()
+        Keys.pressShortcut(keyCode: shortcut.keyCode, carbonModifiers: shortcut.modifiers)
+        Thread.sleep(forTimeInterval: 0.5)
+        c.expect(try !c.state.muted && mic.muted == false, "the broken shortcut still muted")
+        c.endCall()
+        Thread.sleep(forTimeInterval: 0.5)
+
+        _ = try Hook.send(["do": "menuOpened"])
+        state = try c.state
+        c.expect(!state.badge, "the badge stayed after the menu was opened")
+        c.expect(!state.triggerProblems.isEmpty, "the problem is gone from the menu while still broken")
+
+        if !state.singleKey.isEmpty {
+            _ = try Hook.send(["do": "breakTrigger", "what": "singleKey"])
+            state = try c.state
+            c.note("single key broken too: \(state.triggerProblems)")
+            c.expect(state.badge, "a second problem did not bring the badge back")
+            c.expect(state.triggerProblems.count == 2, "both problems are not listed: \(state.triggerProblems)")
+        }
+
+        _ = try Hook.send(["do": "repairTriggers"])
+        state = try c.state
+        c.expect(state.triggerProblems.isEmpty && !state.badge, "repaired, yet still reported: \(state.triggerProblems)")
+        try c.startCall()
+        Keys.pressShortcut(keyCode: shortcut.keyCode, carbonModifiers: shortcut.modifiers)
+        try c.expectSilent(mic, "the repaired shortcut")
+        Keys.pressShortcut(keyCode: shortcut.keyCode, carbonModifiers: shortcut.modifiers)
+        try c.expectLive(mic, "the repaired shortcut again")
     }
 
     static func outsideUnmute(_ c: Context) throws {

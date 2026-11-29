@@ -27,6 +27,9 @@ final class SingleKeyMonitor {
     var onTap: ((_ pressedAt: TimeInterval) -> Void)?
     var onHoldBegan: ((_ pressedAt: TimeInterval) -> Void)?
     var onHoldEnded: (() -> Void)?
+    /// macOS turned the tap off and it was asked back on: whether it came back is
+    /// `isRunning`.
+    var onDisabled: (() -> Void)?
 
     /// While Settings records a new shortcut, a press of the key is part of that
     /// shortcut, not a mute. Suspending ends a hold in flight the normal way.
@@ -137,6 +140,13 @@ final class SingleKeyMonitor {
         return true
     }
 
+    #if E2E
+    /// As macOS does when it stops a tap, minus the attempt to turn it back on.
+    func disableForTesting() {
+        if let tap { CGEvent.tapEnable(tap: tap, enable: false) }
+    }
+    #endif
+
     func stop() {
         reset(silently: true)
         if let tap { CGEvent.tapEnable(tap: tap, enable: false) }
@@ -191,6 +201,7 @@ final class SingleKeyMonitor {
             Log.write("single key: event tap was disabled (\(type.rawValue)), turning it back on")
             reset(silently: false)
             if let tap { CGEvent.tapEnable(tap: tap, enable: true) }
+            onDisabled?()
         case .flagsChanged:
             flagsChanged(event)
         case .keyUp:
