@@ -302,6 +302,30 @@ final class MuteEngineTests: XCTestCase {
         XCTAssertTrue(engine.baseline.isEmpty)
     }
 
+    /// Killed while muted in a call and relaunched while the call goes on: unmuting then
+    /// would open the microphone mid-call without the user asking (Phase 5a e2e baseline).
+    func testRelaunchMidCallKeepsTheMuteAndAfterTheCallGivesItBack() {
+        var device = FakeDevice(uid: "built-in", muteSettable: true, hasWritableVolume: true)
+        device.muted = true
+        device.capturing = true
+        let saved = ["built-in": MuteEngine.Baseline(muted: false, volume: 0.7)]
+        let (engine, backend) = engine([1: device])
+
+        XCTAssertTrue(engine.restore(from: saved))
+        XCTAssertTrue(engine.isMuted)
+        XCTAssertTrue(backend.devices[1]!.muted)
+        XCTAssertEqual(Set(engine.baseline.keys), ["built-in"], "still owed, for the unmute")
+        engine.setMuted(false)
+        XCTAssertFalse(backend.devices[1]!.muted)
+
+        var idle = device
+        idle.capturing = false
+        let (later, laterBackend) = self.engine([1: idle])
+        XCTAssertFalse(later.restore(from: saved))
+        XCTAssertFalse(later.isMuted)
+        XCTAssertFalse(laterBackend.devices[1]!.muted)
+    }
+
     func testBaselineIsPublishedForPersistence() {
         var published: [String: MuteEngine.Baseline] = [:]
         let (engine, _) = engine([

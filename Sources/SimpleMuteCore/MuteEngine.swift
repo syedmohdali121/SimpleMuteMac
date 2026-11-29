@@ -411,12 +411,27 @@ public final class MuteEngine {
         return opened
     }
 
-    /// Puts back a baseline recovered from disk after the process was killed while muted.
-    public func restore(from saved: [String: Baseline]) {
-        guard !saved.isEmpty else { return }
+    /// Puts back a baseline recovered from disk after the process was killed while muted,
+    /// unless a call is still capturing from a device that still wears that mute. Then the
+    /// mute is the user's and stays, shown as muted: a relaunch must never open a
+    /// microphone in the middle of a call. Returns whether the mute was kept.
+    @discardableResult
+    public func restore(from saved: [String: Baseline]) -> Bool {
+        guard !saved.isEmpty else { return false }
         baseline = saved
         isMuted = true
+        let stillMutedInCall = backend.inputDevices().contains { device in
+            guard let entry = saved[device.uid], backend.isCapturing(device.id) else { return false }
+            if backend.mute(of: device.id) == true && !entry.muted { return true }
+            if let level = backend.volume(of: device.id), let was = entry.volume { return level <= 0.0001 && was > 0.0001 }
+            return false
+        }
+        if stillMutedInCall {
+            onLog?("engine: relaunched mid-call while muted, the mute stays")
+            return true
+        }
         setMuted(false)
+        return false
     }
 
     // MARK: - One device

@@ -93,7 +93,7 @@ enum Scenarios {
         Scenario(name: "input-switch", summary: "the default input changes mid-call while muted", run: inputSwitch),
         Scenario(name: "sleep-wake", summary: "sleep and wake notifications while muted", run: sleepWake),
         Scenario(name: "quit-restores", summary: "quit while muted in a call: the microphone is given back", run: quitRestores),
-        Scenario(name: "crash-recovers", summary: "killed while muted: relaunch never leaves a hidden mute", run: crashRecovers),
+        Scenario(name: "crash-recovers", summary: "killed while muted: mid-call relaunch keeps the mute; after the call, gives it back", run: crashRecovers),
     ]
 
     static func idleCPU(_ c: Context) throws {
@@ -207,8 +207,14 @@ enum Scenarios {
         Thread.sleep(forTimeInterval: 2)
         state = try c.state
         c.note("relaunched in the call: app muted=\(state.muted), \(mic) mute=\(String(describing: mic.muted)), \"\(state.summary)\"")
-        c.expect(state.muted == (mic.muted ?? false) || (mic.muted == true && (state.raw["visible"] as? Bool ?? false)),
-                 "relaunched in the call: the icon does not tell the truth (app muted=\(state.muted), device mute=\(String(describing: mic.muted)))")
+        // The user was muted: a relaunch must not open the microphone mid-call.
+        try c.expectSilent(mic, "relaunched in the call")
+        c.expect(state.raw["visible"] as? Bool ?? false, "relaunched in the call: the muted icon is not shown")
+        try Hook.shortcut()
+        try c.expectLive(mic, "the kept mute, unmuted with the shortcut")
+        try Hook.shortcut()
+        try c.expectSilent(mic, "muted again")
+        state = try c.state
         // Killed again, and relaunched after the call ended.
         c.expect(AppProcess.signal(state.pid, SIGKILL), "the app did not die on the second SIGKILL")
         c.endCall()
