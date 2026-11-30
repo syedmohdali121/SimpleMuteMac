@@ -472,6 +472,13 @@ struct PermissionsPane: View {
              summary: "Muting needs no permission. These are only for the extras; without "
                 + "them the shortcut still mutes the microphone.") {
             Section {
+            if let updated = model.updated,
+               (updated.lostAccessibility && !model.accessibilityAllowed)
+                || (updated.lostInputMonitoring && !model.inputMonitoringAllowed) {
+                AttentionRow(message: "Updated to \(updated.to). macOS asks again after each update, "
+                             + "because every version is signed on its own. Switch SimpleMuteMac "
+                             + "off and on again in each list below that needs it.")
+            }
             SettingRow(title: "Input Monitoring",
                        caption: "For the single key: to tell it tapped alone from used in a "
                            + "shortcut. Key presses are never stored or logged.") {
@@ -504,6 +511,49 @@ struct PermissionsPane: View {
                              color: .secondary)
             }
             }
+        }
+    }
+}
+
+extension AboutPane {
+    private var updateCaption: String {
+        switch model.update {
+        case .idle: return "You have \(AppInfo.version)."
+        case .checking: return "Checking…"
+        case .upToDate: return "\(AppInfo.version) is the latest version."
+        case .downloading(let version, let fraction):
+            return "Downloading \(version)… \(Int(fraction * 100))%"
+        case .ready(let version):
+            if model.microphoneInUse {
+                return "\(version) is ready. Install it once the call is over: the app quits and reopens."
+            }
+            if model.muted {
+                return "\(version) is ready. Unmute first: installing restarts SimpleMuteMac, which lifts the mute."
+            }
+            return "\(version) is ready. The app quits and reopens, in a second or two."
+        case .installing: return "Installing…"
+        case .needsNewerSystem(let version, let system):
+            return "\(version) needs macOS \(system) or later."
+        case .failed: return "Could not update."
+        }
+    }
+
+    @ViewBuilder private var updateControl: some View {
+        switch model.update {
+        case .checking, .installing:
+            ProgressView().controlSize(.small)
+        case .downloading(_, let fraction):
+            ProgressView(value: fraction).frame(width: 90)
+        case .ready:
+            HStack(spacing: 8) {
+                if let page = model.releasePage {
+                    Button("Release Notes") { model.open(page) }
+                }
+                Button("Install and Relaunch") { model.installUpdate() }
+                    .disabled(model.microphoneInUse || model.muted)
+            }
+        default:
+            Button("Check Now") { model.checkForUpdates() }
         }
     }
 }
@@ -575,12 +625,27 @@ struct AboutPane: View {
             }
 
             Section {
-                SettingRow(title: "Check for updates", caption: "Coming soon.") {
-                    Button("Check Now…") {}.disabled(true)
+                if let updated = model.updated {
+                    Label("Updated to \(updated.to), from \(updated.from).", systemImage: "checkmark.circle.fill")
+                        .foregroundColor(.green)
                 }
-                SettingRow(title: "Automatically check for updates") {
-                    RowSwitch(title: "Automatically check for updates", isOn: .constant(false))
-                        .disabled(true)
+                SettingRow(title: "Check for updates", caption: updateCaption) {
+                    updateControl
+                }
+                if case .failed(let reason) = model.update {
+                    AttentionRow(message: reason, buttonTitle: "Releases") {
+                        model.open(model.releasePage ?? Updater.releasesPage)
+                    }
+                }
+                SettingRow(title: "Automatically check for updates",
+                           caption: "Once a day. An update is downloaded, then installed when you choose.",
+                           info: "Asks GitHub for the latest release once a day, as a web page "
+                               + "request, with this app's version. Nothing else is sent.\n\n"
+                               + "An update is installed only if it is signed with SimpleMuteMac's "
+                               + "update key, and never while a microphone is in use.") {
+                    RowSwitch(title: "Automatically check for updates",
+                              isOn: Binding(get: { model.autoCheckUpdates },
+                                            set: { model.setAutoCheckUpdates($0) }))
                 }
             } header: {
                 GroupTitle("Updates")

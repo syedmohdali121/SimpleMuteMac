@@ -27,6 +27,10 @@ enum Hook {
             devices.first { $0["uid"] as? String == uid }?["capturing"] as? Bool ?? false
         }
         var devices: [[String: Any]] { raw["devices"] as? [[String: Any]] ?? [] }
+        var update: String { raw["update"] as? String ?? "" }
+        var updateDetail: String { raw["updateDetail"] as? String ?? "" }
+        var updateBadge: Bool { raw["updateBadge"] as? Bool ?? false }
+        var installProblem: String { raw["installProblem"] as? String ?? "" }
     }
 
     static func send(_ command: [String: Any]) throws -> State {

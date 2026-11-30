@@ -13,29 +13,32 @@ public struct MuteIndicatorState: Equatable, Sendable {
     public var unconfirmedInputs: [String]
     /// A way to mute stopped working and the user has not opened the menu since.
     public var triggerBadge: Bool
+    /// An update is ready to install and the user has not opened the menu since.
+    public var updateBadge: Bool
 
     public init(isMicActive: Bool, isMuted: Bool,
                 activePlatformName: String? = nil, isSynced: Bool = false,
-                unconfirmedInputs: [String] = [], triggerBadge: Bool = false) {
+                unconfirmedInputs: [String] = [], triggerBadge: Bool = false, updateBadge: Bool = false) {
         self.isMicActive = isMicActive
         self.isMuted = isMuted
         self.activePlatformName = activePlatformName
         self.isSynced = isSynced
         self.unconfirmedInputs = unconfirmedInputs
         self.triggerBadge = triggerBadge
+        self.updateBadge = updateBadge
     }
 
     /// Muted, with something listening that may still hear you.
     public var isMutedUnconfirmed: Bool { isMicActive && isMuted && !unconfirmedInputs.isEmpty }
 
     /// Shown while something is listening, and hidden otherwise — unless the mute is on,
-    /// or a way to mute stopped working: the only place left to say so.
+    /// a way to mute stopped working, or an update is ready: the only place left to say so.
     ///
     /// The mute is cleared once the microphone goes idle, so muted-and-idle only happens
     /// when the user muted with nothing listening, or the clear did not take. Either way
     /// the next app to open the microphone will hear silence, and a hidden icon would
     /// leave nothing on screen to explain it.
-    public var isVisible: Bool { isMicActive || isMuted || triggerBadge }
+    public var isVisible: Bool { isMicActive || isMuted || triggerBadge || updateBadge }
 
     public var summary: String {
         guard isMicActive else { return isMuted ? "Muted, nothing listening" : "Mic idle" }

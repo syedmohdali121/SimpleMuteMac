@@ -1,8 +1,11 @@
 name: Release
 
-# Runs only when a vX.Y.Z tag is pushed, so the binaries always come from the tagged
-# commit; to retry a failed run, use "Re-run jobs". The tag must match the VERSION file,
-# and the release notes come from that version's section in CHANGELOG.md.
+# Runs when a vX.Y.Z tag is pushed; to retry a failed run, use "Re-run jobs". The tag must
+# match the VERSION file, and the release notes come from that version's section in
+# CHANGELOG.md. It only creates a draft with those notes: nothing is built here. On the
+# maintainer's Mac, ReleaseUtils/publish-update.sh builds the .dmg, .zip and .pkg from the
+# tagged commit, signs the zip for the updater with a key that never leaves that Mac, and
+# publishes the release. No build step, so a Linux runner: macOS minutes cost ten times as much.
 on:
   push:
     tags: ['v*']
@@ -12,7 +15,7 @@ permissions:
 
 jobs:
   release:
-    runs-on: macos-15
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
 
@@ -36,7 +39,7 @@ jobs:
           # The section between "## [VERSION]" and the next "## [" heading.
           awk -v v="$VERSION" '
             index($0, "## [" v "]") == 1 { found = 1; next }
-            found && (/^## \[/ || /^\[[^]]+\]: /) { exit }
+            found && (index($0, "## [") == 1 || (index($0, "[") == 1 && index($0, "]: ") > 1)) { exit }
             found { print }
           ' CHANGELOG.md > changes.md
           if ! grep -q '[^[:space:]]' changes.md; then
@@ -62,13 +65,13 @@ jobs:
                Command) to mute. If SimpleMuteMac is not in that list, add it with **+**
                and choose **Quit & Reopen**.
 
-             The ad-hoc signature changes with every release, so when upgrading, remove the
-             old SimpleMuteMac entries from those lists and grant them again.
+             The ad-hoc signature changes with every release, so after an update macOS asks
+             for these again: SimpleMuteMac opens Settings › Permissions when it notices.
+             Switch it off and on in each list, or remove the old entry and grant it again.
+
+          Already have 0.8.0 or later? **Settings › About › Check Now** installs this for you.
           NOTES
           } > notes.md
-
-      - name: Build and package
-        run: ./ReleaseUtils/build_release.sh
 
       - name: Create release
         env:
@@ -88,4 +91,5 @@ jobs:
           gh release create "$TAG" \
             --title "$TITLE" \
             --notes-file notes.md \
-            dist/*.dmg dist/*.zip dist/*.pkg
+            --draft \
+            --verify-tag

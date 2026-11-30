@@ -9,11 +9,12 @@ enum AppProcess {
 
     /// Launched as a person would (`open`), so it is its own responsible process for macOS
     /// permissions, with the hook switched on.
-    static func launch() throws -> Hook.State {
+    static func launch(_ path: String = bundle, env: [String: String] = [:]) throws -> Hook.State {
         unlink(Hook.socketPath)
         let open = Process()
         open.executableURL = URL(fileURLWithPath: "/usr/bin/open")
-        open.arguments = ["-n", "--env", "SIMPLEMUTE_E2E=1", bundle]
+        let extra = env.sorted { $0.key < $1.key }.flatMap { ["--env", "\($0.key)=\($0.value)"] }
+        open.arguments = ["-n", "--env", "SIMPLEMUTE_E2E=1"] + extra + [path]
         try open.run()
         open.waitUntilExit()
         guard let state = wait(10, { try? Hook.state() }) else { throw E2EError("the app did not come up") }
