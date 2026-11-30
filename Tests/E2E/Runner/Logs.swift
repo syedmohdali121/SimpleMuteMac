@@ -85,7 +85,9 @@ extension Scenarios {
         try fm.setAttributes([.modificationDate: now.addingTimeInterval(-2 * 3600)], ofItemAtPath: seeded.path)
         try "\(between) e2e: part two, before the span\n\(recent) e2e: half an hour ago\n    [1] its second line\n"
             .write(to: seededPart2, atomically: true, encoding: .utf8)
-        let marker = "e2e: export marker \(home)/Library/x, Anne-Marie's AirPods, AirPods de \(NSUserName()), AC-3C-0B-12-34-56"
+        // The short name is taken out only from three characters on (LogRedactor).
+        let user = NSUserName().count >= 3 ? NSUserName() : "Anne-Marie"
+        let marker = "e2e: export marker \(home)/Library/x, Anne-Marie's AirPods, AirPods de \(user), AC-3C-0B-12-34-56"
         _ = try Hook.send(["do": "log", "message": marker])
         _ = try Hook.send(["do": "exportDiagnostics", "window": "lastHour"])
         guard let zip = wait(15, { () -> String? in
@@ -120,9 +122,10 @@ extension Scenarios {
         let written = log.split(separator: "\n").first { $0.contains("e2e: export marker") } ?? ""
         c.expect(written.range(of: "^\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}:\\d{2}\\.\\d{3}[+-]\\d{2}:\\d{2} ", options: .regularExpression) != nil,
                  "the app's log lines carry no UTC offset: \(written)")
-        c.expect(log.contains("snapshot (diagnostics)"), "the export's own reading is not in log.txt")
+        // Whatever label follows: a capture change can rightly mark it superseded.
+        c.expect(log.contains("snapshot (diagnostics"), "the export's own reading is not in log.txt")
         c.expect(summary.contains("Asked for: Last hour") && summary.contains("Found: ")
-                 && summary.contains("snapshot (diagnostics)"), "the summary is incomplete")
+                 && summary.contains("snapshot (diagnostics"), "the summary is incomplete")
         c.note("export: \(LogWindow.entries(log).count) entries, \(log.utf8.count / 1024) KB; context \(LogWindow.entries(context).count)")
     }
 

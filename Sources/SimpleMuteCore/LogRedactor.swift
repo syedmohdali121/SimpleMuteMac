@@ -27,13 +27,17 @@ public final class LogRedactor {
         "whatsapp", "bridge", "snapshot", "baseline", "engine", "capture", "macbook", "pro", "air",
     ]
 
-    /// `names`: each is matched whole, and so is each of its words; three characters or
-    /// more, as shorter ones are too often ordinary words.
+    /// `names`: each is matched whole, and so is each of its words. Only words with a letter
+    /// in them (a number would rewrite timestamps), of three characters or more, as shorter
+    /// ones are too often ordinary words; two will do in a script other than Latin ("李雷").
     public init(home: String, names: [String] = []) {
         self.home = home.hasSuffix("/") ? String(home.dropLast()) : home
         let candidates = names + names.flatMap { $0.split(whereSeparator: { !$0.isLetter && !$0.isNumber && $0 != "-" }).map(String.init) }
         let words = Set(candidates.map { $0.trimmingCharacters(in: .whitespaces) })
-            .filter { $0.count >= 3 && !Self.vocabulary.contains($0.lowercased()) }
+            .filter { word in
+                word.contains(where: \.isLetter) && !Self.vocabulary.contains(word.lowercased())
+                    && (word.count >= 3 || (word.count == 2 && word.unicodeScalars.allSatisfy { $0.value > 0x24F }))
+            }
             .sorted { $0.count > $1.count }
             .map(NSRegularExpression.escapedPattern(for:))
         self.names = words.isEmpty ? nil : try? NSRegularExpression(

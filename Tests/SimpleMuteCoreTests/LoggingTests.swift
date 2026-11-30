@@ -85,6 +85,17 @@ final class LoggingTests: XCTestCase {
                        "a launch with nothing in the window adds no context")
     }
 
+    func testContextIsOnlyFromTheLaunchRunningWhenTheSpanBegan() {
+        let text = """
+            2026-11-30 10:00:00.000 ===== SimpleMuteMac A
+            2026-11-30 10:50:00.000 quit
+            2026-11-30 11:10:00.000 ===== SimpleMuteMac B
+            2026-11-30 11:30:00.000 press
+            """
+        XCTAssertEqual(LogWindow.context(text, before: date("2026-11-30 11:00:00.000"), timeZone: utc), [],
+                       "A quit before the span; B began inside it")
+    }
+
     func testAMissingLaunchLineIsSaidNotGuessed() {
         let text = "2026-11-30 09:30:00.000 press\n2026-11-30 10:30:00.000 press"
         let context = LogWindow.context(text, before: date("2026-11-30 10:00:00.000"), timeZone: utc)
@@ -155,6 +166,9 @@ final class LoggingTests: XCTestCase {
         XCTAssertEqual(digits.redact("AirPods de alice21, Mike's Mic: app muted=true, capturing=true"),
                        "AirPods de …, …'s Mic: app muted=true, capturing=true",
                        "the whole short name with its digits; never a state word")
+        let lab = LogRedactor(home: "/Users/x", names: ["Lab 2026", "李雷"])
+        XCTAssertEqual(lab.redact("2026-11-30 10:00:00.000 李雷’s AirPods, Lab"), "2026-11-30 10:00:00.000 …’s AirPods, …",
+                       "no word without a letter; two characters outside Latin")
         XCTAssertEqual(r.redact("uid=AC-3C-0B-12-34-56:input and ac:3c:0b:12:34:56, 11-22-33-44-55-66"),
                        "uid=BT-1:input and BT-1, BT-2")
         XCTAssertEqual(r.redact("again AC-3C-0B-12-34-56"), "again BT-1", "the same alias throughout")

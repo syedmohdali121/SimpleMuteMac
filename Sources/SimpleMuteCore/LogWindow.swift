@@ -56,16 +56,20 @@ public enum LogWindow {
     /// its parts; an older file can hold several launches, and the last one before `from`
     /// is the one. A launch line no longer kept is said to be missing, never guessed.
     public static func context(_ text: String, before from: Date, timeZone: TimeZone = .current) -> [Entry] {
-        let all = entries(text, timeZone: timeZone)
-        guard all.contains(where: { $0.time >= from }) else { return [] }
-        let before = all.filter { $0.time < from }
-        guard let first = before.first else { return [] }
-        let launch = before.lastIndex { $0.text.contains(launchMarker) }
-        let since = launch.map { Array(before[$0...]) } ?? before
-        let full = since.last { $0.text.contains("snapshot (") && $0.text.contains("\n") }
-        var out = [launch.map { before[$0] } ?? Entry(time: first.time, text: "(the start of this launch is no longer kept)")]
-        if let full, full != out[0] { out.append(full) }
-        return out
+        // One run per launch line; what comes before the first one is a launch whose start is gone.
+        var runs: [[Entry]] = []
+        for entry in entries(text, timeZone: timeZone) {
+            if entry.text.contains(launchMarker) || runs.isEmpty { runs.append([entry]) } else { runs[runs.count - 1].append(entry) }
+        }
+        return runs.flatMap { run -> [Entry] in
+            // Only a launch running when the span began, and still logging in it.
+            guard let first = run.first, first.time < from, run.contains(where: { $0.time >= from }) else { return [] }
+            let before = run.filter { $0.time < from }
+            let full = before.last { $0.text.contains("snapshot (") && $0.text.contains("\n") }
+            let start = first.text.contains(launchMarker)
+                ? first : Entry(time: first.time, text: "(the start of this launch is no longer kept)")
+            return [start] + (full.map { $0 == first ? [] : [$0] } ?? [])
+        }
     }
 
     /// The time a line starts with, read by hand: this runs over megabytes of text.

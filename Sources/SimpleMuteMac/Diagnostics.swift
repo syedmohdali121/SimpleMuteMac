@@ -81,9 +81,10 @@ enum Diagnostics {
     private static func build(window: DiagnosticsWindow, start: Date, summary: String,
                               reading: SnapshotFormat.Reading?) throws -> Report {
         Log.flush()
-        // A second on: a line is stamped to the millisecond, rounded, and the reading's own
-        // line can carry a time just after this moment.
-        let end = Date().addingTimeInterval(1)
+        // With a reading, a second on: a line is stamped to the millisecond, rounded, and the
+        // reading's own line can carry a time just after this moment. Without one, no later:
+        // a reading that came after all must not turn up in a zip that says it did not.
+        let end = Date().addingTimeInterval(reading == nil ? 0 : 1)
         let manager = FileManager.default
         var problems: [String] = []
         let keys: [URLResourceKey] = [.contentModificationDateKey]
