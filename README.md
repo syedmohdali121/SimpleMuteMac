@@ -459,10 +459,11 @@ with new features raises the minor version (0.2.0 → 0.3.0) and a release with 
 raises the patch version (0.3.0 → 0.3.1). What changed in each version is in
 [CHANGELOG.md](CHANGELOG.md).
 
-Releasing: push a `vX.Y.Z` tag on `main`. `release.yml` builds and packages it as a draft
-release. Then, on the Mac that holds the update key, `./ReleaseUtils/publish-update.sh
-vX.Y.Z` signs the draft's zip for the updater (the keychain asks first), uploads
-`update.json` and its signature, and publishes the release.
+Releasing: push a `vX.Y.Z` tag on `main`. `release.yml` checks it and leaves a draft
+release with its notes. Then, on the Mac that holds the update key,
+`./ReleaseUtils/publish-update.sh vX.Y.Z` builds the `.dmg`, `.zip` and `.pkg` from a clean
+checkout of that tag (it must be on `main`), signs the zip for the updater (the keychain asks
+first), replaces the draft's files with these, and publishes the release.
 
 ## License
 
