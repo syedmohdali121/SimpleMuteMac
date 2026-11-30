@@ -178,8 +178,11 @@ final class Updater: @unchecked Sendable {
         timer = nil
         lastAttempt = Date()
         checkIsManual = manual
-        // Only an update on offer stays on screen while the check runs.
-        if case .ready = phase, staged != nil {} else { phase = .checking }
+        // The daily check runs out of sight, so Check Now stays to hand and an update on
+        // offer stays on offer; Check Now shows itself working, unless an update is on offer.
+        if manual {
+            if case .ready = phase, staged != nil {} else { phase = .checking }
+        }
         let token = UUID()
         checkToken = token
         let session = manual ? quickSession : patientSession
@@ -270,7 +273,10 @@ final class Updater: @unchecked Sendable {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         do {
             let version = manifest.version
-            await MainActor.run { if self.current(token) { self.phase = .downloading(version: version, fraction: 0) } }
+            // Progress replaces nothing on offer: an update already downloaded stays installable.
+            await MainActor.run {
+                if self.current(token), self.staged == nil { self.phase = .downloading(version: version, fraction: 0) }
+            }
             let zip = folder.appendingPathComponent(manifest.zip)
             try await download(session, zipURL, to: zip, limit: manifest.size) { fraction in
                 DispatchQueue.main.async {
@@ -515,6 +521,11 @@ final class Updater: @unchecked Sendable {
             previous: incoming.path, ack: ack.path)
         do {
             try swapAndRelaunch(incoming, into: current, ack: ack, simulation: simulation)
+        } catch let kept as KeptAside {
+            // The version that was running is only at `incoming` now: never deleted.
+            Settings.pendingUpdate = nil
+            Settings.updateJournal.removeAll { $0 == incoming.path }
+            return done(installFailed(kept.description))
         } catch {
             Settings.pendingUpdate = nil
             Self.forget(incoming)
@@ -570,7 +581,7 @@ final class Updater: @unchecked Sendable {
             if renamex_np(incoming.path, current.path, UInt32(RENAME_SWAP)) == 0 {
                 throw Failure("\(Self.describe(error)) The previous version was put back.")
             }
-            throw Failure("\(Self.describe(error)) The previous version is at \(incoming.path).")
+            throw KeptAside(description: "\(Self.describe(error)) The previous version is at \(incoming.path).")
         }
     }
 
@@ -614,11 +625,14 @@ final class Updater: @unchecked Sendable {
                 n=0
                 while [ ! -e "$ack" ] && [ $n -lt "$patience" ]; do /bin/sleep 0.2; n=$((n+1)); done
             fi
-            if [ -e "$ack" ]; then
+            # Whoever creates $ack first decides, the new version (it started) or this
+            # helper (it gave up on it), so the two can never both win.
+            if ! ( set -C; : > "$ack" ) 2>/dev/null; then
                 /bin/rm -f "$ack"
                 /bin/rm -rf "$previous"
                 exit 0
             fi
+            trap '/bin/rm -f "$ack"' EXIT
             for p in $(running); do /bin/kill "$p"; done
             n=0
             while [ -n "$(running)" ] && [ $n -lt 50 ]; do /bin/sleep 0.2; n=$((n+1)); done
@@ -627,6 +641,7 @@ final class Updater: @unchecked Sendable {
             /bin/mv "$app" "$previous.failed" || exit 1
             if /bin/mv "$previous" "$app"; then
                 /bin/rm -rf "$previous.failed"
+                /bin/rm -f "$ack"
                 exec /usr/bin/open "$@"
             fi
             /bin/mv "$previous.failed" "$app"
@@ -652,25 +667,30 @@ final class Updater: @unchecked Sendable {
         // Stands in for a new version that never gets this far: nothing read, nothing said.
         if TestHook.isActive, (try? FileManager.default.removeItem(at: Self.silentMarker)) != nil { return nil }
         #endif
-        let pending = Settings.pendingUpdate
-        Settings.pendingUpdate = nil
-        var keep: String?
-        defer { Self.cleanUp(keeping: keep) }
-        guard let pending else { return nil }
+        guard let pending = Settings.pendingUpdate else {
+            Self.cleanUp(keeping: nil)
+            return nil
+        }
         guard pending.version == AppInfo.version, String(pending.build) == AppInfo.build else {
+            Settings.pendingUpdate = nil
             if pending.from == AppInfo.version {
                 phase = .failed("SimpleMuteMac \(pending.version) did not start, so \(pending.from) was put back.")
                 Log.write("updates: \(pending.version) did not start; back on \(pending.from)")
             }
+            Self.cleanUp(keeping: nil)
             return nil
         }
-        if let ack = pending.ack.map(URL.init(fileURLWithPath:)),
-           ack.deletingLastPathComponent().standardizedFileURL == Self.support.standardizedFileURL,
-           ack.lastPathComponent.hasPrefix(Self.ackPrefix) {
-            FileManager.default.createFile(atPath: ack.path, contents: nil)
-            // The helper deletes it once it has seen this.
-            keep = pending.previous
+        // Claimed only if the helper has not already given up on this version; if it has,
+        // it is putting the previous one back, which keeps the record and the backup.
+        guard let ack = pending.ack.map(URL.init(fileURLWithPath:)),
+              ack.deletingLastPathComponent().standardizedFileURL == Self.support.standardizedFileURL,
+              ack.lastPathComponent.hasPrefix(Self.ackPrefix), Self.claim(ack) else {
+            Log.write("updates: started too late; the previous version is being put back")
+            return nil
         }
+        Settings.pendingUpdate = nil
+        // The helper deletes the version this replaced once it sees the claim.
+        Self.cleanUp(keeping: pending.previous)
         let updated = Updated(
             from: pending.from, to: pending.version,
             lostAccessibility: pending.hadAccessibility && !AX.isTrusted,
@@ -709,6 +729,11 @@ final class Updater: @unchecked Sendable {
 
     // MARK: - Helpers
 
+    /// An install that could not be undone: the previous version sits aside and must be kept.
+    struct KeptAside: Error, CustomStringConvertible {
+        let description: String
+    }
+
     struct Failure: Error, CustomStringConvertible {
         let description: String
         init(_ description: String) { self.description = description }
@@ -722,6 +747,14 @@ final class Updater: @unchecked Sendable {
                 : "Could not reach GitHub (\(url.localizedDescription))."
         }
         return error.localizedDescription
+    }
+
+    /// Creates `url` only if nothing has yet: the one who creates it decides.
+    private static func claim(_ url: URL) -> Bool {
+        let fd = open(url.path, O_CREAT | O_EXCL | O_WRONLY, 0o600)
+        guard fd >= 0 else { return false }
+        close(fd)
+        return true
     }
 
     private static func realPath(_ path: String) -> String {

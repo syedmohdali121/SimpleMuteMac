@@ -40,11 +40,20 @@ cat "$WORK/src/dist/update.json"
 echo
 read -r -p "Publish $TAG, built here from $COMMIT, to every installed copy? [y/N] " answer
 [[ "$answer" == "y" ]] || { echo "Not published; the release is still a draft."; exit 1; }
-# Whatever the draft held is replaced: only what was built here ships.
-for asset in $(gh release view "$TAG" -R "$REPO" --json assets --jq '.assets[].name'); do
+# Whatever the draft held is replaced: only what was built here ships. Listed on its own
+# line so a failure stops the script (set -e does not see into a for loop's word list).
+OLD_ASSETS="$(gh release view "$TAG" -R "$REPO" --json assets --jq '.assets[].name')"
+for asset in $OLD_ASSETS; do
     gh release delete-asset "$TAG" "$asset" -R "$REPO" --yes
 done
 gh release upload "$TAG" "$STEM.dmg" "$STEM.zip" "$STEM.pkg" \
     "$WORK/src/dist/update.json" "$WORK/src/dist/update.json.sig" -R "$REPO"
+EXPECTED="$(printf '%s\n' "${STEM##*/}.dmg" "${STEM##*/}.zip" "${STEM##*/}.pkg" update.json update.json.sig | sort)"
+ACTUAL="$(gh release view "$TAG" -R "$REPO" --json assets --jq '.assets[].name' | sort)"
+[[ "$ACTUAL" == "$EXPECTED" ]] || {
+    echo "The draft does not hold exactly the files built here; not publishing:"
+    echo "$ACTUAL"
+    exit 1
+}
 gh release edit "$TAG" -R "$REPO" --draft=false --latest
 echo "Published $TAG."
