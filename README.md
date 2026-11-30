@@ -127,13 +127,16 @@ The Accessibility API is the remaining way to keep that indicator in sync.
 
 ## Menu bar icon
 
-The icon appears only while an app is using your microphone, and shows its real state:
+The icon appears only while an app is using your microphone (recording from it, not just
+playing through a headset), and shows its real state:
 
 | Icon | Meaning |
 |---|---|
 | *(no icon)* | Nothing is listening |
 | Green mic | An app has your microphone open |
-| Red crossed mic | Muted |
+| Red crossed mic | Muted, and every microphone in use confirms it is silent |
+| Amber crossed mic | Muted, but a microphone in use does not confirm it: it ignores the mute (some virtual devices do), or its mute cannot be read. The menu names it: "Muted, 1 input not confirmed: …" |
+| Yellow dot on the icon | The shortcut or the single key stopped working (another app took the shortcut, Input Monitoring was turned off, or macOS stopped watching the key). Shown even with nothing listening, until you open the menu; the menu says what is wrong, with **Fix in Settings…** |
 | Monochrome crossed mic | Muted with nothing listening. With the app muted, the next app to open any mic hears silence; with only a leftover, that microphone is silent but another one can be live |
 
 To reach **Settings** while the icon is hidden, open SimpleMuteMac again from Spotlight,
@@ -151,6 +154,7 @@ calls; everything set once and then left alone lives in **Settings…**
 | **Sound** | Click, Soft, Marimba, Chime, or Off — hover to preview |
 | **Launch at Login** | Start with macOS |
 | *Meeting sync line* | Which meeting app you are in a meeting in, or which are synced, or that Accessibility is needed |
+| *⚠︎ lines* and **Fix in Settings…** | Only while the shortcut or the single key does not work: what is wrong, and the Settings pane that fixes it |
 | **Grant Accessibility Access…** | Only while meeting app sync is not allowed; opens **Settings › Permissions** |
 | **Settings…** | The window below |
 | **About SimpleMuteMac** | Opens **Settings › About** |
@@ -395,6 +399,17 @@ swift test
 node --test browser-extension/tests/*.test.js   # the extension's logic
 ./build.sh       # builds dist/SimpleMuteMac.app
 ```
+
+### End-to-end tests
+
+`./e2e.sh` runs SimpleMuteMac for real on your Mac and checks it from the outside: the
+device's own mute, the audio that actually arrives (exactly zero while muted), and the
+app's state through a test hook that only exists in a `./build.sh --e2e` build. It covers
+the shortcut and single key as real key presses, an outside unmute, switching inputs
+mid-call, quitting and crashing while muted, idle CPU, the amber and badge states, Google
+Meet (Playwright's Chromium against a stand-in page), and solo Zoom and Teams meetings when
+those apps are installed and signed in. See [Tests/E2E/README.md](Tests/E2E/README.md).
+It needs a microphone, so CI does not run it.
 
 Each ad-hoc build is a new app to macOS, so Accessibility and Input Monitoring have to
 be granted again after every rebuild. To avoid that while developing, create a local

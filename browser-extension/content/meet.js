@@ -52,9 +52,21 @@
       return value === "true" ? true : value === "false" ? false : null;
     },
     takeGesture: (toMuted) => {
-      const ok = gesture !== null && performance.now() - gesture.at <= GESTURE_MS && gesture.from === !toMuted;
+      if (gesture === null) return false;
+      if (performance.now() - gesture.at > GESTURE_MS) {
+        gesture = null;
+        return false;
+      }
+      // Meet still shows what it did at the gesture: not painted yet, nothing to use it on.
+      if (gesture.from === toMuted) return false;
+      // Only the way away from what it showed; a gesture made while the button did not
+      // read authorises nothing.
+      const ok = gesture.from === !toMuted;
       gesture = null;
       return ok;
+    },
+    dropGesture: () => {
+      gesture = null;
     },
     click: () => {
       const button = micButton();

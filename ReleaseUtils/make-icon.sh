@@ -5,6 +5,8 @@
 #     -> Resources/AppIcon.icns  what the app bundle ships (each size drawn from the SVG)
 #     -> assets/icon.png         what the README shows (1024px)
 #     -> docs/icon.png           what the landing page and its favicon show (512px)
+#     -> browser-extension/icons the extension's icons, cropped to the tile so they fill the
+#                                canvas edge to edge like other extensions' (16 to 128px)
 #
 # Every output is checked for a light rim (ReleaseUtils/check-icon.swift) before it is kept.
 set -euo pipefail
@@ -40,4 +42,13 @@ mkdir -p assets
 cp "$SET/icon_512x512@2x.png" assets/icon.png
 cp "$SET/icon_512x512.png" docs/icon.png
 
-echo "==> Resources/AppIcon.icns, assets/icon.png and docs/icon.png"
+# The browser shows extension icons without Apple's margin: the same drawing, cropped to
+# the 824px tile.
+sed 's/viewBox="0 0 1024 1024" width="1024" height="1024"/viewBox="100 100 824 824" width="824" height="824"/' \
+    "$SRC" > "$TMP/extension.svg"
+grep -q 'viewBox="100 100 824 824"' "$TMP/extension.svg" || { echo "Could not crop $SRC for the extension"; exit 1; }
+for size in 16 32 48 128; do
+    swift ReleaseUtils/render-svg.swift "$TMP/extension.svg" "browser-extension/icons/icon-$size.png" "$size"
+done
+
+echo "==> Resources/AppIcon.icns, assets/icon.png, docs/icon.png and browser-extension/icons"

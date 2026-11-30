@@ -8,25 +8,41 @@ public struct MuteIndicatorState: Equatable, Sendable {
     public var activePlatformName: String?
     /// Whether that meeting app's own mute button agrees with the microphone.
     public var isSynced: Bool
+    /// Inputs in use that the hardware does not confirm silent while muted: a device that
+    /// ignores the mute, or one whose mute cannot be read. Red means none.
+    public var unconfirmedInputs: [String]
+    /// A way to mute stopped working and the user has not opened the menu since.
+    public var triggerBadge: Bool
 
     public init(isMicActive: Bool, isMuted: Bool,
-                activePlatformName: String? = nil, isSynced: Bool = false) {
+                activePlatformName: String? = nil, isSynced: Bool = false,
+                unconfirmedInputs: [String] = [], triggerBadge: Bool = false) {
         self.isMicActive = isMicActive
         self.isMuted = isMuted
         self.activePlatformName = activePlatformName
         self.isSynced = isSynced
+        self.unconfirmedInputs = unconfirmedInputs
+        self.triggerBadge = triggerBadge
     }
 
-    /// Shown while something is listening, and hidden otherwise — unless the mute is on.
+    /// Muted, with something listening that may still hear you.
+    public var isMutedUnconfirmed: Bool { isMicActive && isMuted && !unconfirmedInputs.isEmpty }
+
+    /// Shown while something is listening, and hidden otherwise — unless the mute is on,
+    /// or a way to mute stopped working: the only place left to say so.
     ///
     /// The mute is cleared once the microphone goes idle, so muted-and-idle only happens
     /// when the user muted with nothing listening, or the clear did not take. Either way
     /// the next app to open the microphone will hear silence, and a hidden icon would
     /// leave nothing on screen to explain it.
-    public var isVisible: Bool { isMicActive || isMuted }
+    public var isVisible: Bool { isMicActive || isMuted || triggerBadge }
 
     public var summary: String {
         guard isMicActive else { return isMuted ? "Muted, nothing listening" : "Mic idle" }
+        if isMutedUnconfirmed {
+            let count = unconfirmedInputs.count
+            return "Muted, \(count) input\(count == 1 ? "" : "s") not confirmed: " + unconfirmedInputs.joined(separator: ", ")
+        }
         return isMuted ? "Muted" : "Mic live"
     }
 }

@@ -23,6 +23,9 @@ enum NativeHostInstaller {
     /// Writes or refreshes the manifest for every browser present, pointing at the relay in
     /// this copy of the app, so moving the app moves the host with it.
     static func install() {
+        // The end-to-end harness brings its own browser and manifest: the user's browsers
+        // stay registered with the real app.
+        guard !TestHook.isActive else { return Log.write("bridge: e2e run, browser hosts left alone") }
         let relay = Bundle.main.bundleURL.appendingPathComponent("Contents/MacOS/SimpleMuteBridge")
         guard FileManager.default.isExecutableFile(atPath: relay.path) else {
             return Log.write("bridge: no relay in the app bundle, browser hosts not registered")
@@ -59,6 +62,7 @@ enum NativeHostInstaller {
 
     /// Removes this app's manifest from every browser, for when browser sync is turned off.
     static func uninstall() {
+        guard !TestHook.isActive else { return }
         for browser in browsers {
             let file = support.appendingPathComponent(browser.root, isDirectory: true)
                 .appendingPathComponent("NativeMessagingHosts/\(fileName)")
@@ -92,6 +96,7 @@ enum BrowserExtensionFiles {
     /// updated extension the next time it loads it. True when the folder is ready.
     @discardableResult
     static func refresh() -> Bool {
+        guard !TestHook.isActive else { return false }
         guard let source = bundled, FileManager.default.fileExists(atPath: source.path) else {
             Log.write("bridge: no browser extension in the app bundle")
             return false

@@ -64,6 +64,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Whether the shortcut is actually registered. A key another app already owns is
     /// refused, and with the icon hidden nothing else would say so.
     private var shortcutRegistered = true
+    private var triggerAlert = TriggerAlert()
+    /// The trigger problems the open menu lists: only these are seen when it closes.
+    private var triggerProblemsShown: Set<Int> = []
 
     /// Whether Accessibility was allowed when last looked at, to notice it being granted.
     /// Read at launch, so a grant made before the app is first activated still counts.
@@ -86,6 +89,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     // MARK: - Lifecycle
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        #if E2E
+        TestHook.start { [weak self] in self?.e2e($0) ?? ["error": "gone"] }
+        #endif
         startBrowserBridge()
         // Read first: the launch event is only current while this method runs.
         let atLogin = launchedAsLoginItem
@@ -101,6 +107,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification,
                                                object: nil, queue: .main) { [weak self] _ in
             self?.configureSingleKey()
+            self?.checkTriggers("app became active")
             self?.accessibilityMayHaveChanged()
             self?.windows.model.refresh()
         }
@@ -143,6 +150,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         observeSessionInterruptions()
         installMainMenu()
         SingleInstance.observe { [weak self] in self?.showFront() }
+        checkTriggers("launch")
         render()
         Timing.note("accessibility trusted: \(AX.isTrusted)")
         // Launched into a call already under way, which nothing will report starting.
@@ -152,7 +160,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // otherwise show nothing at all. A launch at login is meant to be silent. The
         // first manual launch shows the welcome instead, which also asks about Teams
         // sync: Accessibility is no longer requested on its own at launch.
-        if WelcomeGate.shouldShow(launchedAtLogin: atLogin, welcomeSeen: Settings.welcomeSeen) {
+        if TestHook.isActive {
+            // Launched by the end-to-end harness: nothing on screen to get in its way.
+        } else if WelcomeGate.shouldShow(launchedAtLogin: atLogin, welcomeSeen: Settings.welcomeSeen) {
             showWelcome()
         } else if !atLogin {
             openSettings()
@@ -358,6 +368,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         monitor.onTap = { [weak self] pressedAt in self?.singleKeyTapped(pressedAt: pressedAt) }
         monitor.onHoldBegan = { [weak self] pressedAt in self?.singleKeyHoldBegan(pressedAt: pressedAt) }
         monitor.onHoldEnded = { [weak self] in self?.singleKeyHoldEnded() }
+        monitor.onDisabled = { [weak self] in self?.checkTriggers("the single key's event tap was turned off") }
         if monitor.start() { singleKeyMonitor = monitor }
     }
 
@@ -366,6 +377,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         singleKeyMonitor?.stop()
         singleKeyMonitor = nil
     }
+
+    /// Read from the live state each time: Input Monitoring can be revoked while the tap
+    /// still looks enabled.
+    private var triggerHealth: TriggerHealth {
+        var problem: TriggerHealth.SingleKeyProblem?
+        if Settings.singleKey != nil {
+            if !SingleKeyMonitor.hasPermission { problem = .needsPermission }
+            else if singleKeyMonitor?.isRunning != true { problem = .unavailable }
+        }
+        return TriggerHealth(shortcut: shortcut.displayString, shortcutRegistered: shortcutRegistered,
+                             singleKey: Settings.singleKey?.displayName, singleKeyProblem: problem)
+    }
+
+    /// Says once, with a badge on the icon, that a way to mute stopped working.
+    private func checkTriggers(_ reason: String) {
+        let health = triggerHealth
+        guard triggerAlert.update(health) else { return }
+        Log.write(health.problems.isEmpty ? "triggers: working again (\(reason))"
+                                          : "⚠︎ triggers: \(health.problems.joined(separator: "; ")) (\(reason))")
+        render()
+    }
+
+    @objc private func openTriggerSettings() { openSettings(pane: triggerHealth.pane) }
 
     private var singleKeyStatus: SingleKeyStatus {
         guard Settings.singleKey != nil else { return .off }
@@ -500,6 +534,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Something opened a microphone, which is what a call starting looks like from
     /// here. The meeting apps are watched from now until nothing has captured for a moment.
     private func captureStarted() {
+        // The moment a working shortcut matters most, and the icon is just appearing.
+        checkTriggers("capture started")
         releaseToken += 1   // a call starting settles nothing that was owed to the last one
         captureChangedAt = ProcessInfo.processInfo.systemUptime
         guard !sync.inCall else { return }
@@ -814,7 +850,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return MuteIndicatorState(
             isMicActive: audio.isInputActive, isMuted: muted,
             activePlatformName: meeting.isEmpty ? nil : meeting.map(\.displayName).joined(separator: ", "),
-            isSynced: !meeting.isEmpty && meeting.allSatisfy { sync.coordinator.seen[$0] == muted })
+            isSynced: !meeting.isEmpty && meeting.allSatisfy { sync.coordinator.seen[$0] == muted },
+            unconfirmedInputs: audio.isMuted && audio.isInputActive ? audio.unconfirmedInputs : [],
+            triggerBadge: triggerAlert.badge)
     }
 
     private func render() {
@@ -853,6 +891,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let teams = NSMenuItem(title: meetingStatusText, action: nil, keyEquivalent: "")
         teams.isEnabled = false
         menu.addItem(teams)
+        let problems = triggerHealth.problems
+        triggerProblemsShown = triggerAlert.current
+        if !problems.isEmpty {
+            menu.addItem(.separator())
+            for problem in problems {
+                let line = NSMenuItem(title: "⚠︎ " + problem, action: nil, keyEquivalent: "")
+                line.isEnabled = false
+                menu.addItem(line)
+            }
+            let fix = NSMenuItem(title: "Fix in Settings…", action: #selector(openTriggerSettings), keyEquivalent: "")
+            fix.target = self
+            menu.addItem(fix)
+        }
         menu.addItem(.separator())
 
         let toggle = NSMenuItem(title: indicatorState.isMuted ? "Unmute" : "Mute",
@@ -956,6 +1007,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         Settings.singleKey = key
         Log.write("single key set to \(key?.displayName ?? "none")")
         configureSingleKey(ask: key != nil)
+        checkTriggers("single key changed")
     }
 
     private func explainInputMonitoring(for key: SingleKey) -> Bool {
@@ -984,6 +1036,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         leftoverPress = nil
         guard HotKeyManager.shared.register(new) else {
             shortcutRegistered = HotKeyManager.shared.register(shortcut)
+            checkTriggers("shortcut change failed")
             let alert = NSAlert()
             alert.messageText = "Shortcut unavailable"
             alert.informativeText = "\(new.displayString) is already claimed by macOS or another app. "
@@ -997,6 +1050,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         shortcut = new
         Settings.shortcut = new
         Log.write("shortcut set to \(new.displayString)")
+        checkTriggers("shortcut changed")
         return true
     }
 
@@ -1189,6 +1243,8 @@ extension AppDelegate: NSMenuDelegate {
     func menuNeedsUpdate(_ menu: NSMenu) {
         // Only rebuild the main status item menu, not submenus
         if menu == menuBar.menu {
+            menuBar.keepShown = true
+            checkTriggers("menu opened")
             // Zero input gain has no listener, so the icon is brought up to date here too.
             render()
             menu.removeAllItems()
@@ -1215,5 +1271,75 @@ extension AppDelegate: NSMenuDelegate {
 
     func menuDidClose(_ menu: NSMenu) {
         stopPreview()
+        // Seen: the badge goes, though the menu lines stay while the problem does. Not on
+        // open, which would hide an idle icon from under its own menu.
+        guard menu == menuBar.menu else { return }
+        triggerAlert.acknowledge(triggerProblemsShown)
+        render()
+        menuBar.keepShown = false
     }
 }
+
+#if E2E
+extension AppDelegate {
+    /// What the end-to-end harness asks for. Presses go through the same handlers as the
+    /// real keys and menu, so only the key events themselves are left out.
+    func e2e(_ command: [String: Any]) -> [String: Any] {
+        switch command["do"] as? String {
+        case "state":
+            return e2eState()
+        case "shortcut":
+            shortcutPressed()
+            shortcutReleased()
+        case "menu":
+            toggleMute()
+        case "breakTrigger":
+            // Really broken, not just reported: the key no longer works afterwards.
+            if command["what"] as? String == "shortcut" {
+                HotKeyManager.shared.unregister()
+                shortcutRegistered = false
+            } else {
+                singleKeyMonitor?.disableForTesting()
+            }
+            checkTriggers("e2e")
+        case "repairTriggers":
+            shortcutRegistered = HotKeyManager.shared.register(shortcut)
+            stopSingleKey()
+            configureSingleKey()
+            checkTriggers("e2e")
+        case "menuOpened":
+            if let menu = menuBar.menu {
+                menuNeedsUpdate(menu)
+                menuDidClose(menu)
+            }
+        case "notify":
+            guard let name = command["name"] as? String else { return ["error": "name"] }
+            NSWorkspace.shared.notificationCenter.post(name: Notification.Name(name), object: nil)
+        default:
+            return ["error": "unknown command"]
+        }
+        return e2eState()
+    }
+
+    private func e2eState() -> [String: Any] {
+        let state = indicatorState
+        let devices: [[String: Any]] = audio.inputDevices().map { info in
+            var device: [String: Any] = ["id": info.id, "uid": info.uid, "capturing": audio.isCapturing(info.id)]
+            if let mute = audio.mute(of: info.id) { device["mute"] = mute }
+            if let volume = audio.volume(of: info.id) { device["volume"] = volume }
+            return device
+        }
+        return [
+            "muted": audio.isMuted, "leftover": audio.hasLeftoverMute, "inputActive": audio.isInputActive,
+            "visible": state.isVisible, "summary": state.summary, "synced": state.isSynced,
+            "unconfirmed": state.unconfirmedInputs, "badge": state.triggerBadge,
+            "triggerProblems": triggerHealth.problems,
+            "platform": state.activePlatformName ?? "", "shortcutRegistered": shortcutRegistered,
+            "trusted": AX.isTrusted, "devices": devices,
+            "shortcut": ["keyCode": shortcut.keyCode, "modifiers": shortcut.modifiers],
+            "singleKey": Settings.singleKey?.rawValue ?? "", "holdToTalk": Settings.holdToTalk,
+            "pid": ProcessInfo.processInfo.processIdentifier, "wakeups": audio.wakeups,
+        ]
+    }
+}
+#endif

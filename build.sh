@@ -1,5 +1,6 @@
 #!/bin/bash
-# Builds SimpleMuteMac.app into dist/. Pass --release to bump the build number first.
+# Builds SimpleMuteMac.app into dist/. Pass --release to bump the build number first, or
+# --e2e for a build with the end-to-end test hook, into dist/e2e/ (never shipped).
 set -euo pipefail
 cd "$(dirname "$0")"
 
@@ -11,15 +12,21 @@ else
     BUILD=$(tr -d '[:space:]' < BUILD)
 fi
 
-echo "==> Building SimpleMuteMac $VERSION (build $BUILD)"
-swift build -c release
-
 APP="dist/SimpleMuteMac.app"
+SWIFT_FLAGS=(-c release)
+if [[ "${1:-}" == "--e2e" ]]; then
+    APP="dist/e2e/SimpleMuteMac.app"
+    SWIFT_FLAGS+=(--build-path .build/e2e -Xswiftc -DE2E)
+fi
+echo "==> Building SimpleMuteMac $VERSION (build $BUILD)${1:+ $1}"
+swift build "${SWIFT_FLAGS[@]}"
+BIN=$(swift build "${SWIFT_FLAGS[@]}" --show-bin-path)
+
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-cp .build/release/SimpleMuteMac "$APP/Contents/MacOS/SimpleMuteMac"
+cp "$BIN/SimpleMuteMac" "$APP/Contents/MacOS/SimpleMuteMac"
 # The browser's native-messaging host, which relays the extension to the app.
-cp .build/release/SimpleMuteBridge "$APP/Contents/MacOS/SimpleMuteBridge"
+cp "$BIN/SimpleMuteBridge" "$APP/Contents/MacOS/SimpleMuteBridge"
 sed -e "s/__VERSION__/$VERSION/g" -e "s/__BUILD__/$BUILD/g" \
     Resources/Info.plist > "$APP/Contents/Info.plist"
 

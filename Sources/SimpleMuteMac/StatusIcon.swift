@@ -2,13 +2,14 @@ import AppKit
 
 /// Draws the menu bar icon.
 ///
-/// Four states, one glyph, one size. Colour answers "does this matter right now" and
+/// Five states, one glyph, one size. Colour answers "does this matter right now" and
 /// the slash answers "what is true":
 ///
 ///   - idle: nothing is listening, microphone free
 ///   - mutedIdle: nothing is listening, and the mute is still on for when something does
 ///   - live: a microphone is open — this is where speaking reaches other people
-///   - muted: something is listening and hearing silence
+///   - muted: something is listening and hearing silence, confirmed by every input in use
+///   - mutedUnconfirmed (amber): muted, but an input in use does not confirm it is silent
 ///
 /// The two waiting states drop the colour and keep the slash. Nobody can hear you
 /// either way, so a red icon there is an alarm about nothing — half an hour after a
@@ -28,10 +29,11 @@ enum StatusIcon {
         case mutedIdle  // no app is capturing, and the microphone is muted
         case live       // a microphone is open
         case muted
+        case mutedUnconfirmed
 
         var symbolName: String {
             switch self {
-            case .muted, .mutedIdle: return "mic.slash.fill"
+            case .muted, .mutedIdle, .mutedUnconfirmed: return "mic.slash.fill"
             case .live, .idle: return "mic.fill"
             }
         }
@@ -41,23 +43,50 @@ enum StatusIcon {
             switch self {
             case .live: return .systemGreen
             case .muted: return .systemRed
+            case .mutedUnconfirmed: return .systemOrange
             case .idle, .mutedIdle: return nil
             }
         }
     }
 
-    /// One point size for all four, and the size the coloured states have always been
+    /// One point size for all of them, and the size the coloured states have always been
     /// drawn at, so nothing moves for anyone already running SimpleMuteMac.
     private static let glyphSize: CGFloat = 13
-    private static var cache: [State: NSImage] = [:]
+    private static var cache: [String: NSImage] = [:]
 
-    static func image(for state: State, description: String) -> NSImage? {
-        if let cached = cache[state] {
+    /// `badge`: a yellow dot at the top right, for a way to mute that stopped working.
+    static func image(for state: State, badge: Bool = false, description: String) -> NSImage? {
+        let key = "\(state)\(badge)"
+        if let cached = cache[key] {
             cached.accessibilityDescription = description
             return cached
         }
-        guard let image = render(state: state, description: description) else { return nil }
-        cache[state] = image
+        guard var image = render(state: state, description: description) else { return nil }
+        if badge { image = badged(image) }
+        image.accessibilityDescription = description
+        cache[key] = image
+        return image
+    }
+
+    /// Drawn when the menu bar draws it, so a template glyph still takes the menu bar's
+    /// own colour; the dot is the only thing that is always yellow.
+    private static func badged(_ glyph: NSImage) -> NSImage {
+        let dot: CGFloat = 5
+        let size = NSSize(width: glyph.size.width + dot / 2, height: glyph.size.height)
+        let image = NSImage(size: size, flipped: false) { rect in
+            let box = NSRect(origin: .zero, size: glyph.size)
+            if glyph.isTemplate {
+                NSColor.labelColor.set()
+                box.fill()
+                glyph.draw(in: box, from: .zero, operation: .destinationIn, fraction: 1.0)
+            } else {
+                glyph.draw(in: box)
+            }
+            NSColor.systemYellow.setFill()
+            NSBezierPath(ovalIn: NSRect(x: rect.maxX - dot, y: rect.maxY - dot, width: dot, height: dot)).fill()
+            return true
+        }
+        image.isTemplate = false
         return image
     }
 

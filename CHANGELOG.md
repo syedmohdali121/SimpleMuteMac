@@ -10,6 +10,36 @@ TuanBT; its earlier history is in that repository.
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-11-30
+
+### Added
+- An amber icon: muted, but a microphone in use does not confirm it is silent (it ignores
+  the mute, or its mute cannot be read). The menu names it. Red now means every
+  microphone in use confirms the mute.
+- A yellow dot on the icon when the shortcut or the single key stops working (another app
+  took the shortcut, Input Monitoring was turned off, macOS stopped watching the key),
+  shown even with nothing listening until you open the menu. The menu says what is wrong,
+  with **Fix in Settings…**.
+- An end-to-end test suite, `./e2e.sh`, run on a real Mac: real key presses, the audio that
+  actually arrives, crashes, Google Meet in a test browser, and solo Zoom and Teams
+  meetings.
+
+### Changed
+- The browser extension's icon fills its space like other extensions' icons, instead of
+  keeping the macOS app icon's margin.
+
+### Fixed
+- Relaunched in the middle of a call after a crash while muted, SimpleMuteMac unmuted the
+  microphone without being asked. It now comes back muted; the shortcut unmutes as usual.
+- A headset or virtual device only playing sound (music, a notification) no longer counts
+  as a microphone in use, so the icon no longer shows a live mic for it (macOS 14 and
+  later).
+- An aggregate device (Audio MIDI Setup) around a muted microphone is shown as muted, not
+  unconfirmed.
+- Google Meet: muting in Meet just after a shortcut unmute, while SimpleMuteMac was still
+  checking that Meet followed, could be undone. Your click or ⌘D now wins.
+- A microphone muted by zeroing its input level is noticed when something raises it again.
+
 ## [0.6.0] - 2026-11-29
 
 ### Added

@@ -42,7 +42,10 @@
 
   // page: { inCall(), visible(), readMuted() -> true | false | null, click() -> bool,
   //         takeGesture(toMuted) -> bool: whether the user just acted on the microphone
-  //         control to move it this way; uses up the gesture either way }
+  //         control to move it this way. Used up by the first change away from what
+  //         Meet showed then; a read still showing that leaves it, as Meet may not have
+  //         painted the user's click yet;
+  //         dropGesture(): forgets one still waiting, when a newer request arrives }
   // send(message): to the service worker. setTimer / clearTimer: setTimeout / clearTimeout.
   // now(): milliseconds.
   function createController({ page, send, setTimer, clearTimer, now = Date.now }) {
@@ -104,14 +107,16 @@
     // real gesture toward it; else ours, if it is what our clicks were to show (clicked
     // back if the newest command wants otherwise); else the user's if it is a mute, else
     // something the app should only observe.
-    function causeOf(real) {
+    // `correctLate`: a late click of ours is clicked back toward the newest command. Not
+    // when a newer request is arriving: it decides where Meet goes, not the old target.
+    function causeOf(real, correctLate = true) {
       if (page.takeGesture(real)) {
         ours = null;
         return "inApp";
       }
       if (ours && now() <= ours.until && real === ours.expected) {
         ours = null;
-        correct(real);
+        if (correctLate) correct(real);
         return "command";
       }
       ours = null;
@@ -189,6 +194,11 @@
         if (command.unreadable >= MAX_UNREADABLE) return finish("noCall");
         return armVerify();
       }
+      // The user's real gesture on the microphone, toward what Meet now shows: theirs, even
+      // when it matches what our clicks were to show. The command gives way, or its verify
+      // would click the user back. Asked on the verify too: the click can land just as it
+      // fires.
+      if (page.takeGesture(real)) return userTookOver(real);
       if (real === command.expected) {
         // Every click has landed.
         ours = null;
@@ -211,6 +221,28 @@
       if (command.clicks >= MAX_CLICKS) return finish("gaveUp");
       command.expected = real;
       click();
+    }
+
+    // The user acted in Meet while a command was on its way: theirs is followed, and any
+    // click of ours still to show is clicked back toward it rather than toward the app's.
+    function userTookOver(real) {
+      const request = command.request;
+      if (command.timer !== null) clearTimer(command.timer);
+      command = null;
+      // The gesture proves our click had shown: nothing of ours is still on its way, and a
+      // later change (a host's mute) must not be taken for it and clicked back.
+      ours = null;
+      confirmed = true;
+      lastTarget = real;
+      // The gesture was made while Meet showed the other state, so our click had shown it,
+      // even if it was never looked at: said first, or the user's change says nothing new.
+      if (assumed !== !real) {
+        assumed = !real;
+        report("command");
+      }
+      assumed = real;
+      report("inApp");
+      if (request !== null) ack(request, "unconfirmed");
     }
 
     // Called on every change to the page, and on a timer.
@@ -274,6 +306,19 @@
         ack(queued.request, "superseded");
         queued = null;
       }
+      // What Meet shows already belongs to the request before this one: said under that
+      // one. A gesture still waiting for Meet to paint it is then forgotten: this request
+      // came after it, and the newest intent wins.
+      if (inCall && confirmed && page.visible()) {
+        const real = page.readMuted();
+        if (real !== null && command) {
+          if (page.takeGesture(real)) userTookOver(real);
+        } else if (real !== null && real !== assumed) {
+          assumed = real;
+          report(causeOf(real, false));
+        }
+      }
+      page.dropGesture();
       lastTarget = target;
       lastRequest = request;
       if (!inCall) {
@@ -308,7 +353,7 @@
         // burst of changes) is reported first, as taken before this command.
         if (real !== assumed) {
           assumed = real;
-          report(causeOf(real));
+          report(causeOf(real, false));
         }
         lastSerial = serial;
         if (command) {

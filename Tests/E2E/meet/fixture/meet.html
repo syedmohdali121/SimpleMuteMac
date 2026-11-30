@@ -1,0 +1,29 @@
+<!doctype html>
+<!-- A stand-in for a Google Meet call page: only what the extension reads, as measured in
+     Edge (Phase 4a investigation). The mic and camera buttons carry data-is-muted; a call
+     has a "Leave call" button; a click or ⌘D toggles the microphone. -->
+<html><head><title>Meet fixture</title>
+<style>button { width: 56px; height: 56px; margin: 8px; }</style></head>
+<body>
+<div id="controls">
+  <button id="mic" data-is-muted="false" aria-label="Turn off microphone (⌘ + d)">mic</button>
+  <button id="cam" data-is-muted="false" aria-label="Turn off camera (⌘ + e)">cam</button>
+  <button id="leave" aria-label="Leave call">leave</button>
+</div>
+<script>
+  const mic = document.getElementById("mic");
+  function toggle() {
+    const muted = mic.getAttribute("data-is-muted") !== "true";
+    mic.setAttribute("data-is-muted", String(muted));
+    mic.setAttribute("aria-label", `Turn ${muted ? "on" : "off"} microphone (⌘ + d)`);
+  }
+  mic.addEventListener("click", toggle);
+  addEventListener("keydown", (e) => {
+    if (e.metaKey && !e.shiftKey && e.key.toLowerCase() === "d") { e.preventDefault(); toggle(); }
+  });
+  const leave = document.getElementById("leave");
+  leave.addEventListener("click", () => document.getElementById("controls").remove());
+  // ?lobby: the pre-join screen, which has the microphone button but no Leave call.
+  if (new URLSearchParams(location.search).has("lobby")) leave.remove();
+</script>
+</body></html>

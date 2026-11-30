@@ -55,6 +55,9 @@ final class AudioController: AudioBackend {
         var info: AudioDeviceInfo
         var name: String
         var volumeTargets: [VolumeTarget]
+        /// It plays as well as records (a headset, a virtual meeting device), so running
+        /// says nothing on its own about anyone recording from it.
+        var hasOutput: Bool
     }
 
     /// Where a device's input level can be written. Some devices expose no writable
@@ -76,10 +79,33 @@ final class AudioController: AudioBackend {
     private var volumeGuards: [AudioDeviceID: (block: AudioObjectPropertyListenerBlock,
                                                address: AudioObjectPropertyAddress)] = [:]
     private var muteListeners: [AudioDeviceID: AudioObjectPropertyListenerBlock] = [:]
+    /// Every input level, so a level-only mute undone elsewhere reaches the icon. Keyed by
+    /// device and control, so a control that failed to register is tried again.
+    private var levelListeners: [String: (device: AudioDeviceID, block: AudioObjectPropertyListenerBlock,
+                                          address: AudioObjectPropertyAddress)] = [:]
+    /// Each audio process's input running state and input devices: recording that starts
+    /// on, or moves to, a device already running for playback changes nothing the device
+    /// itself reports.
+    private var processListeners: [AudioObjectID: [(block: AudioObjectPropertyListenerBlock,
+                                                    address: AudioObjectPropertyAddress)]] = [:]
+    private var levelRenderPending = false
+    /// Every audio process's input state and devices are listened to. Until then a
+    /// recording starting on a device already playing could go unheard, so the playback
+    /// filter stays off.
+    private var processWatchComplete = false
+    private var processListWatched = false
+    #if E2E
+    /// Listener callbacks by kind, for the e2e harness's idle check.
+    private(set) var wakeups: [String: Int] = [:]
+    #endif
+    private func woke(_ kind: String) {
+        #if E2E
+        wakeups[kind, default: 0] += 1
+        #endif
+    }
 
     init() {
         refreshCache()
-        refreshInputActivity()
         engine.onLog = { Log.write($0) }
         engine.onBaselineChange = { [weak self] baseline in self?.persist(baseline) }
         engine.seedDeafDevices(Set(UserDefaults.standard.stringArray(forKey: Self.deafKey) ?? []))
@@ -91,9 +117,16 @@ final class AudioController: AudioBackend {
             let durable = uids.filter { !MuteEngine.isEphemeral($0) }
             UserDefaults.standard.set(durable.sorted(), forKey: Self.deafKey)
         }
-        recoverFromCrashIfNeeded()
+        // Listening first, then reading, then recovering: whether a call is going on decides
+        // whether a recovered mute may be lifted, and a change before the listeners were
+        // in place would be heard by no one.
         observeDeviceList()
+        observeProcesses()
+        // The device list again, now a change to it is heard: one in between was not.
+        refreshCache()
         refreshActivityListeners()
+        refreshInputActivity()
+        recoverFromCrashIfNeeded()
         logSnapshot("launch")
     }
 
@@ -102,7 +135,10 @@ final class AudioController: AudioBackend {
     var isMuted: Bool { engine.isMuted }
 
     @discardableResult
-    func setMuted(_ muted: Bool) -> Bool { engine.setMuted(muted) }
+    func setMuted(_ muted: Bool) -> Bool {
+        userMuteChanges += 1
+        return engine.setMuted(muted)
+    }
 
     /// Clears a mute something else left on a microphone in use, for when the app and
     /// Teams both say live. Returns what it opened.
@@ -116,10 +152,12 @@ final class AudioController: AudioBackend {
     /// The listeners below already tell us exactly when it changes.
     private(set) var isInputActive = false
     private var capturingDevices: Set<UInt32> = []
-    /// Every device that captured since the session was last closed.
-    private var sessionDevices: Set<UInt32> = []
-    /// Devices the last closed session used that were still silent when it closed.
-    private var leftoverDevices: Set<UInt32> = []
+    /// Every device that captured since the session was last closed, by UID: CoreAudio
+    /// can hand a departed device's id to a different one, so ids are only trusted for
+    /// what is on the list right now.
+    private var sessionDevices: Set<String> = []
+    /// Devices the last closed session used that were still silent when it closed, by UID.
+    private var leftoverDevices: Set<String> = []
     /// The last device-list read failed or left a device out, so `order` may be
     /// missing devices.
     private var enumerationFailed = false
@@ -155,13 +193,13 @@ final class AudioController: AudioBackend {
         // still silent; a later call on another microphone says nothing about them.
         // Devices still wearing a mute of ours, because restoring them failed, are
         // leftovers too, whether or not the call used them.
-        let awaitingRestore = order.filter { cache[$0].map { engine.baseline[$0.info.uid] != nil } ?? false }
+        let awaitingRestore = Set(order.compactMap { cache[$0]?.info.uid }.filter { engine.baseline[$0] != nil })
         var candidates = leftoverDevices.union(sessionDevices).union(awaitingRestore)
         // An incomplete device list says nothing about which devices are gone.
-        if !enumerationFailed { candidates.formIntersection(order) }
-        leftoverDevices = candidates.filter { isSilent($0) != false }
-        sessionDevices = capturingDevices
-        return names(leftoverDevices)
+        if !enumerationFailed { candidates.formIntersection(currentUIDs) }
+        leftoverDevices = candidates.filter { isSilent(uid: $0) != false }
+        sessionDevices = uids(capturingDevices)
+        return names(ids(leftoverDevices))
     }
 
     /// Whether a leftover mute is the whole story: with nothing listening, any
@@ -174,12 +212,25 @@ final class AudioController: AudioBackend {
     /// it back as a leftover.
     var hasLeftoverMute: Bool {
         // A device missing from an incomplete list may still be there, and muted.
-        if !enumerationFailed { leftoverDevices.formIntersection(order) }
-        leftoverDevices = leftoverDevices.filter { isSilent($0) != false }
+        if !enumerationFailed { leftoverDevices.formIntersection(currentUIDs) }
+        leftoverDevices = leftoverDevices.filter { isSilent(uid: $0) != false }
         guard !capturingDevices.isEmpty else {
-            return leftoverDevices.contains { isSilent($0) == true }
+            return leftoverDevices.contains { isSilent(uid: $0) == true }
         }
-        return capturingDevices.allSatisfy { leftoverDevices.contains($0) && isSilent($0) == true }
+        return capturingDevices.allSatisfy { id in
+            guard let uid = cache[id]?.info.uid else { return false }
+            return leftoverDevices.contains(uid) && isSilent(id) == true
+        }
+    }
+
+    private var currentUIDs: Set<String> { Set(order.compactMap { cache[$0]?.info.uid }) }
+    private func uids(_ ids: Set<UInt32>) -> Set<String> { Set(ids.compactMap { cache[$0]?.info.uid }) }
+    private func ids(_ uids: Set<String>) -> Set<UInt32> { Set(order.filter { cache[$0].map { uids.contains($0.info.uid) } ?? false }) }
+
+    /// As `isSilent`, for a device known by UID; nil while it is not on the list.
+    private func isSilent(uid: String) -> Bool? {
+        guard let id = order.first(where: { cache[$0]?.info.uid == uid }) else { return nil }
+        return isSilent(id)
     }
 
     /// True when the device is muted, or every input level it exposes reads zero; false
@@ -208,17 +259,24 @@ final class AudioController: AudioBackend {
         // a second pass could disagree with the first.
         var running: Set<UInt32> = []
         var failed = false
+        let recorded = devicesRecorded()
         for id in order {
             switch runningState(id) {
-            case true?: running.insert(id)
-            case nil: failed = true
+            case true?:
+                // Running only to play (music on a headset) is not a microphone in use.
+                if let recorded, cache[id]?.hasOutput == true, !recorded.contains(id) { continue }
+                running.insert(id)
+            case nil:
+                failed = true
+                // A process says it records from it: that holds whatever the device says.
+                if recorded?.contains(id) == true { running.insert(id) }
             case false?: break
             }
         }
         activityReadFailed = failed
         capturingDevices = running
         isInputActive = !capturingDevices.isEmpty
-        sessionDevices.formUnion(capturingDevices)
+        sessionDevices.formUnion(uids(capturingDevices))
         let started = capturingDevices.subtracting(previous)
         let stopped = previous.subtracting(capturingDevices)
         if !started.isEmpty || !stopped.isEmpty {
@@ -226,6 +284,7 @@ final class AudioController: AudioBackend {
             Log.write("capture: started \(on) stopped \(off) now \(now), app muted=\(engine.isMuted)")
         }
         if !started.isEmpty {
+            captureStarts += 1
             // What each device actually holds at the moment a call opens it is the one
             // reading that can tell a mute that never landed from one undone later.
             logSnapshot("capture started")
@@ -236,6 +295,81 @@ final class AudioController: AudioBackend {
                 onSilencedWhileLive?()
             }
         }
+    }
+
+    /// Inputs in use that the hardware does not confirm silent while the app is muted: a
+    /// device ignoring the mute, or one whose mute or levels do not read.
+    var unconfirmedInputs: [String] {
+        guard engine.isMuted else { return [] }
+        return names(capturingDevices.filter { !confirmedSilent($0) })
+    }
+
+    /// What the device's own controls read back, never assumed. Silent by its mute, by a
+    /// main level at zero, or by every input channel's level at zero: channels 1 and 2 at
+    /// zero beside a live channel 3 are not silence. The virtual main level counts only
+    /// where the channels cannot be read, since it covers the preferred layout. An
+    /// aggregate (made by macOS for one app, or in Audio MIDI Setup) has no controls of
+    /// its own: it is silent when every device inside it that has inputs is, and one it
+    /// cannot account for is not.
+    private func confirmedSilent(_ id: UInt32, depth: Int = 0) -> Bool {
+        switch Self.isAggregate(id) {
+        case nil: return false
+        case true?:
+            guard depth == 0, let inside = Self.objects(id, kAudioAggregateDevicePropertyActiveSubDeviceList)
+            else { return false }
+            var inputs: [UInt32] = []
+            for member in inside {
+                guard let hasInput = Self.streams(member, kAudioDevicePropertyScopeInput) else { return false }
+                if hasInput { inputs.append(member) }
+            }
+            return !inputs.isEmpty && inputs.allSatisfy { cache[$0] != nil && confirmedSilent($0, depth: 1) }
+        case false?: break
+        }
+        if Self.readMute(id) == true { return true }
+        if let level = Self.readLevel(id, Self.mainLevel), level <= 0.0001 { return true }
+        let channels = inputChannels(id)
+        let levels = channels > 0 ? (1...channels).map { Self.readLevel(id, Self.channelLevel($0)) } : []
+        if !levels.isEmpty, levels.allSatisfy({ $0 != nil }) { return levels.allSatisfy { $0! <= 0.0001 } }
+        if let level = Self.readLevel(id, Self.virtualMainLevel), level <= 0.0001 { return true }
+        return false
+    }
+
+    private static let mainLevel = VolumeTarget(selector: kAudioDevicePropertyVolumeScalar, element: kAudioObjectPropertyElementMain)
+    private static let virtualMainLevel = VolumeTarget(selector: virtualMainVolume, element: kAudioObjectPropertyElementMain)
+    private static func channelLevel(_ channel: UInt32) -> VolumeTarget {
+        VolumeTarget(selector: kAudioDevicePropertyVolumeScalar, element: channel)
+    }
+
+    /// Every control `confirmedSilent` can read on the device, and the aggregate's member
+    /// list: each is listened to, so red never outlives what proved it.
+    private func confirmationControls(_ id: UInt32) -> [AudioObjectPropertyAddress] {
+        var controls = [Self.mainLevel, Self.virtualMainLevel]
+        let channels = inputChannels(id)
+        if channels > 0 { controls += (1...channels).map(Self.channelLevel) }
+        var addresses = controls.map(volumeAddress).filter { address in
+            var address = address
+            return AudioObjectHasProperty(id, &address)
+        }
+        if Self.isAggregate(id) == true {
+            addresses.append(AudioObjectPropertyAddress(mSelector: kAudioAggregateDevicePropertyActiveSubDeviceList,
+                                                        mScope: kAudioObjectPropertyScopeGlobal,
+                                                        mElement: kAudioObjectPropertyElementMain))
+        }
+        return addresses
+    }
+
+    /// How many input channels the device has, from its input stream configuration.
+    private func inputChannels(_ id: UInt32) -> UInt32 {
+        var address = AudioObjectPropertyAddress(mSelector: kAudioDevicePropertyStreamConfiguration,
+                                                 mScope: kAudioDevicePropertyScopeInput,
+                                                 mElement: kAudioObjectPropertyElementMain)
+        var size: UInt32 = 0
+        guard AudioObjectGetPropertyDataSize(id, &address, 0, nil, &size) == noErr, size > 0 else { return 0 }
+        let raw = UnsafeMutableRawPointer.allocate(byteCount: Int(size), alignment: MemoryLayout<AudioBufferList>.alignment)
+        defer { raw.deallocate() }
+        guard AudioObjectGetPropertyData(id, &address, 0, nil, &size, raw) == noErr else { return 0 }
+        let list = UnsafeMutableAudioBufferListPointer(raw.assumingMemoryBound(to: AudioBufferList.self))
+        return list.reduce(0) { $0 + $1.mNumberChannels }
     }
 
     private func names(_ ids: Set<UInt32>) -> [String] {
@@ -424,7 +558,62 @@ final class AudioController: AudioBackend {
             // Written by an earlier build; restore it, then it is gone for good.
             saved = legacy
         }
-        engine.restore(from: saved)
+        guard !saved.isEmpty else { return }
+        let activityKnown = !activityReadFailed && !enumerationFailed
+        if engine.restore(from: saved, activityKnown: activityKnown) {
+            // Kept only for not knowing whether a call is on: once idle is confirmed, the
+            // mute goes as it would have.
+            if !activityKnown { recheckRecovery(saved, changes: userMuteChanges, attempt: 1) }
+            return
+        }
+        flagUnreopened(saved)
+    }
+
+    /// A restore that did not take, read back from the devices rather than taken from the
+    /// writes' answers, leaves a mute nothing shows: a leftover, shown and cleared like any
+    /// other. Only a device that was open before and is silent now: one that was silent
+    /// before is as the user left it.
+    private func flagUnreopened(_ saved: [String: MuteEngine.Baseline]) {
+        let notReopened = Set(saved.filter { uid, was in
+            let wasOpen = !was.muted && (was.volume ?? 1) > 0.0001
+            return wasOpen && isSilent(uid: uid) != false
+        }.keys)
+        if !notReopened.isEmpty {
+            leftoverDevices.formUnion(notReopened)
+            Log.write("crash recovery: \(notReopened.sorted()) did not reopen, shown as leftovers")
+        }
+    }
+
+    /// Every mute or unmute asked of this controller: a recovery waiting to lift its mute
+    /// stands down once the user has done either.
+    private var userMuteChanges = 0
+    /// Every time capture started on some device.
+    private var captureStarts = 0
+
+    /// Idle has to hold, as at the end of any call: one idle reading can be a meeting app
+    /// switching inputs, with the next one opening live.
+    private static let recoveryIdleGrace: TimeInterval = 5
+
+    private func recheckRecovery(_ saved: [String: MuteEngine.Baseline], changes: Int, attempt: Int,
+                                 idleSince starts: Int? = nil) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + (starts == nil ? 2 : Self.recoveryIdleGrace)) { [weak self] in
+            guard let self, self.engine.isMuted, self.userMuteChanges == changes else { return }
+            switch self.recheckInputActivity() {
+            case false? where starts == nil || starts != self.captureStarts:
+                // Idle now: confirmed only if it holds through the grace, with no capture
+                // starting meanwhile.
+                self.recheckRecovery(saved, changes: changes, attempt: attempt + 1, idleSince: self.captureStarts)
+            case false?:
+                Log.write("crash recovery: idle held for \(Int(Self.recoveryIdleGrace)) s, lifting the recovered mute")
+                self.engine.setMuted(false)
+                self.flagUnreopened(saved)
+                self.onMuteChange?()
+            case nil where attempt < 15:
+                self.recheckRecovery(saved, changes: changes, attempt: attempt + 1)
+            default:
+                break // a call is on (its end lifts the mute), or idle never confirmed: it stays, shown
+            }
+        }
     }
 
     // MARK: - Device discovery
@@ -444,7 +633,8 @@ final class AudioController: AudioBackend {
                                       muteSettable: isMuteSettable(device),
                                       hasWritableVolume: !targets.isEmpty),
                 name: name(of: device) ?? uid,
-                volumeTargets: targets)
+                volumeTargets: targets,
+                hasOutput: hasStreams(device, kAudioDevicePropertyScopeOutput))
             nextOrder.append(device)
         }
         cache = next
@@ -601,6 +791,7 @@ final class AudioController: AudioBackend {
             var address = runningAddress()
             let block: AudioObjectPropertyListenerBlock = { [weak self] _, _ in
                 guard let self else { return }
+                self.woke("running")
                 self.refreshInputActivity()
                 self.onInputActivityChange?()
             }
@@ -609,6 +800,119 @@ final class AudioController: AudioBackend {
             }
         }
         refreshMuteListeners(devices)
+        refreshLevelListeners(devices)
+    }
+
+    private func observeProcesses() {
+        guard #available(macOS 14.0, *) else { return }
+        var address = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyProcessObjectList,
+                                                 mScope: kAudioObjectPropertyScopeGlobal,
+                                                 mElement: kAudioObjectPropertyElementMain)
+        // Without this one, a process starting to record is never heard of: the playback
+        // filter stays off, and every running device counts.
+        processListWatched = AudioObjectAddPropertyListenerBlock(
+            AudioObjectID(kAudioObjectSystemObject), &address, DispatchQueue.main
+        ) { [weak self] _, _ in
+            self?.woke("processList")
+            self?.refreshProcessListeners()
+            self?.processInputChanged()
+        } == noErr
+        if !processListWatched { Log.write("capture: the audio process list cannot be listened to, playback filter off") }
+        refreshProcessListeners()
+    }
+
+    private func refreshProcessListeners() {
+        guard #available(macOS 14.0, *) else { return }
+        // A failed read says nothing about which processes are gone: keep listening, but
+        // the list being watched may be out of date.
+        guard let list = Self.objects(AudioObjectID(kAudioObjectSystemObject), kAudioHardwarePropertyProcessObjectList)
+        else {
+            processWatchComplete = false
+            return
+        }
+        let processes = Set(list)
+        // Only a process that no longer exists is let go: removing and adding again on a
+        // live object risks a listener CoreAudio does not take back.
+        for (process, listeners) in processListeners where !processes.contains(process) && !Self.exists(process) {
+            for listener in listeners {
+                var address = listener.address
+                AudioObjectRemovePropertyListenerBlock(process, &address, DispatchQueue.main, listener.block)
+            }
+            processListeners.removeValue(forKey: process)
+        }
+        let watched = [(kAudioProcessPropertyIsRunningInput, kAudioObjectPropertyScopeGlobal),
+                       (kAudioProcessPropertyDevices, kAudioObjectPropertyScopeInput)]
+        defer {
+            processWatchComplete = processListWatched
+                && processes.allSatisfy { (processListeners[$0]?.count ?? 0) == watched.count }
+        }
+        for process in processes where (processListeners[process]?.count ?? 0) < watched.count {
+            var listeners = processListeners[process] ?? []
+            for (selector, scope) in watched where !listeners.contains(where: { $0.address.mSelector == selector }) {
+                var address = AudioObjectPropertyAddress(mSelector: selector, mScope: scope,
+                                                         mElement: kAudioObjectPropertyElementMain)
+                let block: AudioObjectPropertyListenerBlock = { [weak self] _, _ in
+                    self?.woke("processInput")
+                    self?.processInputChanged()
+                }
+                if AudioObjectAddPropertyListenerBlock(process, &address, DispatchQueue.main, block) == noErr {
+                    listeners.append((block, address))
+                }
+            }
+            processListeners[process] = listeners
+        }
+    }
+
+    /// Whether the object is still there: a read of its class fails once it is gone.
+    private static func exists(_ object: AudioObjectID) -> Bool {
+        var address = AudioObjectPropertyAddress(mSelector: kAudioObjectPropertyClass, mScope: kAudioObjectPropertyScopeGlobal,
+                                                 mElement: kAudioObjectPropertyElementMain)
+        var value = AudioClassID(0)
+        var size = UInt32(MemoryLayout<AudioClassID>.size)
+        return AudioObjectGetPropertyData(object, &address, 0, nil, &size, &value) == noErr
+    }
+
+    /// Only a duplex device's capture can turn on this way; the rest change their own
+    /// running state, which is listened to already.
+    private func processInputChanged() {
+        let was = capturingDevices
+        refreshInputActivity()
+        if capturingDevices != was { onInputActivityChange?() }
+    }
+
+    private func refreshLevelListeners(_ devices: Set<UInt32>) {
+        for (key, listener) in levelListeners where !devices.contains(listener.device) && !Self.exists(listener.device) {
+            var address = listener.address
+            AudioObjectRemovePropertyListenerBlock(listener.device, &address, DispatchQueue.main, listener.block)
+            levelListeners.removeValue(forKey: key)
+        }
+        for device in devices {
+            for control in confirmationControls(device) {
+                let key = "\(device):\(control.mSelector):\(control.mScope):\(control.mElement)"
+                guard levelListeners[key] == nil else { continue }
+                var address = control
+                let membership = control.mSelector == kAudioAggregateDevicePropertyActiveSubDeviceList
+                let block: AudioObjectPropertyListenerBlock = { [weak self] _, _ in
+                    self?.woke(membership ? "membership" : "level")
+                    // A member joining or leaving can change what is recording, too.
+                    if membership { self?.processInputChanged() }
+                    self?.levelChanged()
+                }
+                if AudioObjectAddPropertyListenerBlock(device, &address, DispatchQueue.main, block) == noErr {
+                    levelListeners[key] = (device, block, address)
+                }
+            }
+        }
+    }
+
+    /// Meeting apps ride input gain constantly; one redraw per burst is plenty.
+    private func levelChanged() {
+        guard !levelRenderPending else { return }
+        levelRenderPending = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self] in
+            self?.levelRenderPending = false
+            self?.onMuteChange?()
+        }
     }
 
     /// Watches the mute property of every input device, and puts back a mute of ours
@@ -700,6 +1004,96 @@ final class AudioController: AudioBackend {
     }
 
     /// nil when the HAL did not answer.
+    /// The devices some process is recording from right now, from macOS's per-process
+    /// audio objects, with the devices under any aggregate it records through. A process
+    /// that only plays can still list a duplex device for input, so only one whose input
+    /// is running counts. nil when this cannot be read; running alone decides then.
+    private func devicesRecorded() -> Set<UInt32>? {
+        guard #available(macOS 14.0, *), processWatchComplete else { return nil }
+        guard let processes = Self.objects(AudioObjectID(kAudioObjectSystemObject), kAudioHardwarePropertyProcessObjectList)
+        else { return nil }
+        // Every process in this very list must be listened to, or one that starts recording
+        // on a device already playing would go unheard.
+        guard processes.allSatisfy({ (processListeners[$0]?.count ?? 0) == 2 }) else { return nil }
+        var devices: Set<UInt32> = []
+        for process in processes {
+            var address = AudioObjectPropertyAddress(mSelector: kAudioProcessPropertyIsRunningInput,
+                                                     mScope: kAudioObjectPropertyScopeGlobal,
+                                                     mElement: kAudioObjectPropertyElementMain)
+            var running: UInt32 = 0
+            var size = UInt32(MemoryLayout<UInt32>.size)
+            let status = AudioObjectGetPropertyData(process, &address, 0, nil, &size, &running)
+            // Gone between the list and this read: not recording. Any other failure leaves
+            // the picture incomplete, and an incomplete picture must never read as idle.
+            if status == kAudioHardwareBadObjectError { continue }
+            guard status == noErr else { return nil }
+            guard running != 0 else { continue }
+            guard let used = Self.objects(process, kAudioProcessPropertyDevices, scope: kAudioObjectPropertyScopeInput)
+            else { return nil }
+            if used.isEmpty {
+                // Input running through no device it names. corespeechd ("Hey Siri") does
+                // this all the time, measured; anything else doing it is unknown.
+                if Self.bundleID(of: process) == "com.apple.CoreSpeech" { continue }
+                return nil
+            }
+            for device in used {
+                devices.insert(device)
+                guard let aggregate = Self.isAggregate(device) else { return nil }
+                if aggregate {
+                    guard let inside = Self.objects(device, kAudioAggregateDevicePropertyActiveSubDeviceList) else { return nil }
+                    devices.formUnion(inside)
+                }
+            }
+        }
+        return devices
+    }
+
+    /// nil when its class does not read.
+    private static func isAggregate(_ device: AudioObjectID) -> Bool? {
+        var address = AudioObjectPropertyAddress(mSelector: kAudioObjectPropertyClass, mScope: kAudioObjectPropertyScopeGlobal,
+                                                 mElement: kAudioObjectPropertyElementMain)
+        var value = AudioClassID(0)
+        var size = UInt32(MemoryLayout<AudioClassID>.size)
+        guard AudioObjectGetPropertyData(device, &address, 0, nil, &size, &value) == noErr else { return nil }
+        return value == kAudioAggregateDeviceClassID
+    }
+
+    private static func bundleID(of process: AudioObjectID) -> String? {
+        guard #available(macOS 14.0, *) else { return nil }
+        var address = AudioObjectPropertyAddress(mSelector: kAudioProcessPropertyBundleID, mScope: kAudioObjectPropertyScopeGlobal,
+                                                 mElement: kAudioObjectPropertyElementMain)
+        var value: Unmanaged<CFString>?
+        var size = UInt32(MemoryLayout<Unmanaged<CFString>?>.size)
+        guard AudioObjectGetPropertyData(process, &address, 0, nil, &size, &value) == noErr, let value else { return nil }
+        return value.takeRetainedValue() as String
+    }
+
+    /// Whether the device has streams in `scope`; nil when that does not read.
+    private static func streams(_ device: AudioObjectID, _ scope: AudioObjectPropertyScope) -> Bool? {
+        var address = AudioObjectPropertyAddress(mSelector: kAudioDevicePropertyStreams, mScope: scope,
+                                                 mElement: kAudioObjectPropertyElementMain)
+        var size: UInt32 = 0
+        guard AudioObjectGetPropertyDataSize(device, &address, 0, nil, &size) == noErr else { return nil }
+        return size > 0
+    }
+
+    private static func objects(_ object: AudioObjectID, _ selector: AudioObjectPropertySelector,
+                                scope: AudioObjectPropertyScope = kAudioObjectPropertyScopeGlobal) -> [AudioObjectID]? {
+        var address = AudioObjectPropertyAddress(mSelector: selector, mScope: scope, mElement: kAudioObjectPropertyElementMain)
+        var size: UInt32 = 0
+        guard AudioObjectGetPropertyDataSize(object, &address, 0, nil, &size) == noErr else { return nil }
+        var out = [AudioObjectID](repeating: 0, count: Int(size) / MemoryLayout<AudioObjectID>.size)
+        guard out.isEmpty || AudioObjectGetPropertyData(object, &address, 0, nil, &size, &out) == noErr else { return nil }
+        return out
+    }
+
+    private func hasStreams(_ device: AudioDeviceID, _ scope: AudioObjectPropertyScope) -> Bool {
+        var address = AudioObjectPropertyAddress(mSelector: kAudioDevicePropertyStreams, mScope: scope,
+                                                 mElement: kAudioObjectPropertyElementMain)
+        var size: UInt32 = 0
+        return AudioObjectGetPropertyDataSize(device, &address, 0, nil, &size) == noErr && size > 0
+    }
+
     private func runningState(_ device: AudioDeviceID) -> Bool? {
         var address = runningAddress()
         var value: UInt32 = 0

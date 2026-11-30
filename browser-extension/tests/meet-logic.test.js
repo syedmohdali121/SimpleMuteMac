@@ -13,8 +13,10 @@ function fakePage({ inCall = true, muted = false, visible = true, follows = true
     api: {
       // The user acted on the microphone while Meet showed `gestureFrom`; it authorises the
       // change away from that, once.
+      dropGesture: () => { page.gesture = false; },
       takeGesture: (toMuted) => {
-        const ok = page.gesture && page.gestureFrom === !toMuted;
+        if (!page.gesture || page.gestureFrom === toMuted) return false;
+        const ok = page.gestureFrom === !toMuted;
         page.gesture = false;
         return ok;
       },
@@ -561,3 +563,145 @@ for (const [name, revoke] of [
     assert.equal(h.page.clicks, 1, "the tab is let go: no click toward the old target");
   });
 }
+
+// Phase 5a e2e: a mute in Meet within the 1.5 s a command waits to verify was clicked back.
+test("a real gesture in Meet while a command is on its way is the user's: followed, not clicked back", () => {
+  const h = joined();
+  h.controller.setMute(1, 1, true);
+  h.controller.setMute(2, 2, false); // retargeted: clicked back to live, verify pending
+  h.take();
+  const clicks = h.page.clicks;
+  h.page.press(); // the user mutes in Meet before the verify
+  h.controller.evaluate();
+  assert.deepEqual(h.take(), ["command live #2", "inApp muted #2", "ack #2 unconfirmed"],
+                   "the live our click showed, then the user's mute");
+  h.advance(VERIFY_MS * 2);
+  h.controller.evaluate();
+  assert.equal(h.page.clicks, clicks + 1, "only the user's own click");
+  assert.equal(h.page.real, true, "still muted");
+
+  const g = joined();
+  g.controller.setMute(1, 1, true);
+  g.controller.setMute(2, 2, false);
+  g.take();
+  g.page.api.click(); // a script, not a person: still the command's to finish
+  g.controller.evaluate();
+  g.advance(VERIFY_MS);
+  assert.equal(g.page.real, false, "clicked back to the app's target");
+
+  const v = joined();
+  v.controller.setMute(1, 1, true);
+  v.controller.setMute(2, 2, false);
+  v.take();
+  v.page.press(); // lands just as the verify fires, before any look at the page
+  v.advance(VERIFY_MS);
+  assert.deepEqual(v.take(), ["command live #2", "inApp muted #2", "ack #2 unconfirmed"], "the verify finds the user's gesture");
+  assert.equal(v.page.real, true);
+
+  // Muted and reported so; the unmute's click lands, but before it is looked at the user
+  // mutes again. Without the live in between, the app hears no change at all.
+  const w = joined({ muted: true });
+  w.controller.setMute(1, 1, false);
+  w.take();
+  w.page.press();
+  w.controller.evaluate();
+  assert.deepEqual(w.take(), ["command live #1", "inApp muted #1", "ack #1 unconfirmed"]);
+});
+
+// Review, round 1.
+test("after the user takes over, a host's mute is followed, not clicked back as ours", () => {
+  const h = joined();
+  h.controller.setMute(1, 1, true); // clicked: muted
+  h.page.press(); // the user unmutes before it is looked at
+  h.controller.evaluate();
+  h.take();
+  const clicks = h.page.clicks;
+  h.advance(2000);
+  h.page.real = h.page.shown = true; // the host mutes the user
+  h.controller.evaluate();
+  assert.deepEqual(h.take(), ["inApp muted #1"]);
+  assert.equal(h.page.clicks, clicks, "no click back to live");
+  assert.equal(h.page.real, true);
+});
+
+test("a user's mute matching an ignored click of ours is still the user's", () => {
+  const h = joined();
+  h.page.follows = false;
+  h.controller.setMute(1, 1, true); // Meet ignores this click
+  h.controller.setMute(2, 2, false); // retargeted to live
+  h.page.follows = true;
+  h.take();
+  h.page.press(); // the user mutes: what the ignored click was to show
+  h.controller.evaluate();
+  assert.deepEqual(h.take().slice(-2), ["inApp muted #2", "ack #2 unconfirmed"]);
+  h.advance(VERIFY_MS * 2);
+  h.controller.evaluate();
+  assert.equal(h.page.real, true, "not clicked back to live");
+});
+
+test("a user's change made before a newer request is said under the older one", () => {
+  const h = joined({ muted: true });
+  h.controller.setMute(1, 1, false); // clicked: live, not looked at yet
+  h.take();
+  h.page.press(); // the user mutes
+  h.controller.setMute(2, 2, false); // then the app asks for live again
+  h.page.paint();
+  h.controller.evaluate();
+  assert.deepEqual(h.take(), ["command live #1", "inApp muted #1", "ack #1 unconfirmed", "command live #2", "ack #2 shown"]);
+  assert.equal(h.page.real, false, "the newer request applies");
+});
+
+// Review, round 2: a look before Meet repaints must not use up the user's gesture.
+test("a user's mute that Meet paints late is still the user's", () => {
+  const h = joined({ autoPaint: false });
+  h.page.follows = false;
+  h.controller.setMute(1, 1, true); // Meet ignores this click
+  h.controller.setMute(2, 2, false); // retargeted to live
+  h.page.follows = true;
+  h.take();
+  h.page.press(); // the user mutes; Meet has not painted it yet
+  h.controller.evaluate(); // a look at the unchanged page
+  h.page.paint();
+  h.controller.evaluate();
+  assert.deepEqual(h.take().slice(-2), ["inApp muted #2", "ack #2 unconfirmed"]);
+  h.advance(VERIFY_MS * 2);
+  h.page.paint();
+  h.controller.evaluate();
+  assert.equal(h.page.real, true, "not clicked back to live");
+});
+
+// Review, round 3: a gesture Meet has not painted yet does not outlive a newer request.
+test("a newer request wins over a user's click Meet paints after it arrives", () => {
+  const h = joined({ muted: true, autoPaint: false });
+  h.page.press(); // the user unmutes in Meet; not painted yet
+  h.controller.setMute(1, 1, true); // then asks for mute with the shortcut
+  h.take();
+  h.page.paint(); // Meet shows the unmute at last
+  h.controller.evaluate();
+  assert.deepEqual(h.take(), ["first live #1"], "an observation, which the app mutes back; never in-Meet live");
+
+  const c = joined({ muted: true, autoPaint: false });
+  c.controller.setMute(1, 1, false); // clicked, not painted
+  c.take();
+  c.page.press(); // the user... toggles while it is on its way
+  c.controller.setMute(2, 2, false); // a newer request for live
+  c.page.paint();
+  c.controller.evaluate();
+  assert.ok(!c.take().some((m) => m.startsWith("inApp muted #2")), "the older gesture does not take over the newer request");
+});
+
+// Review, round 3 (Astra): a late repaint settled before a new request is not clicked
+// back toward the old target.
+test("a late mute of ours showing just before a new mute request stays muted", () => {
+  const h = joined({ autoPaint: false });
+  h.controller.setMute(1, 1, true); // clicked, not painted
+  h.controller.cancel(1);
+  h.controller.setMute(2, 2, false); // Meet still shows live: nothing to click
+  h.take();
+  const clicks = h.page.clicks;
+  h.page.paint(); // the old mute shows, not looked at yet
+  h.controller.setMute(3, 3, true); // and the app asks for mute again
+  assert.equal(h.page.clicks, clicks, "not clicked live toward the old target");
+  assert.equal(h.page.real, true);
+  assert.deepEqual(h.take().slice(-2), ["seen muted #3", "ack #3 shown"]);
+});
