@@ -23,6 +23,10 @@ final class SettingsModel: ObservableObject {
         var previewSound: (Feedback.Pack) -> Void
         var forceUnmute: () -> Void
         var showLog: () -> Void
+        var setVerboseLogging: (Bool) -> Void
+        /// Exports the diagnostics for a span of time and opens a new issue; the callback
+        /// gets nil, or what went wrong.
+        var report: (DiagnosticsWindow, @escaping (String?) -> Void) -> Void
         var requestAccessibility: () -> Void
         var setSync: (MeetingApp, Bool) -> Void
         /// Puts the browser extension where "Load unpacked" can find it, and shows it.
@@ -76,6 +80,10 @@ final class SettingsModel: ObservableObject {
     @Published private(set) var autoCheckUpdates = true
     @Published private(set) var microphoneInUse = false
     @Published private(set) var muted = false
+    /// When verbose logging switches itself off; nil when it is off.
+    @Published private(set) var verboseUntil: Date?
+    @Published private(set) var reporting = false
+    @Published private(set) var reportProblem: String?
     /// Briefly true after Force Unmute, so the click visibly did something.
     @Published private(set) var forceUnmuteSent = false
 
@@ -103,6 +111,7 @@ final class SettingsModel: ObservableObject {
         set(\.releasePage, status.releasePage)
         set(\.updated, status.updated)
         set(\.autoCheckUpdates, Settings.autoCheckUpdates)
+        set(\.verboseUntil, Settings.verboseLoggingUntil)
         set(\.microphoneInUse, status.microphoneInUse)
         set(\.muted, status.muted)
     }
@@ -194,6 +203,21 @@ final class SettingsModel: ObservableObject {
     }
 
     func showLog() { actions.showLog() }
+
+    func setVerboseLogging(_ on: Bool) {
+        actions.setVerboseLogging(on)
+        refresh()
+    }
+
+    func report(_ window: DiagnosticsWindow) {
+        guard !reporting else { return }
+        reporting = true
+        reportProblem = nil
+        actions.report(window) { [weak self] problem in
+            self?.reporting = false
+            self?.reportProblem = problem
+        }
+    }
 
     func setSync(_ app: MeetingApp, _ on: Bool) {
         actions.setSync(app, on)

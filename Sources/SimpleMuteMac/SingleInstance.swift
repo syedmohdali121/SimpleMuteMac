@@ -93,7 +93,7 @@ enum SingleInstance {
     /// Two copies writing the same devices undo each other's mutes, so without a lock
     /// the app does not start.
     private static func fail(_ reason: String) -> Never {
-        Log.write("⚠︎ single instance: \(reason), not starting")
+        Log.write("⚠︎ single instance: \(reason), not starting", level: .error)
         Log.flush()
         let alert = NSAlert()
         alert.alertStyle = .critical

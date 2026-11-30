@@ -128,7 +128,7 @@ final class SingleKeyMonitor {
                                            callback: callback,
                                            userInfo: Unmanaged.passUnretained(self).toOpaque())
         else {
-            Log.write("single key: event tap could not be created (Input Monitoring: \(Self.hasPermission))")
+            Log.write("single key: event tap could not be created (Input Monitoring: \(Self.hasPermission))", level: .error)
             return false
         }
         let loopSource = CFMachPortCreateRunLoopSource(nil, port, 0)

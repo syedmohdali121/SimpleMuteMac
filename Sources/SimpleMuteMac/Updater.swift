@@ -541,7 +541,7 @@ final class Updater: @unchecked Sendable {
     }
 
     private func installFailed(_ message: String) -> String {
-        Log.write("updates: install failed: \(message)")
+        Log.write("updates: install failed: \(message)", level: .error)
         phase = .failed(message)
         schedule()
         return message
@@ -597,7 +597,7 @@ final class Updater: @unchecked Sendable {
         // Opened as the harness opens it, so the new version is under test too.
         if TestHook.isActive {
             let env = ProcessInfo.processInfo.environment
-            openArguments += ["SIMPLEMUTE_E2E", "SIMPLEMUTE_UPDATE_FEED", "SIMPLEMUTE_UPDATE_KEY"]
+            openArguments += ["SIMPLEMUTE_E2E", "SIMPLEMUTE_UPDATE_FEED", "SIMPLEMUTE_UPDATE_KEY", "SIMPLEMUTE_LOG_DIR"]
                 .compactMap { name in env[name].map { ["--env", "\(name)=\($0)"] } }.flatMap { $0 }
             if simulation == .silent {
                 // A file, read once: `open` hands the helper's whole environment on, so a

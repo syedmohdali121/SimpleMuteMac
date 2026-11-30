@@ -122,6 +122,7 @@ enum Scenarios {
         Scenario(name: "sleep-wake", summary: "sleep and wake notifications while muted", run: sleepWake),
         Scenario(name: "quit-restores", summary: "quit while muted in a call: the microphone is given back", run: quitRestores),
         Scenario(name: "crash-recovers", summary: "killed while muted: mid-call relaunch keeps the mute; after the call, gives it back", run: crashRecovers),
+        Scenario(name: "logs", summary: "a log file per launch, old ones pruned, compact and verbose snapshots, a redacted diagnostics zip", run: logs),
         Scenario(name: "update", summary: "a signed update from a local feed: bad ones refused, never mid-call, rollback, relaunch as new", run: update),
     ]
 

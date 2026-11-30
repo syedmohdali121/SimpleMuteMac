@@ -1,0 +1,93 @@
+import Foundation
+
+/// How a device snapshot is written to the log.
+///
+/// The full form lists every input device. It is written when it says something new:
+/// at launch, when the devices change, when a device does not match the app (⚠︎), when
+/// asked for, and always while verbose logging is on. The rest of the time one line
+/// covers the microphones in use, which is what a report about a call needs.
+public enum SnapshotFormat {
+    public struct Device: Equatable {
+        public let id: UInt32
+        public let name: String
+        public let uid: String
+        /// nil when the device did not answer.
+        public let mute: Bool?
+        public let volume: Float?
+        public let muteSettable: Bool
+        public let volumeWritable: Bool
+        public let capturing: Bool
+        public let ignoresWrites: Bool
+        public let hasBaseline: Bool
+
+        public init(id: UInt32, name: String, uid: String, mute: Bool?, volume: Float?,
+                    muteSettable: Bool, volumeWritable: Bool, capturing: Bool,
+                    ignoresWrites: Bool, hasBaseline: Bool) {
+            self.id = id
+            self.name = name
+            self.uid = uid
+            self.mute = mute
+            self.volume = volume
+            self.muteSettable = muteSettable
+            self.volumeWritable = volumeWritable
+            self.capturing = capturing
+            self.ignoresWrites = ignoresWrites
+            self.hasBaseline = hasBaseline
+        }
+
+        var silent: Bool { mute == true || (volume.map { $0 <= 0.0001 } ?? false) }
+    }
+
+    public static let liveWhileMuted = "⚠︎ LIVE WHILE MUTED"
+    public static let silentWhileLive = "⚠︎ SILENT WHILE LIVE"
+
+    public static func flags(_ device: Device, appMuted: Bool) -> [String] {
+        var flags: [String] = []
+        if device.capturing { flags.append("CAPTURING") }
+        if appMuted && device.capturing && !device.silent { flags.append(liveWhileMuted) }
+        if !appMuted && device.capturing && device.silent { flags.append(silentWhileLive) }
+        if device.ignoresWrites { flags.append("ignores-writes") }
+        if device.hasBaseline { flags.append("has-baseline") }
+        return flags
+    }
+
+    /// Whether any device does not match the app: the line a report is looking for.
+    public static func hasWarning(_ devices: [Device], appMuted: Bool) -> Bool {
+        devices.contains { flags($0, appMuted: appMuted).contains { $0.hasPrefix("⚠︎") } }
+    }
+
+    /// What identifies the set of devices, so the full list is written again when it changes.
+    public static func signature(_ devices: [Device]) -> String {
+        devices.map { "\($0.id)|\($0.uid)|\($0.muteSettable)|\($0.volumeWritable)" }.sorted().joined(separator: ",")
+    }
+
+    public static func render(reason: String, appMuted: Bool, devices: [Device], full: Bool) -> String {
+        let capturing = devices.filter(\.capturing)
+        var out = "snapshot (\(reason)): app muted=\(appMuted), capturing=\(!capturing.isEmpty)"
+        if full {
+            for device in devices { out += "\n    " + describe(device, appMuted: appMuted, full: true) }
+        } else if capturing.isEmpty {
+            out += "; no microphone in use"
+        } else {
+            out += "; in use: " + capturing.map { describe($0, appMuted: appMuted, full: false) }.joined(separator: "; ")
+        }
+        return out
+    }
+
+    private static func describe(_ device: Device, appMuted: Bool, full: Bool) -> String {
+        // Built a piece at a time: as one expression the older compiler on the release
+        // runner gives up type-checking it.
+        let muteText: String = device.mute.map { String($0) } ?? "n/a"
+        let volumeText: String = device.volume.map { String(format: "%.3f", $0) } ?? "n/a"
+        var line = "[\(device.id)] \(device.name)"
+        if full { line += " uid=\(device.uid)" }
+        line += " mute=\(muteText) volume=\(volumeText)"
+        if full {
+            line += " muteSettable=\(device.muteSettable)"
+            line += " volumeWritable=\(device.volumeWritable)"
+        }
+        let flags = flags(device, appMuted: appMuted).filter { full || $0 != "CAPTURING" }
+        if !flags.isEmpty { line += " " + flags.joined(separator: " ") }
+        return line
+    }
+}

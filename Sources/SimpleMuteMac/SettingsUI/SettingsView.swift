@@ -562,6 +562,15 @@ extension AboutPane {
 
 struct TroubleshootingPane: View {
     @ObservedObject var model: SettingsModel
+    @State private var reportWindow = DiagnosticsWindow.today
+
+    private static let until: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.dateStyle = .short
+        formatter.timeStyle = .short
+        formatter.doesRelativeDateFormatting = true
+        return formatter
+    }()
 
     var body: some View {
         Pane(pane: .troubleshooting,
@@ -582,20 +591,46 @@ struct TroubleshootingPane: View {
             }
 
             Section {
-                SettingRow(title: "Log file",
-                           caption: (Log.file.path as NSString).abbreviatingWithTildeInPath) {
+                SettingRow(title: "Report a problem",
+                           caption: "Saves a diagnostics zip, shows it in Finder and opens a new "
+                               + "GitHub issue to attach it to.",
+                           info: "Choose a span that covers when it happened.\n\n"
+                               + "The zip holds the log from that span and a summary of your "
+                               + "settings, permissions and devices: device names and IDs, mute "
+                               + "states, timestamps, never audio or anything you type. Your home "
+                               + "folder and your name in device names are taken out. Look it over "
+                               + "before posting it publicly.") {
+                    HStack(spacing: 8) {
+                        Picker("Covering", selection: $reportWindow) {
+                            ForEach(DiagnosticsWindow.allCases, id: \.self) { window in
+                                Text(window.title).tag(window)
+                            }
+                        }
+                        .labelsHidden()
+                        .fixedSize()
+                        Button(model.reporting ? "Saving…" : "Report…") { model.report(reportWindow) }
+                            .disabled(model.reporting)
+                    }
+                }
+                if let problem = model.reportProblem {
+                    AttentionRow(message: problem, color: .red)
+                }
+                SettingRow(title: "Verbose logging",
+                           caption: model.verboseUntil.map { "On until \(Self.until.string(from: $0)), then off by itself." }
+                               ?? "For reproducing a problem.",
+                           info: "Writes every input device after each change, not just the "
+                               + "microphones in use. Turns itself off after a day.") {
+                    RowSwitch(title: "Verbose logging",
+                              isOn: Binding(get: { model.verboseUntil != nil },
+                                            set: { model.setVerboseLogging($0) }))
+                }
+                SettingRow(title: "Log files",
+                           caption: (Log.directory.path as NSString).abbreviatingWithTildeInPath,
+                           info: "One file per launch, kept for a week (20 MB at most).") {
                     Button("Show in Finder") { model.showLog() }
                 }
-                SettingRow(title: "Report a problem",
-                           caption: "Opens a new GitHub issue.",
-                           info: "Attach the log file, with the time it happened.\n\n"
-                               + "The log holds device names and IDs, mute states, timestamps "
-                               + "and settings, never audio or anything you type. Look it over "
-                               + "before posting it publicly.") {
-                    Button("Report…") { model.open(AppInfo.newIssue) }
-                }
             } header: {
-                GroupTitle("Log")
+                GroupTitle("Logs")
             }
         }
     }

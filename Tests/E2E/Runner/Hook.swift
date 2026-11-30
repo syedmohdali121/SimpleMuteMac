@@ -31,6 +31,9 @@ enum Hook {
         var updateDetail: String { raw["updateDetail"] as? String ?? "" }
         var updateBadge: Bool { raw["updateBadge"] as? Bool ?? false }
         var installProblem: String { raw["installProblem"] as? String ?? "" }
+        var logFile: String { raw["logFile"] as? String ?? "" }
+        var lastExport: String { raw["lastExport"] as? String ?? "" }
+        var verbose: Bool { raw["verbose"] as? Bool ?? false }
     }
 
     static func send(_ command: [String: Any]) throws -> State {

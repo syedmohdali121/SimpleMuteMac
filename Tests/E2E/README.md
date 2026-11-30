@@ -14,7 +14,7 @@ It will not start while any microphone is in use: it quits SimpleMuteMac first, 
 unmutes, so a call going on would be opened. End the call, or pass `--force`.
 
 Results print as they go and are saved to `dist/e2e/report.txt`, with the app's log for any
-scenario that fails. ✔ passed, ✖ failed, – skipped (not possible on this Mac right now: the
+scenario that fails. The app under test logs to `dist/e2e/logs/`, never to your own logs. ✔ passed, ✖ failed, – skipped (not possible on this Mac right now: the
 app is not installed, a device cannot be recorded from), and **!** a known issue that still
 reproduces (`teams-race`, carried-forward item (a)): shown on every run, not counted as a
 failure, and reported as no longer reproducing once it is fixed.
@@ -47,6 +47,12 @@ failure, and reported as no longer reproducing once it is fixed.
   muted or during a call; a downloaded app swapped for another ad-hoc-signed one is
   refused; a failure after the swap, and a new version that never starts, both put the old
   app back; and the install relaunches as 99.0.0 from the same place.
+
+- **Logs** (`logs`): the app logs one file per launch to the folder it was given; old and
+  oversized files seeded there are pruned and the file in use is kept; a snapshot after a
+  mute is one line, and lists every device with verbose logging on; a diagnostics export
+  holds `summary.txt` and `log.txt`, only the last hour, whole entries, with the home folder
+  and a name in a device name taken out.
 
 ## Setting up
 

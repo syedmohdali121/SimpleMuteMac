@@ -1,30 +1,66 @@
 import Foundation
+import os
+import SimpleMuteCore
 
 /// A plain text record of what the app did and what the devices said back, kept always.
 ///
 /// It exists for the report that matters most — "the icon said muted, Teams said
 /// muted, and I was still heard" — which cannot be reproduced on demand and cannot be
-/// answered by guessing. The file holds every decision the app made and every reading
-/// the HAL and Teams gave back, so it can simply be sent.
+/// answered by guessing. The files hold every decision the app made and every reading
+/// the HAL and Teams gave back.
+///
+/// One file per launch, so a report can name the run it is about, and a week of them at
+/// most (`LogRetention`); Settings › Troubleshooting › Report… sends only the hours
+/// asked for (`Diagnostics`). Errors also go to the system log, for Console.
 ///
 /// Nothing here runs on the caller's time beyond taking the timestamp: the write
 /// happens on its own queue, so the keypress costs what it cost before.
 enum Log {
-    static let directory = FileManager.default.homeDirectoryForCurrentUser
-        .appendingPathComponent("Library/Logs/SimpleMuteMac", isDirectory: true)
-    static let file = directory.appendingPathComponent("SimpleMuteMac.log")
+    enum Level {
+        /// Written only while verbose logging is on.
+        case debug
+        case info
+        /// Also sent to the system log.
+        case error
+    }
 
-    /// One previous file is kept, so a session that rolled over mid-meeting still has
-    /// its beginning.
-    private static let previous = directory.appendingPathComponent("SimpleMuteMac.1.log")
-    private static let limit: UInt64 = 2_000_000
+    static let directory: URL = {
+        #if E2E
+        // The harness keeps its runs out of the user's logs.
+        if TestHook.isActive, let path = ProcessInfo.processInfo.environment["SIMPLEMUTE_LOG_DIR"],
+           path.hasPrefix("/") {
+            return URL(fileURLWithPath: path, isDirectory: true)
+        }
+        #endif
+        return FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent("Library/Logs/SimpleMuteMac", isDirectory: true)
+    }()
+
+    static let redactor = LogRedactor(home: FileManager.default.homeDirectoryForCurrentUser.path)
+
+    /// A launch that runs for weeks moves on to a new file at this size.
+    private static let partLimit: UInt64 = 5_000_000
 
     private static let queue = DispatchQueue(label: "io.github.syedmohdali121.simplemutemac.log", qos: .utility)
+    private static let system = Logger(subsystem: Bundle.main.bundleIdentifier ?? "SimpleMuteMac", category: "app")
+    /// `SimpleMuteMac-2026-11-30_20-05-11-4242`: when this launch started, and its pid.
+    private static let launch: String = {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "yyyy-MM-dd_HH-mm-ss"
+        return "SimpleMuteMac-\(formatter.string(from: Date()))-\(ProcessInfo.processInfo.processIdentifier)"
+    }()
+
+    // Queue confined.
+    private static var part = 1
+    private static var file = directory.appendingPathComponent(launch + ".log")
     private static var handle: FileHandle?
     private static var size: UInt64 = 0
     /// Which file the handle is writing to, so a handle that has been parted from the
-    /// path can be told apart from one still writing where the settings panel points.
+    /// path can be told apart from one still writing where Show in Finder points.
     private static var inode: ino_t = 0
+    private static var verbose = false
+    private static var retention: DispatchSourceTimer?
 
     private static let clock: DateFormatter = {
         let formatter = DateFormatter()
@@ -33,29 +69,48 @@ enum Log {
         return formatter
     }()
 
-    static func write(_ message: String) {
+    static func write(_ message: String, level: Level = .info) {
         let now = Date()
         queue.async {
+            if level == .debug && !verbose { return }
+            if level == .error { system.error("\(redactor.redact(message), privacy: .public)") }
             let line = clock.string(from: now) + " " + message + "\n"
             append(Data(line.utf8))
         }
     }
 
+    /// The file this launch is writing to now.
+    static var current: URL { queue.sync { file } }
+
+    static func setVerbose(_ on: Bool) {
+        queue.async { verbose = on }
+    }
+
     /// Blocks until everything queued so far is on disk. For quitting, and for handing
-    /// the file to Finder.
+    /// the files on.
     static func flush() {
         queue.sync { try? handle?.synchronize() }
+    }
+
+    /// Deletes what `LogRetention` says is past keeping, and waits until that is done.
+    static func prune() {
+        queue.sync { pruneNow() }
     }
 
     // MARK: - Queue confined
 
     private static func append(_ data: Data) {
         // A handle follows its file wherever it is moved. Dragging the log to the Trash
-        // from the Finder window "Show Log in Finder" opens did not stop the logging, it
+        // from the Finder window "Show in Finder" opens did not stop the logging, it
         // sent every line after it into the Trash, and the folder stayed empty for the
         // rest of the session — two and a half days of it, the first time it happened.
         if handle == nil || !stillAtPath() { open() }
-        if size + UInt64(data.count) > limit { rotate() }
+        if size > 0 && size + UInt64(data.count) > partLimit {
+            part += 1
+            file = directory.appendingPathComponent("\(launch)-part\(part).log")
+            open()
+            pruneNow()
+        }
         guard let handle else { return }
         handle.write(data)
         size += UInt64(data.count)
@@ -79,12 +134,31 @@ enum Log {
         size = (try? handle?.seekToEnd()) ?? 0
         var info = stat()
         if let handle, fstat(handle.fileDescriptor, &info) == 0 { inode = info.st_ino } else { inode = 0 }
+        if retention == nil { startRetention() }
     }
 
-    private static func rotate() {
+    /// At launch, then once a day: the app stays up for weeks.
+    private static func startRetention() {
+        let timer = DispatchSource.makeTimerSource(queue: queue)
+        timer.schedule(deadline: .now() + 5, repeating: 24 * 3600, leeway: .seconds(600))
+        timer.setEventHandler { pruneNow() }
+        timer.resume()
+        retention = timer
+    }
+
+    private static func pruneNow() {
         let manager = FileManager.default
-        try? manager.removeItem(at: previous)
-        try? manager.moveItem(at: file, to: previous)
-        open()
+        let keys: [URLResourceKey] = [.fileSizeKey, .contentModificationDateKey, .isRegularFileKey]
+        guard let urls = try? manager.contentsOfDirectory(at: directory, includingPropertiesForKeys: keys) else { return }
+        let files: [LogRetention.File] = urls.compactMap { url in
+            guard url.pathExtension == "log",
+                  let values = try? url.resourceValues(forKeys: Set(keys)), values.isRegularFile == true
+            else { return nil }
+            return LogRetention.File(name: url.lastPathComponent, size: UInt64(values.fileSize ?? 0),
+                                     modified: values.contentModificationDate ?? .distantPast)
+        }
+        for name in LogRetention.toDelete(files, current: file.lastPathComponent, now: Date()) {
+            try? manager.removeItem(at: directory.appendingPathComponent(name))
+        }
     }
 }

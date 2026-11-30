@@ -71,6 +71,11 @@ final class AudioController: AudioBackend {
     /// kAudioHardwareServiceDeviceProperty_VirtualMainVolume, not exposed to Swift.
     private static let virtualMainVolume: AudioObjectPropertySelector = 0x766d7663  // 'vmvc'
 
+    /// Where snapshots read the devices; serial, so each compares with the one before.
+    private let snapshotQueue = DispatchQueue(label: "io.github.syedmohdali121.simplemutemac.audio.snapshot",
+                                              qos: .utility)
+    /// The devices the last snapshot saw. Confined to `snapshotQueue`.
+    private var lastSnapshotSignature: String?
     private let deferQueue = DispatchQueue(label: "io.github.syedmohdali121.simplemutemac.audio.deferred",
                                            qos: .userInitiated)
     private var cache: [UInt32: CachedDevice] = [:]
@@ -127,7 +132,7 @@ final class AudioController: AudioBackend {
         refreshActivityListeners()
         refreshInputActivity()
         recoverFromCrashIfNeeded()
-        logSnapshot("launch")
+        logSnapshot("launch", full: true)
     }
 
     // MARK: - Public surface
@@ -406,6 +411,8 @@ final class AudioController: AudioBackend {
 
     func inputDevices() -> [AudioDeviceInfo] { order.compactMap { cache[$0]?.info } }
 
+    func name(of id: UInt32) -> String { cache[id]?.name ?? "#\(id)" }
+
     func mute(of id: UInt32) -> Bool? { Self.readMute(id) }
 
     private static func readMute(_ id: UInt32) -> Bool? {
@@ -483,7 +490,7 @@ final class AudioController: AudioBackend {
             let name = self.cache[id]?.name ?? "#\(id)"
             guard strikes <= 5 else {
                 // The one way this guard can leave a microphone open behind a red icon.
-                Log.write("⚠︎ volume guard: \(name) keeps rising (\(value)), GIVING UP — device is live")
+                Log.write("⚠︎ volume guard: \(name) keeps rising (\(value)), GIVING UP — device is live", level: .error)
                 self.stopVolumeGuard(id)
                 return
             }
@@ -817,7 +824,7 @@ final class AudioController: AudioBackend {
             self?.refreshProcessListeners()
             self?.processInputChanged()
         } == noErr
-        if !processListWatched { Log.write("capture: the audio process list cannot be listened to, playback filter off") }
+        if !processListWatched { Log.write("capture: the audio process list cannot be listened to, playback filter off", level: .error) }
         refreshProcessListeners()
     }
 
@@ -945,10 +952,10 @@ final class AudioController: AudioBackend {
                     // a mute's notification lands here — so this came from outside.
                     if inUse, mute == true, !self.engine.isMuted { self.onSilencedWhileLive?() }
                 case .remuted, .fellBackToVolume:
-                    self.logSnapshot("after putting back the mute on \(name)", after: 0.3)
+                    self.logSnapshot("after putting back the mute on \(name)", after: 0.3, full: true)
                     if inUse { self.onReopenedWhileMuted?() }
                 case .failed:
-                    self.logSnapshot("mute lost on \(name)")
+                    self.logSnapshot("mute lost on \(name)", full: true)
                     self.onMuteLost?()
                 }
                 self.onMuteChange?()
@@ -961,45 +968,40 @@ final class AudioController: AudioBackend {
 
     // MARK: - Diagnostics
 
-    /// Writes what every input device actually holds right now, read from the HAL rather
+    /// Writes what the input devices actually hold right now, read from the HAL rather
     /// than from anything the app remembers. The line to look for is a capturing device
     /// marked LIVE while the app says muted: that is being heard. Its mirror, SILENT
     /// while the app says live, is a call that cannot hear you under a green icon.
     ///
+    /// One line about the microphones in use, unless `full`, verbose logging, a ⚠︎ or a
+    /// change in the devices since the last one calls for every device (`SnapshotFormat`).
+    ///
     /// The list is taken here on the main thread, where the cache lives, and the reads
     /// happen elsewhere so a slow Bluetooth device never lands on the keypress.
-    func logSnapshot(_ reason: String, after delay: TimeInterval = 0) {
+    func logSnapshot(_ reason: String, after delay: TimeInterval = 0, full: Bool = false) {
         let devices = order.compactMap { cache[$0] }
         let capturing = capturingDevices
         let muted = engine.isMuted
         let baseline = engine.baseline
         let deaf = engine.deafDevices
-        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + delay) {
-            var out = "snapshot (\(reason)): app muted=\(muted), capturing=\(!capturing.isEmpty)"
-            for device in devices {
+        let verbose = Settings.verboseLoggingUntil != nil
+        snapshotQueue.asyncAfter(deadline: .now() + delay) { [weak self] in
+            let read: [SnapshotFormat.Device] = devices.map { device in
                 let id = device.info.id
-                let mute = Self.readMute(id)
-                let volume = Self.readVolume(id, device.volumeTargets)
-                let zeroed: Bool = volume.map { $0 <= 0.0001 } ?? false
-                let silent = mute == true || zeroed
-                var flags: [String] = []
-                if capturing.contains(id) { flags.append("CAPTURING") }
-                if muted && capturing.contains(id) && !silent { flags.append("⚠︎ LIVE WHILE MUTED") }
-                if !muted && capturing.contains(id) && silent { flags.append("⚠︎ SILENT WHILE LIVE") }
-                if deaf.contains(device.info.uid) { flags.append("ignores-writes") }
-                if baseline[device.info.uid] != nil { flags.append("has-baseline") }
-                // Built a piece at a time: as one expression the older compiler on the
-                // release runner gives up type-checking it.
-                let muteText: String = mute.map { String($0) } ?? "n/a"
-                let volumeText: String = volume.map { String(format: "%.3f", $0) } ?? "n/a"
-                var line = "\n    [\(id)] \(device.name) uid=\(device.info.uid)"
-                line += " mute=\(muteText) volume=\(volumeText)"
-                line += " muteSettable=\(device.info.muteSettable)"
-                line += " volumeWritable=\(device.info.hasWritableVolume)"
-                if !flags.isEmpty { line += " " + flags.joined(separator: " ") }
-                out += line
+                return SnapshotFormat.Device(
+                    id: id, name: device.name, uid: device.info.uid,
+                    mute: Self.readMute(id), volume: Self.readVolume(id, device.volumeTargets),
+                    muteSettable: device.info.muteSettable, volumeWritable: device.info.hasWritableVolume,
+                    capturing: capturing.contains(id), ignoresWrites: deaf.contains(device.info.uid),
+                    hasBaseline: baseline[device.info.uid] != nil)
             }
-            Log.write(out)
+            let signature = SnapshotFormat.signature(read)
+            let warning = SnapshotFormat.hasWarning(read, appMuted: muted)
+            let changed = signature != self?.lastSnapshotSignature
+            self?.lastSnapshotSignature = signature
+            let line = SnapshotFormat.render(reason: reason, appMuted: muted, devices: read,
+                                             full: full || verbose || warning || changed)
+            Log.write(line, level: warning ? .error : .info)
         }
     }
 
