@@ -70,6 +70,22 @@ jobs:
       - name: Build and package
         run: ./ReleaseUtils/build_release.sh
 
+      # What the app's updater installs from: the zip's size and SHA-256, signed with the
+      # update key. A release without it could not be installed by the updater, so a missing
+      # key stops the release rather than publishing one.
+      - name: Sign the update
+        env:
+          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+          VERSION: ${{ steps.v.outputs.version }}
+          BUILD: ${{ steps.v.outputs.build }}
+        run: |
+          if [[ -z "$UPDATE_SIGNING_KEY" ]]; then
+            echo "::error::The UPDATE_SIGNING_KEY secret is not set."
+            exit 1
+          fi
+          MINIMUM="$(/usr/libexec/PlistBuddy -c 'Print :LSMinimumSystemVersion' dist/SimpleMuteMac.app/Contents/Info.plist)"
+          swift ReleaseUtils/sign-update.swift "dist/SimpleMuteMac-$VERSION-$BUILD.zip" "$VERSION" "$BUILD" "$MINIMUM" dist
+
       - name: Create release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -88,4 +104,4 @@ jobs:
           gh release create "$TAG" \
             --title "$TITLE" \
             --notes-file notes.md \
-            dist/*.dmg dist/*.zip dist/*.pkg
+            dist/*.dmg dist/*.zip dist/*.pkg dist/update.json dist/update.json.sig

@@ -1,0 +1,97 @@
+import CryptoKit
+import XCTest
+@testable import SimpleMuteCore
+
+final class UpdateCheckTests: XCTestCase {
+    private let key = Curve25519.Signing.PrivateKey()
+    private var publicKey: Data { key.publicKey.rawRepresentation }
+
+    private func manifest(version: String = "0.8.0", build: Int = 10, zip: Data = Data("zip".utf8),
+                          minimum: String = "13.0") -> (UpdateManifest, Data) {
+        let digest = SHA256.hash(data: zip).map { String(format: "%02x", $0) }.joined()
+        let m = UpdateManifest(version: version, build: build, zip: "SimpleMuteMac-\(version)-\(build).zip",
+                               size: zip.count, sha256: digest, minimumSystem: minimum)
+        return (m, try! JSONEncoder().encode(m))
+    }
+
+    func testVersionsCompareByNumberThenBuild() {
+        let v = { (s: String, b: Int) in AppVersion(s, build: b)! }
+        XCTAssertLessThan(v("0.9.0", 9), v("0.10.0", 10), "numbers, not text")
+        XCTAssertLessThan(v("0.8.0", 10), v("0.8.0", 11))
+        XCTAssertEqual(v("1.0", 5), v("1.0.0", 5))
+        XCTAssertNil(AppVersion("0.8.0-beta", build: 1))
+        XCTAssertNil(AppVersion("", build: 1))
+    }
+
+    func testOnlyASignedManifestIsRead() throws {
+        let (expected, data) = manifest()
+        let signature = try key.signature(for: data)
+        XCTAssertEqual(UpdateCheck.manifest(data, signature: signature, publicKey: publicKey), expected)
+
+        var tampered = data
+        tampered[tampered.startIndex] ^= 1
+        XCTAssertNil(UpdateCheck.manifest(tampered, signature: signature, publicKey: publicKey), "changed after signing")
+        let other = try Curve25519.Signing.PrivateKey().signature(for: data)
+        XCTAssertNil(UpdateCheck.manifest(data, signature: other, publicKey: publicKey), "signed by another key")
+        XCTAssertNil(UpdateCheck.manifest(data, signature: Data(), publicKey: publicKey))
+    }
+
+    func testTheZipMustBeTheOneSignedFor() {
+        let zip = Data("the real zip".utf8)
+        let (m, _) = manifest(zip: zip)
+        XCTAssertTrue(UpdateCheck.matches(zip, m))
+        XCTAssertFalse(UpdateCheck.matches(Data("the real zap".utf8), m), "same size, other bytes")
+        XCTAssertFalse(UpdateCheck.matches(zip + Data([0]), m))
+    }
+
+    func testOnlyANewerReleaseForThisSystemIsOffered() {
+        let current = AppVersion("0.7.0", build: 9)!
+        let system = OperatingSystemVersion(majorVersion: 14, minorVersion: 2, patchVersion: 0)
+        XCTAssertEqual(UpdateCheck.verdict(manifest().0, current: current, system: system), .install(AppVersion("0.8.0", build: 10)!))
+        XCTAssertEqual(UpdateCheck.verdict(manifest(version: "0.7.0", build: 9).0, current: current, system: system), .notNewer)
+        XCTAssertEqual(UpdateCheck.verdict(manifest(version: "0.6.0", build: 8).0, current: current, system: system), .notNewer,
+                       "never a downgrade")
+        XCTAssertEqual(UpdateCheck.verdict(manifest(version: "0.8.0", build: 9).0, current: current, system: system), .notNewer,
+                       "a newer version must carry a newer build")
+        XCTAssertEqual(UpdateCheck.verdict(manifest(minimum: "15.0").0, current: current, system: system), .needsNewerSystem("15.0"))
+        XCTAssertEqual(UpdateCheck.verdict(manifest(minimum: "14.1").0, current: current, system: system), .install(AppVersion("0.8.0", build: 10)!))
+
+        let bad = UpdateManifest(version: "0.8.0", build: 10, zip: "../../evil.zip", size: 3, sha256: String(repeating: "a", count: 64),
+                                 minimumSystem: "13.0")
+        guard case .invalid = UpdateCheck.verdict(bad, current: current, system: system) else {
+            return XCTFail("a zip name with a path is refused")
+        }
+    }
+
+    func testTheUnpackedAppMustBeThisAppAtThePromisedVersion() {
+        let (m, _) = manifest()
+        let id = "io.github.syedmohdali121.simplemutemac"
+        XCTAssertTrue(UpdateCheck.bundleMatches(identifier: id, version: "0.8.0", build: "10", expectedIdentifier: id, manifest: m))
+        XCTAssertFalse(UpdateCheck.bundleMatches(identifier: "com.example.other", version: "0.8.0", build: "10", expectedIdentifier: id, manifest: m))
+        XCTAssertFalse(UpdateCheck.bundleMatches(identifier: id, version: "0.8.0", build: "11", expectedIdentifier: id, manifest: m))
+    }
+
+    func testTheReleaseFeedIsReadForHTTPSAssetsOnly() {
+        let json = """
+        {"tag_name": "v0.8.0", "html_url": "https://github.com/x/y/releases/tag/v0.8.0", "draft": false, "prerelease": false,
+         "assets": [{"name": "update.json", "browser_download_url": "https://github.com/x/y/releases/download/v0.8.0/update.json"},
+                    {"name": "update.json.sig", "browser_download_url": "http://example.com/update.json.sig"}]}
+        """
+        let release = UpdateCheck.release(from: Data(json.utf8))
+        XCTAssertEqual(release?.tag, "v0.8.0")
+        XCTAssertNotNil(release?.assets["update.json"])
+        XCTAssertNil(release?.assets["update.json.sig"], "not over plain http")
+        XCTAssertNil(UpdateCheck.release(from: Data(json.replacingOccurrences(of: "\"prerelease\": false", with: "\"prerelease\": true").utf8)))
+    }
+
+    func testChecksAreDailyAndAMinuteAfterLaunch() {
+        let launch = Date(timeIntervalSince1970: 1_000_000)
+        XCTAssertEqual(UpdateCheck.nextCheck(lastCheck: nil, launched: launch), launch.addingTimeInterval(60))
+        let recent = launch.addingTimeInterval(-3600)
+        XCTAssertEqual(UpdateCheck.nextCheck(lastCheck: recent, launched: launch), recent.addingTimeInterval(86_400))
+        let old = launch.addingTimeInterval(-200_000)
+        XCTAssertEqual(UpdateCheck.nextCheck(lastCheck: old, launched: launch), launch.addingTimeInterval(60))
+        XCTAssertFalse(UpdateCheck.mayInstall(microphoneInUse: true))
+        XCTAssertTrue(UpdateCheck.mayInstall(microphoneInUse: false))
+    }
+}
