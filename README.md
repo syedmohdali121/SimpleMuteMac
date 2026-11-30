@@ -97,6 +97,10 @@ The Accessibility API is the remaining way to keep that indicator in sync.
   they happen, and only looked at while that key is down. About 4 ms from pressing the
   shortcut to silence; a single key acts when it comes back up
 - **Launch at Login** — start automatically with macOS
+- **Updates itself, when you say so** — checks GitHub once a day (switch it off in
+  **Settings › About**), downloads a new release, and installs it when you click
+  **Install and Relaunch** — never during a call. Only a release signed with SimpleMuteMac's
+  update key is installed. See *How do updates work?*
 
 ## Install
 
@@ -119,8 +123,9 @@ The Accessibility API is the remaining way to keep that indicator in sync.
    in those apps, and SimpleMuteMac following what you do there. Allow it later from
    **Settings › Permissions**.
 
-   The ad-hoc signature changes on every release, so when upgrading, remove the old
-   SimpleMuteMac entry from that list before granting it again. The same goes for
+   The ad-hoc signature changes on every release, so after an update macOS asks for these
+   again: the updated app opens **Settings › Permissions** when it notices. Switch
+   SimpleMuteMac off and on in the list, or remove the old entry and grant it again. The same goes for
    **Input Monitoring** if you use a single key. macOS does not always show its own
    prompt for Input Monitoring; if SimpleMuteMac is not in that list, add it with **+**
    and choose **Quit & Reopen**.
@@ -171,7 +176,7 @@ the menu bar icon is hidden. ⓘ buttons explain the less obvious settings.
 | **Sound** | The feedback sound (Off, Click, Soft, Marimba, Chime); **Play** previews it |
 | **Permissions** | Whether Input Monitoring and Accessibility are allowed. **Open…** takes you to Input Monitoring in System Settings; **Allow…** asks for Accessibility, or opens its System Settings page if macOS has asked once already |
 | **Troubleshooting** | **Force Unmute All** clears the mute on every input device, whatever put it there, sets any input level left at zero back to full, and asks Teams to unmute — the escape hatch for a microphone that is silent with nothing in macOS to explain it. **Log file › Show in Finder** reveals the log; **Report a problem › Report…** opens a new GitHub issue |
-| **About** | Version, links to the source code, changelog and license. Checking for updates is coming later |
+| **About** | Version, **Check Now** for updates, with **Install and Relaunch** and the release notes once one is downloaded, and **Automatically check for updates** (on). Links to the source code, changelog and license |
 
 ## FAQ
 
@@ -207,12 +212,31 @@ Accessibility API instead.
 
 Three things, and each is checkable rather than a matter of taste: it mutes at the device
 level so no app can talk over it, it presses the Teams Mute button so people see you muted
-instead of merely hearing nothing, and it is MIT-licensed with no account, no telemetry
-and no network access.
+instead of merely hearing nothing, and it is MIT-licensed with no account and no telemetry.
+The only network request it makes is the daily check for updates, which you can switch
+off.
 
 ### Is it free?
 
 Yes — free, open source, MIT licensed. No account, no subscription, no analytics.
+
+### How do updates work?
+
+Once a day (and a minute after launch, if a day has passed) SimpleMuteMac asks GitHub for
+the latest release. That is an ordinary web request carrying the app's version; nothing
+else is sent. Switch it off under **Settings › About › Automatically check for updates**;
+**Check Now** still works.
+
+A newer release is downloaded in the background, and a blue dot on the menu bar icon says
+it is ready until you open the menu. It is installed only when you click **Install and
+Relaunch**, in the menu or in Settings › About, and never while a microphone is in use:
+installing quits SimpleMuteMac for a moment, which would hand the call your microphone back.
+
+Before installing, SimpleMuteMac checks that the release's update description is signed
+with its own update key, that the download matches it byte for byte, and that what it
+unpacks is SimpleMuteMac at that version, with its code signature intact. The app is
+replaced where it is, and the old one is put back if anything fails. If SimpleMuteMac
+cannot write to the folder it is in, it says so and links to the release instead.
 
 ### What permissions does it need?
 
@@ -406,7 +430,9 @@ node --test browser-extension/tests/*.test.js   # the extension's logic
 device's own mute, the audio that actually arrives (exactly zero while muted), and the
 app's state through a test hook that only exists in a `./build.sh --e2e` build. It covers
 the shortcut and single key as real key presses, an outside unmute, switching inputs
-mid-call, quitting and crashing while muted, idle CPU, the amber and badge states, Google
+mid-call, quitting and crashing while muted, idle CPU, the amber and badge states, an
+update served from this Mac (refused when tampered with, never mid-call, rolled back on
+failure, relaunched as the new version), Google
 Meet (Playwright's Chromium against a stand-in page), and solo Zoom and Teams meetings when
 those apps are installed and signed in. See [Tests/E2E/README.md](Tests/E2E/README.md).
 It needs a microphone, so CI does not run it.

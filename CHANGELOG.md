@@ -10,6 +10,21 @@ TuanBT; its earlier history is in that repository.
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-11-30
+
+### Added
+- Updates from inside the app. SimpleMuteMac checks GitHub once a day (on by default;
+  **Settings › About › Automatically check for updates**), or when you click **Check Now**,
+  and downloads a newer release in the background. A blue dot on the icon says it is ready
+  until you open the menu. **Install and Relaunch**, in the menu or in Settings › About,
+  installs it, never while a microphone is in use.
+- Only a release signed with SimpleMuteMac's update key is installed, and only if the
+  download matches it exactly and unpacks to SimpleMuteMac at that version. If anything
+  fails, the version you had is put back.
+- After an update, Settings opens on **About** ("Updated to …"), or on **Permissions** with
+  a note if macOS stopped allowing Accessibility or Input Monitoring.
+- Releases publish `update.json` and its signature alongside the `.dmg`, `.zip` and `.pkg`.
+
 ## [0.7.0] - 2026-11-30
 
 ### Added
@@ -186,7 +201,9 @@ TuanBT; its earlier history is in that repository.
 ### Changed
 - Renamed from MacMute to SimpleMuteMac, with its own bundle identifier.
 
-[Unreleased]: https://github.com/syedmohdali121/SimpleMuteMac/compare/v0.6.0...HEAD
+[Unreleased]: https://github.com/syedmohdali121/SimpleMuteMac/compare/v0.8.0...HEAD
+[0.8.0]: https://github.com/syedmohdali121/SimpleMuteMac/compare/v0.7.0...v0.8.0
+[0.7.0]: https://github.com/syedmohdali121/SimpleMuteMac/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/syedmohdali121/SimpleMuteMac/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/syedmohdali121/SimpleMuteMac/compare/v0.4.1...v0.5.0
 [0.4.1]: https://github.com/syedmohdali121/SimpleMuteMac/compare/v0.4.0...v0.4.1
