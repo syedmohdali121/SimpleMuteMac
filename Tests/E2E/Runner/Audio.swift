@@ -73,10 +73,25 @@ struct InputDevice: CustomStringConvertible {
             else { return nil }
             for device in used {
                 ids.insert(device)
-                ids.formUnion(objects(device, kAudioAggregateDevicePropertyActiveSubDeviceList) ?? [])
+                // An aggregate's members must read, or the picture is incomplete.
+                guard let aggregate = isAggregate(device) else { return nil }
+                if aggregate {
+                    guard let inside = objects(device, kAudioAggregateDevicePropertyActiveSubDeviceList) else { return nil }
+                    ids.formUnion(inside)
+                }
             }
         }
         return Set(devices.filter { ids.contains($0.id) }.map(\.uid))
+    }
+
+    /// nil when its class does not read.
+    private static func isAggregate(_ device: AudioObjectID) -> Bool? {
+        var address = AudioObjectPropertyAddress(mSelector: kAudioObjectPropertyClass, mScope: kAudioObjectPropertyScopeGlobal,
+                                                 mElement: kAudioObjectPropertyElementMain)
+        var value = AudioClassID(0)
+        var size = UInt32(MemoryLayout<AudioClassID>.size)
+        guard AudioObjectGetPropertyData(device, &address, 0, nil, &size, &value) == noErr else { return nil }
+        return value == kAudioAggregateDeviceClassID
     }
 
     private static func objects(_ object: AudioObjectID, _ selector: AudioObjectPropertySelector,

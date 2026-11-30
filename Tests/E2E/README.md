@@ -44,9 +44,8 @@ failure, and reported as no longer reproducing once it is fixed.
     it is over.
   - An app the test started that will not quit is killed. A copy you had running is never
     killed; the scenario fails and asks you to end the meeting yourself.
-  - If Zoom says a meeting is already in progress, it is ended only when an earlier run
-    recorded leaving one open (`dist/e2e/zoom-meeting-left-open`); otherwise it may be
-    yours, on another device, and the scenario is skipped.
+  - If Zoom says a meeting is already in progress, the scenario is skipped and asks you to
+    end it: it is never ended from here, as it may be yours, on another device.
 - **Updates** (`update`): a copy of the test build, stamped 99.0.0 and zipped as a release
   is, served from this Mac (`python3 -m http.server` on 127.0.0.1) with a manifest signed by
   a key made for the run. Only an e2e build launched with that feed and key looks anywhere

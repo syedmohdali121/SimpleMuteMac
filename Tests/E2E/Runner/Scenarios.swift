@@ -339,10 +339,6 @@ enum Scenarios {
         c.expect(waitFor(4) { (try? Hook.state().muted) == false && mic.muted == false }, "an unmute inside \(name) did not unmute the microphone")
     }
 
-    /// Present while a test meeting may still be open on Zoom's side: written when one could
-    /// not be left, removed once a meeting starts without a conflict or that one is ended.
-    static let zoomLeftOpen = URL(fileURLWithPath: "dist/e2e/zoom-meeting-left-open")
-
     static func zoom(_ c: Context) throws {
         guard Keys.trusted else { throw Skip(reason: "this terminal needs Accessibility") }
         let zoom = try AXApp.open(c, "Zoom", "us.zoom.xos")
@@ -361,19 +357,15 @@ enum Scenarios {
         start.press()
         started = true
         c.note("Zoom: Start meeting")
-        // A meeting still open on Zoom's side is in the way. Ended only when this harness
-        // knows it left one (`zoomLeftOpen`): otherwise it may be yours, on another device.
+        // A meeting still open on Zoom's side is in the way. Never ended from here: which
+        // meeting it is cannot be checked, and it may be yours, on another device.
         let endOther = { (e: AXApp.Element) in e.role == "AXButton" && (e.title == "End other meeting" || e.label == "End other meeting") }
-        if let other = zoom.await(5, endOther) {
-            guard FileManager.default.fileExists(atPath: zoomLeftOpen.path) else {
-                zoom.find { $0.role == "AXButton" && ($0.title == "Cancel" || $0.label == "Cancel") }?.press()
-                throw Skip(reason: "Zoom says a meeting is already in progress (yours?); end it, then run again")
-            }
-            other.press()
-            c.note("Zoom: ended the test meeting a previous run left open")
+        if zoom.await(5, endOther) != nil {
+            zoom.find { $0.role == "AXButton" && ($0.title == "Cancel" || $0.label == "Cancel") }?.press()
+            started = false
+            throw Skip(reason: "Zoom says a meeting is already in progress: end it in Zoom (a test meeting left open, "
+                       + "or yours), then run again")
         }
-        // Started without a conflict: no meeting of the test's is open any more.
-        try? FileManager.default.removeItem(at: zoomLeftOpen)
         // The preview: camera off, then Start. Zoom skips it when the preview is turned off.
         if let video = zoom.await(15, { $0.role == "AXButton" && $0.label.hasPrefix("Video, turn off") }) {
             video.press()
@@ -389,12 +381,11 @@ enum Scenarios {
             // "Join audio", and SimpleMuteMac does not see it.
             let inMeeting = { muted() != nil || item("Join audio") != nil || item("Join Audio") != nil
                 || (try? Hook.state().platform.contains("Zoom")) != false }
-            let left = zoom.endMeeting(c, "Zoom", platform: "Zoom", inMeeting: inMeeting) {
+            zoom.endMeeting(c, "Zoom", platform: "Zoom", inMeeting: inMeeting) {
                 zoom.activate()
                 item("Close")?.press()
                 zoom.await(5, { $0.identifier == "zm.meeting.leavemeeting.endMeetingButton" })?.press()
             }
-            if !left { FileManager.default.createFile(atPath: zoomLeftOpen.path, contents: nil) }
             zoom.closeDialogs()
         }
         try inMeeting(c, "Zoom", muted: muted) {
