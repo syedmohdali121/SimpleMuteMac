@@ -37,7 +37,9 @@ if [[ "${1:-}" == "--bump" ]]; then
 else
     SIGN_IDENTITY=- ./build.sh
 fi
-if ! codesign -dv dist/SimpleMuteMac.app 2>&1 | grep -q "Signature=adhoc"; then
+# Read whole first: with pipefail, grep -q stopping early can fail codesign with SIGPIPE.
+SIGNATURE="$(codesign -dv dist/SimpleMuteMac.app 2>&1)"
+if [[ "$SIGNATURE" != *"Signature=adhoc"* ]]; then
     echo "❌ dist/SimpleMuteMac.app is not ad-hoc signed; refusing to package it"
     exit 1
 fi
