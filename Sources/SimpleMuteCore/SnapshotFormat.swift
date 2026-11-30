@@ -38,6 +38,31 @@ public enum SnapshotFormat {
         var silent: Bool { mute == true || (volume.map { $0 <= 0.0001 } ?? false) }
     }
 
+    /// One reading, with what makes it trustworthy or not, so every place it is written
+    /// says the same.
+    public struct Reading {
+        public let reason: String
+        public let appMuted: Bool
+        public let devices: [Device]
+        /// Which devices are in use could be read.
+        public let captureKnown: Bool
+        /// A mute, capture or device change came while it was being taken.
+        public let superseded: Bool
+
+        public init(reason: String, appMuted: Bool, devices: [Device], captureKnown: Bool, superseded: Bool) {
+            self.reason = reason
+            self.appMuted = appMuted
+            self.devices = devices
+            self.captureKnown = captureKnown
+            self.superseded = superseded
+        }
+    }
+
+    public static func render(_ reading: Reading, full: Bool) -> String {
+        render(reason: reading.reason + (reading.superseded ? ", superseded by a later change" : ""),
+               appMuted: reading.appMuted, devices: reading.devices, full: full, captureKnown: reading.captureKnown)
+    }
+
     public static let liveWhileMuted = "⚠︎ LIVE WHILE MUTED"
     public static let silentWhileLive = "⚠︎ SILENT WHILE LIVE"
 

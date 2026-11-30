@@ -3,8 +3,10 @@ import Foundation
 /// Takes personal details out of log text before it leaves the Mac.
 ///
 /// - The home folder (which holds the account name) becomes `~`, another one `/Users/…`.
-/// - The account's names (short name, and each word of the full name) become `…` wherever
-///   they stand as a word, in any case: "AirPods de Syed", "syed's iPhone".
+/// - The account's names (the whole short name, digits and all, and each word of the full
+///   name) become `…` wherever they stand as a word, in any case: "AirPods de Syed",
+///   "syed's iPhone". Never a word the log itself uses for a state: a "True" in a full name
+///   must not turn `muted=true` into `muted=…`.
 /// - Capitalised words before 's ("Anne-Marie's AirPods") become "…'s", for a device
 ///   named after someone else.
 /// - Bluetooth addresses, which device IDs carry, become `BT-1`, `BT-2`…, the same alias
@@ -17,11 +19,21 @@ public final class LogRedactor {
     private let names: NSRegularExpression?
     private var addresses: [String: String] = [:]
 
+    /// What the log writes for states and devices, never taken for a name.
+    static let vocabulary: Set<String> = [
+        "true", "false", "nil", "none", "unknown", "live", "mute", "muted", "unmute", "unmuted",
+        "silent", "capturing", "idle", "active", "on", "off", "app", "audio", "input", "output",
+        "device", "devices", "microphone", "default", "volume", "sound", "teams", "zoom", "meet",
+        "whatsapp", "bridge", "snapshot", "baseline", "engine", "capture", "macbook", "pro", "air",
+    ]
+
+    /// `names`: each is matched whole, and so is each of its words; three characters or
+    /// more, as shorter ones are too often ordinary words.
     public init(home: String, names: [String] = []) {
         self.home = home.hasSuffix("/") ? String(home.dropLast()) : home
-        // Words of three letters or more: shorter ones are too often ordinary words.
-        let words = Set(names.flatMap { $0.split(whereSeparator: { !$0.isLetter && $0 != "-" }) }
-            .map(String.init).filter { $0.count >= 3 })
+        let candidates = names + names.flatMap { $0.split(whereSeparator: { !$0.isLetter && !$0.isNumber && $0 != "-" }).map(String.init) }
+        let words = Set(candidates.map { $0.trimmingCharacters(in: .whitespaces) })
+            .filter { $0.count >= 3 && !Self.vocabulary.contains($0.lowercased()) }
             .sorted { $0.count > $1.count }
             .map(NSRegularExpression.escapedPattern(for:))
         self.names = words.isEmpty ? nil : try? NSRegularExpression(

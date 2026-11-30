@@ -54,7 +54,7 @@ enum NativeHostInstaller {
                 try data.write(to: file, options: .atomic)
                 registered.append(browser.name)
             } catch {
-                Log.write("bridge: cannot register with \(browser.name): \(error.localizedDescription)", level: .error)
+                Log.write("bridge: cannot register with \(browser.name): \(error.localizedDescription)", level: .error, console: "the browser bridge could not be registered with a browser")
             }
         }
         Log.write("bridge: host registered with \(registered.isEmpty ? "no browser" : registered.joined(separator: ", "))")
@@ -115,7 +115,7 @@ enum BrowserExtensionFiles {
             Log.write("bridge: browser extension copied to \(folder.path)")
             return true
         } catch {
-            Log.write("bridge: cannot copy the browser extension: \(error.localizedDescription)", level: .error)
+            Log.write("bridge: cannot copy the browser extension: \(error.localizedDescription)", level: .error, console: "the browser extension could not be copied")
             return false
         }
     }

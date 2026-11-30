@@ -19,16 +19,15 @@ extension Scenarios {
 
         // Named as the app names its logs, so they count as its own; `notes.log` does not.
         func owned(_ day: Int) -> URL { dir.appendingPathComponent(String(format: "SimpleMuteMac-2026-01-%02d_00-00-00-1.log", day)) }
+        // A launch in two parts: the first, last written before the span, holds its launch line.
         let seeded = owned(9)
+        let seededPart2 = dir.appendingPathComponent(seeded.deletingPathExtension().lastPathComponent + "-part2.log")
         let foreign = dir.appendingPathComponent("notes.log")
         let work = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("simplemute-e2e-logs-\(getpid())")
-        // Verbose logging is a setting the app under test shares with yours: put back exactly what was there.
-        let verboseUntil = state.raw["verboseUntil"] as? Double ?? 0
+        // Verbose logging under the harness is held in memory by the app, never in your settings.
         defer {
-            try? fm.removeItem(at: seeded)
-            try? fm.removeItem(at: foreign)
-            try? fm.removeItem(at: work)
-            _ = try? Hook.send(["do": "setVerbose", "on": verboseUntil > 0, "until": verboseUntil])
+            for file in [seeded, seededPart2, foreign, work] { try? fm.removeItem(at: file) }
+            _ = try? Hook.send(["do": "setVerbose", "on": false])
         }
 
         // Retention: the folder holds only the file in use, plus what is seeded here.
@@ -79,8 +78,13 @@ extension Scenarios {
         // Export: only the last hour, whole entries, the launch's start as context, redacted.
         let earlier = stamp.string(from: now.addingTimeInterval(-2 * 3600))
         let recent = stamp.string(from: now.addingTimeInterval(-30 * 60))
-        try "\(earlier) ===== e2e seeded launch\n\(recent) e2e: half an hour ago\n    [1] its second line\n"
+        let listing = stamp.string(from: now.addingTimeInterval(-2 * 3600 + 1))
+        let between = stamp.string(from: now.addingTimeInterval(-90 * 60))
+        try "\(earlier) ===== SimpleMuteMac e2e seeded launch\n\(listing) snapshot (launch): e2e seeded listing\n    [1] Mic\n"
             .write(to: seeded, atomically: true, encoding: .utf8)
+        try fm.setAttributes([.modificationDate: now.addingTimeInterval(-2 * 3600)], ofItemAtPath: seeded.path)
+        try "\(between) e2e: part two, before the span\n\(recent) e2e: half an hour ago\n    [1] its second line\n"
+            .write(to: seededPart2, atomically: true, encoding: .utf8)
         let marker = "e2e: export marker \(home)/Library/x, Anne-Marie's AirPods, AirPods de \(NSUserName()), AC-3C-0B-12-34-56"
         _ = try Hook.send(["do": "log", "message": marker])
         _ = try Hook.send(["do": "exportDiagnostics", "window": "lastHour"])
@@ -106,16 +110,19 @@ extension Scenarios {
                  "the marker is missing or not redacted: \(log.split(separator: "\n").first { $0.contains("export marker") } ?? "missing")")
         c.expect(!(log + summary + context).contains(home) && !log.contains("AC-3C"), "the home folder or an address is in the export")
         c.expect(log.contains("e2e: half an hour ago\n    [1] its second line"), "an entry in the window is missing or cut")
-        c.expect(!log.contains("e2e seeded launch") && context.contains("e2e seeded launch"),
-                 "the launch line from before the window is not in context.txt (and only there)")
+        c.expect(!log.contains("e2e seeded launch") && context.contains("===== SimpleMuteMac e2e seeded launch")
+                 && context.contains("e2e seeded listing\n    [1] Mic") && !context.contains("part two"),
+                 "context.txt does not hold the launch line and full listing from the launch's first part: \(context)")
         c.expect(!log.contains("not the app's own file"), "a file the app did not write was exported")
         let first = LogWindow.entries(log).map(\.time).min() ?? .distantPast
         c.expect(first >= now.addingTimeInterval(-3600 - 5), "the export starts before the last hour")
-        c.expect(log.range(of: "^\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}:\\d{2}\\.\\d{3}[+-]\\d{2}:\\d{2} ", options: .regularExpression) != nil,
-                 "log lines carry no UTC offset")
-        c.expect(summary.contains("Covers: Last hour") && summary.contains("snapshot (for this export)"), "the summary is incomplete")
-        state = try c.state
-        c.expect(state.verbose == false, "verbose logging is still on after the test switched it off")
+        // On a line the app wrote, not one this test did.
+        let written = log.split(separator: "\n").first { $0.contains("e2e: export marker") } ?? ""
+        c.expect(written.range(of: "^\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}:\\d{2}\\.\\d{3}[+-]\\d{2}:\\d{2} ", options: .regularExpression) != nil,
+                 "the app's log lines carry no UTC offset: \(written)")
+        c.expect(log.contains("snapshot (diagnostics)"), "the export's own reading is not in log.txt")
+        c.expect(summary.contains("Asked for: Last hour") && summary.contains("Found: ")
+                 && summary.contains("snapshot (diagnostics)"), "the summary is incomplete")
         c.note("export: \(LogWindow.entries(log).count) entries, \(log.utf8.count / 1024) KB; context \(LogWindow.entries(context).count)")
     }
 

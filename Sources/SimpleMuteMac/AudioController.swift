@@ -495,7 +495,7 @@ final class AudioController: AudioBackend {
             let name = self.cache[id]?.name ?? "#\(id)"
             guard strikes <= 5 else {
                 // The one way this guard can leave a microphone open behind a red icon.
-                Log.write("⚠︎ volume guard: \(name) keeps rising (\(value)), GIVING UP — device is live", level: .error)
+                Log.write("⚠︎ volume guard: \(name) keeps rising (\(value)), GIVING UP — device is live", level: .error, console: "volume guard gave up: a device keeps raising its level")
                 self.stopVolumeGuard(id)
                 return
             }
@@ -572,6 +572,7 @@ final class AudioController: AudioBackend {
         }
         guard !saved.isEmpty else { return }
         let activityKnown = !activityReadFailed && !enumerationFailed
+        snapshotEpoch += 1
         if engine.restore(from: saved, activityKnown: activityKnown) {
             // Kept only for not knowing whether a call is on: once idle is confirmed, the
             // mute goes as it would have.
@@ -784,7 +785,9 @@ final class AudioController: AudioBackend {
     }
 
     private func reconcileDevices() {
+        let before = Self.topology(order.compactMap { cache[$0] })
         refreshCache()
+        if Self.topology(order.compactMap { cache[$0] }) != before { snapshotEpoch += 1 }
         Log.write("device list: \(order.compactMap { cache[$0]?.name })")
         // A device plugged in while muted must be muted too, or it hands back a
         // live microphone the user believes is off.
@@ -832,7 +835,7 @@ final class AudioController: AudioBackend {
             self?.refreshProcessListeners()
             self?.processInputChanged()
         } == noErr
-        if !processListWatched { Log.write("capture: the audio process list cannot be listened to, playback filter off", level: .error) }
+        if !processListWatched { Log.write("capture: the audio process list cannot be listened to, playback filter off", level: .error, console: "the audio process list cannot be listened to") }
         refreshProcessListeners()
     }
 
@@ -993,8 +996,10 @@ final class AudioController: AudioBackend {
     /// happen elsewhere so a slow Bluetooth device never lands on the keypress. `done`
     /// runs on the main thread once the line is queued for the log.
     func logSnapshot(_ reason: String, after delay: TimeInterval = 0, full: Bool = false,
-                     onlyIfChanged: Bool = false, done: (([SnapshotFormat.Device]) -> Void)? = nil) {
+                     onlyIfChanged: Bool = false, done: ((SnapshotFormat.Reading) -> Void)? = nil) {
         let devices = order.compactMap { cache[$0] }
+        // Whether the set of devices changed needs no reading of them.
+        if onlyIfChanged, done == nil, Self.topology(devices) == lastSnapshotSignature { return }
         let capturing = capturingDevices
         let captureKnown = !activityReadFailed && !enumerationFailed
         let muted = engine.isMuted
@@ -1014,21 +1019,34 @@ final class AudioController: AudioBackend {
             }
             DispatchQueue.main.async {
                 guard let self else { return }
-                let superseded = self.snapshotEpoch != epoch
+                let reading = SnapshotFormat.Reading(reason: reason, appMuted: muted, devices: read,
+                                                     captureKnown: captureKnown, superseded: self.snapshotEpoch != epoch)
                 let signature = SnapshotFormat.signature(read)
                 let warning = SnapshotFormat.hasWarning(read, appMuted: muted)
                 let changed = signature != self.lastSnapshotSignature
-                self.lastSnapshotSignature = signature
+                // An overtaken reading may hold devices already gone: it does not set what
+                // the next one is compared with.
+                if !reading.superseded { self.lastSnapshotSignature = signature }
                 if !onlyIfChanged || changed || warning {
-                    let line = SnapshotFormat.render(reason: reason + (superseded ? ", superseded by a later change" : ""),
-                                                     appMuted: muted, devices: read,
-                                                     full: full || verbose || warning || changed,
-                                                     captureKnown: captureKnown)
-                    Log.write(line, level: warning && !superseded ? .error : .info)
+                    let line = SnapshotFormat.render(reading, full: full || verbose || warning || changed)
+                    if warning && !reading.superseded {
+                        Log.write(line, level: .error, console: "a microphone does not match the app's mute")
+                    } else {
+                        Log.write(line)
+                    }
                 }
-                done?(read)
+                done?(reading)
             }
         }
+    }
+
+    /// The same as `SnapshotFormat.signature`, from the cache, without reading a device.
+    private static func topology(_ devices: [CachedDevice]) -> String {
+        SnapshotFormat.signature(devices.map {
+            SnapshotFormat.Device(id: $0.info.id, name: $0.name, uid: $0.info.uid, mute: nil, volume: nil,
+                                  muteSettable: $0.info.muteSettable, volumeWritable: $0.info.hasWritableVolume,
+                                  capturing: false, ignoresWrites: false, hasBaseline: false)
+        })
     }
 
     /// nil when the HAL did not answer.

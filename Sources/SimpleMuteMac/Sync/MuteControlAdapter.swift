@@ -283,7 +283,7 @@ final class MuteControlAdapter: MeetingSyncAdapter {
                 Log.write("\(log): shows \"\(label)\", already \(Self.state(teamsMuted)), not pressed")
             }
         case .gaveUp(let target):
-            Log.write("\(log): ⚠︎ still shows \"\(label)\" after \(TeamsSync.maxPresses) presses, giving up", level: .error)
+            Log.write("\(log): ⚠︎ still shows \"\(label)\" after \(TeamsSync.maxPresses) presses, giving up", level: .error, console: "a meeting app did not follow the mute, gave up")
             DispatchQueue.main.async { [weak self] in self?.onGaveUp?(target) }
         case .press:
             if request.presses > 0 {
@@ -308,7 +308,7 @@ final class MuteControlAdapter: MeetingSyncAdapter {
         if result == .success {
             Log.write("\(log): pressed \"\(label)\"" + (background ? " with \(name) in the background" : ""))
         } else {
-            Log.write("\(log): press on \"\(label)\" FAILED (AXError \(result.rawValue))", level: .error)
+            Log.write("\(log): press on \"\(label)\" FAILED (AXError \(result.rawValue))", level: .error, console: "pressing a meeting app's mute button failed")
             cachedButton = nil
         }
         // Whether Teams followed is read once the label has had time to flip, and the

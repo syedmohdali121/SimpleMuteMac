@@ -99,9 +99,24 @@ enum Settings {
 
     /// When verbose logging switches itself off; nil when it is off.
     static var verboseLoggingUntil: Date? {
-        get { (UserDefaults.standard.object(forKey: "verboseLoggingUntil") as? Date).flatMap { $0 > Date() ? $0 : nil } }
-        set { UserDefaults.standard.set(newValue, forKey: "verboseLoggingUntil") }
+        get {
+            #if E2E
+            // Under the harness, held only in memory: the copy under test shares your settings,
+            // and a run cut short must not leave yours changed.
+            if TestHook.isActive { return e2eVerboseUntil.flatMap { $0 > Date() ? $0 : nil } }
+            #endif
+            return (UserDefaults.standard.object(forKey: "verboseLoggingUntil") as? Date).flatMap { $0 > Date() ? $0 : nil }
+        }
+        set {
+            #if E2E
+            if TestHook.isActive { e2eVerboseUntil = newValue; return }
+            #endif
+            UserDefaults.standard.set(newValue, forKey: "verboseLoggingUntil")
+        }
     }
+    #if E2E
+    private static var e2eVerboseUntil: Date?
+    #endif
 
     /// When a check last found nothing newer.
     static var lastUpdateCheck: Date? {

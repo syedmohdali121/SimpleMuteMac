@@ -46,15 +46,26 @@ public enum LogWindow {
         return all.enumerated().sorted { ($0.element.time, $0.offset) < ($1.element.time, $1.offset) }.map(\.element)
     }
 
-    /// What runs of a launch's log to keep with an export that starts at `from`: its first
-    /// entry (the launch line, with the version and settings) and the last snapshot that
-    /// listed every device, when they are from before the window and the launch has
-    /// entries in it. A call that began before the window still has its starting point.
+    /// The line every launch starts its log with.
+    public static let launchMarker = "===== SimpleMuteMac"
+
+    /// What of a launch's log, from before an export that starts at `from`, to keep with it:
+    /// the launch line (version and settings) of the launch that was running when the
+    /// window opened, and its last snapshot listing every device. A call that began before
+    /// the window still has its starting point. `text` is everything kept of the launch, all
+    /// its parts; an older file can hold several launches, and the last one before `from`
+    /// is the one. A launch line no longer kept is said to be missing, never guessed.
     public static func context(_ text: String, before from: Date, timeZone: TimeZone = .current) -> [Entry] {
         let all = entries(text, timeZone: timeZone)
-        guard let first = all.first, first.time < from, all.contains(where: { $0.time >= from }) else { return [] }
-        let full = all.last { $0.time < from && $0.text.contains("snapshot (") && $0.text.contains("\n") }
-        return [first] + (full.map { $0 == first ? [] : [$0] } ?? [])
+        guard all.contains(where: { $0.time >= from }) else { return [] }
+        let before = all.filter { $0.time < from }
+        guard let first = before.first else { return [] }
+        let launch = before.lastIndex { $0.text.contains(launchMarker) }
+        let since = launch.map { Array(before[$0...]) } ?? before
+        let full = since.last { $0.text.contains("snapshot (") && $0.text.contains("\n") }
+        var out = [launch.map { before[$0] } ?? Entry(time: first.time, text: "(the start of this launch is no longer kept)")]
+        if let full, full != out[0] { out.append(full) }
+        return out
     }
 
     /// The time a line starts with, read by hand: this runs over megabytes of text.

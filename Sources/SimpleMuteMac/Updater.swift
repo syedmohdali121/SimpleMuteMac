@@ -541,7 +541,7 @@ final class Updater: @unchecked Sendable {
     }
 
     private func installFailed(_ message: String) -> String {
-        Log.write("updates: install failed: \(message)", level: .error)
+        Log.write("updates: install failed: \(message)", level: .error, console: "an update could not be installed")
         phase = .failed(message)
         schedule()
         return message

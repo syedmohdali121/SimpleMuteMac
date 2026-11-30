@@ -127,7 +127,7 @@ final class BrowserSyncAdapter: MeetingSyncAdapter {
             guard let flight = inFlight, flight.tab == key, flight.request == request, result != .superseded else { return }
             inFlight = nil
             if result == .gaveUp, flight.serial == serial {
-                Log.write("meet: ⚠︎ tab \(tab) would not \(flight.muted ? "mute" : "unmute"), giving up", level: .error)
+                Log.write("meet: ⚠︎ tab \(tab) would not \(flight.muted ? "mute" : "unmute"), giving up", level: .error, console: "a Meet tab would not follow the mute")
                 onGaveUp?(flight.muted)
             }
         case .checked(let id, let tab, let reading):

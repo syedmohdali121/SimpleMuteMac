@@ -20,7 +20,7 @@ enum Log {
         /// Written only while verbose logging is on.
         case debug
         case info
-        /// Also sent to the system log.
+        /// Also sent to the system log, as the fixed `console` text given with it.
         case error
     }
 
@@ -43,12 +43,14 @@ enum Log {
     }
 
     /// The app's own log files in the folder, never a symlink or anything else put there.
-    static func ownFiles(keys: [URLResourceKey] = []) -> [URL] {
+    /// Throws when the folder cannot be listed, so an export can say so.
+    static func ownFiles(keys: [URLResourceKey] = []) throws -> [URL] {
         let all = keys + [.isRegularFileKey, .isSymbolicLinkKey]
-        let urls = (try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: all)) ?? []
+        let urls = try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: all)
         return urls.filter { url in
-            guard LogFiles.parse(url.lastPathComponent) != nil,
-                  let values = try? url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey]) else { return false }
+            guard LogFiles.parse(url.lastPathComponent) != nil else { return false }
+            // Unknown kind: kept, so reading it either works or is reported.
+            guard let values = try? url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey]) else { return true }
             return values.isRegularFile == true && values.isSymbolicLink != true
         }
     }
@@ -58,8 +60,6 @@ enum Log {
 
     private static let queue = DispatchQueue(label: "io.github.syedmohdali121.simplemutemac.log", qos: .utility)
     private static let system = Logger(subsystem: Bundle.main.bundleIdentifier ?? "SimpleMuteMac", category: "app")
-    /// For what goes to the system log. Queue confined.
-    private static let systemRedactor = makeRedactor()
     /// `SimpleMuteMac-2026-11-30_20-05-11-4242`: when this launch started, and its pid.
     private static let launch: String = {
         let formatter = DateFormatter()
@@ -87,15 +87,14 @@ enum Log {
         return formatter
     }()
 
-    static func write(_ message: String, level: Level = .info) {
+    /// `console`: for an error, what the system log gets instead of the message. Fixed
+    /// text, never a device name, a path or an error's own wording: Console is not covered by
+    /// the review a report gets before it is posted. The details stay in the file.
+    static func write(_ message: String, level: Level = .info, console: StaticString = "an error, see the app's log") {
         let now = Date()
         queue.async {
             if level == .debug && !verbose { return }
-            if level == .error {
-                // The first line only: a snapshot's device list stays in the file.
-                let first = message.split(separator: "\n", maxSplits: 1).first.map(String.init) ?? ""
-                system.error("\(systemRedactor.redact(first), privacy: .public)")
-            }
+            if level == .error { system.error("\(console.description, privacy: .public)") }
             let line = clock.string(from: now) + " " + message + "\n"
             append(Data(line.utf8))
         }
@@ -170,7 +169,7 @@ enum Log {
 
     private static func pruneNow() {
         let keys: [URLResourceKey] = [.fileSizeKey, .contentModificationDateKey]
-        let files: [LogRetention.File] = ownFiles(keys: keys).compactMap { url in
+        let files: [LogRetention.File] = ((try? ownFiles(keys: keys)) ?? []).compactMap { url in
             guard let values = try? url.resourceValues(forKeys: Set(keys)) else { return nil }
             return LogRetention.File(name: url.lastPathComponent, size: UInt64(values.fileSize ?? 0),
                                      modified: values.contentModificationDate ?? .distantPast)

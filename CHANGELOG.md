@@ -22,11 +22,11 @@ TuanBT; its earlier history is in that repository.
 - **Verbose logging** in Settings › Troubleshooting: lists every input device after each
   change, for reproducing a problem. It switches itself off after a day.
 - Errors (a mute that would not hold, a shortcut that could not be registered, a meeting
-  app that would not follow) also go to the macOS system log, so they show in Console,
-  one line each, with the same details taken out.
+  app that would not follow) also go to the macOS system log, so they show in Console, as a
+  fixed description without device names or paths; the details stay in the log file.
 
 ### Changed
-- One log file per launch in `~/Library/Logs/SimpleMuteMac`. Files older than a week go,
+- One log file per launch in `~/Library/Logs/SimpleMuteMac`. Files last written over a week ago go,
   and the oldest go once they pass 20 MB together; a launch that runs for weeks moves to a
   new file every 5 MB. The old `SimpleMuteMac.log` files age out the same way.
 - After a press, the log has one line about the microphones in use instead of every
@@ -35,7 +35,8 @@ TuanBT; its earlier history is in that repository.
   one does not match the app (⚠︎). A reading overtaken by a quick mute and unmute says so.
 - Log lines carry their UTC offset, so an export stays in order when clocks change.
 - Internal timing lines (`persist`, `sound: queued`) are written only with verbose logging.
-- The end-to-end tests log to `dist/e2e/logs/`, no longer into your own logs.
+- The end-to-end tests log to `dist/e2e/logs/`, no longer into your own logs, and their
+  verbose logging switch no longer touches yours.
 
 ## [0.8.0] - 2026-11-30
 

@@ -27,15 +27,13 @@ enum Diagnostics {
         init(_ message: String) { errorDescription = message }
     }
 
-    /// Builds the zip off the main thread; `completion` runs on the main thread. `devices`
-    /// is the reading taken for this export, already in the log.
-    static func export(window: DiagnosticsWindow, summary: String, devices: [SnapshotFormat.Device],
-                       appMuted: Bool, completion: @escaping (Result<Report, Error>) -> Void) {
-        let now = Date()
+    /// Builds the zip off the main thread; `completion` runs on the main thread. `start` was
+    /// fixed when it was asked for; `reading` is the one taken for this export, already in
+    /// the log, or nil if it did not come in time.
+    static func export(window: DiagnosticsWindow, start: Date, summary: String, reading: SnapshotFormat.Reading?,
+                       completion: @escaping (Result<Report, Error>) -> Void) {
         DispatchQueue.global(qos: .userInitiated).async {
-            let result = Result {
-                try build(window: window, summary: summary, devices: devices, appMuted: appMuted, now: now)
-            }
+            let result = Result { try build(window: window, start: start, summary: summary, reading: reading) }
             DispatchQueue.main.async { completion(result) }
         }
     }
@@ -69,49 +67,64 @@ enum Diagnostics {
         return components.url ?? AppInfo.newIssue
     }
 
-    /// `UTC+05:30`: the offset, not the zone's name, which says where you live.
-    static func utcOffset(at date: Date = Date()) -> String {
+    /// `2026-11-30 20:42 UTC+05:30`: local time with its own offset, not the zone's name,
+    /// which says where you live. Each time its own: the two ends of an hour can differ.
+    static func stamp(_ date: Date) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "yyyy-MM-dd HH:mm"
         let seconds = TimeZone.current.secondsFromGMT(for: date)
-        return String(format: "UTC%@%02d:%02d", seconds < 0 ? "-" : "+", abs(seconds) / 3600, abs(seconds) % 3600 / 60)
+        return formatter.string(from: date)
+            + String(format: " UTC%@%02d:%02d", seconds < 0 ? "-" : "+", abs(seconds) / 3600, abs(seconds) % 3600 / 60)
     }
 
-    private static func build(window: DiagnosticsWindow, summary: String, devices: [SnapshotFormat.Device],
-                              appMuted: Bool, now: Date) throws -> Report {
+    private static func build(window: DiagnosticsWindow, start: Date, summary: String,
+                              reading: SnapshotFormat.Reading?) throws -> Report {
         Log.flush()
+        // A second on: a line is stamped to the millisecond, rounded, and the reading's own
+        // line can carry a time just after this moment.
+        let end = Date().addingTimeInterval(1)
         let manager = FileManager.default
-        let start = window.start(now: now)
+        var problems: [String] = []
         let keys: [URLResourceKey] = [.contentModificationDateKey]
-        // A file last written before the window began has nothing in it.
-        let files = Log.ownFiles(keys: keys).filter {
-            ((try? $0.resourceValues(forKeys: Set(keys)))?.contentModificationDate ?? .distantFuture) >= start
+        let files: [URL]
+        do { files = try Log.ownFiles(keys: keys) } catch {
+            files = []
+            problems.append("the logs folder could not be listed: \(error.localizedDescription)")
         }
-        // The parts of a launch together, in order, so its context is found in its first part.
-        var launches: [String: [(part: Int, text: String)]] = [:]
-        var unreadable: [String] = []
+        // Every part of a launch together, in order: an earlier part, last written before the
+        // span, still holds the launch line the context needs.
+        var launches: [String: [(part: Int, url: URL)]] = [:]
         for file in files {
             guard let name = LogFiles.parse(file.lastPathComponent) else { continue }
-            do {
-                let text = String(decoding: try Data(contentsOf: file), as: UTF8.self)
-                launches[name.launch, default: []].append((name.part, text))
-            } catch {
-                unreadable.append("\(file.lastPathComponent): \(error.localizedDescription)")
-            }
+            launches[name.launch, default: []].append((name.part, file))
         }
-        let texts = launches.values.map { $0.sorted { $0.part < $1.part }.map(\.text).joined(separator: "\n") }
-        let entries = LogWindow.cut(texts, from: start, to: now)
+        var texts: [String] = []
+        for parts in launches.values {
+            // A launch none of whose files was written in the span has nothing in it.
+            let recent = parts.contains {
+                ((try? $0.url.resourceValues(forKeys: Set(keys)))?.contentModificationDate ?? .distantFuture) >= start
+            }
+            guard recent else { continue }
+            var text: [String] = []
+            for part in parts.sorted(by: { $0.part < $1.part }) {
+                do { text.append(String(decoding: try Data(contentsOf: part.url), as: UTF8.self)) } catch {
+                    problems.append("\(part.url.lastPathComponent) could not be read: \(error.localizedDescription)")
+                }
+            }
+            texts.append(text.joined(separator: "\n"))
+        }
+        let entries = LogWindow.cut(texts, from: start, to: end)
         let context = texts.flatMap { LogWindow.context($0, before: start) }.sorted { $0.time < $1.time }
 
-        let stamp = DateFormatter()
-        stamp.locale = Locale(identifier: "en_US_POSIX")
-        stamp.dateFormat = "yyyy-MM-dd HH:mm"
-        let from = window == .everything ? (entries.first?.time ?? now) : start
-        let coverage = "\(stamp.string(from: from)) to \(stamp.string(from: now)) (\(utcOffset(at: now))), "
-            + "\(entries.count) entries"
-        var header = "Covers: \(window.title), \(coverage)\n"
-        if !unreadable.isEmpty {
-            header += "Could not be read, so not included:\n" + unreadable.map { "  \($0)\n" }.joined()
-        }
-        let reading = "Input devices, read for this export:\n" + SnapshotFormat.render(reason: "for this export", appMuted: appMuted, devices: devices, full: true)
+        let asked = window == .everything ? "everything kept" : "\(stamp(start)) to \(stamp(end))"
+        let found = entries.first.map { "\(entries.count) entries, \(stamp($0.time)) to \(stamp(entries.last!.time))" }
+            ?? "no entries"
+        var header = "Asked for: \(window.title), \(asked)\nFound: \(found)\n"
+        if !context.isEmpty { header += "Context from before the span: context.txt\n" }
+        if !problems.isEmpty { header += "Not included:\n" + problems.map { "  \($0)\n" }.joined() }
+        let devices = reading.map { "Input devices, read for this export:\n" + SnapshotFormat.render($0, full: true) }
+            ?? "Input devices: no reading came within 5 s, which may itself be the problem."
         let log = entries.isEmpty
             ? "Nothing was logged in this span.\n"
             : entries.map(\.text).joined(separator: "\n") + "\n"
@@ -120,7 +133,7 @@ enum Diagnostics {
             let f = DateFormatter()
             f.locale = Locale(identifier: "en_US_POSIX")
             f.dateFormat = "yyyy-MM-dd-HHmmss"
-            return f.string(from: now)
+            return f.string(from: Date())
         }()
         let staging = manager.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         let folder = staging.appendingPathComponent(name, isDirectory: true)
@@ -130,10 +143,11 @@ enum Diagnostics {
         func save(_ text: String, _ file: String) throws {
             try redactor.redact(text).write(to: folder.appendingPathComponent(file), atomically: true, encoding: .utf8)
         }
-        try save(header + "\n" + summary + "\n" + reading + "\n", "summary.txt")
+        try save(header + "\n" + summary + "\n" + devices + "\n", "summary.txt")
         try save(log, "log.txt")
         if !context.isEmpty {
-            try save("From before the span: each launch's first line, and its last listing of every device.\n\n"
+            try save("From before the span: the launch line of each launch running when it began, and its "
+                     + "last listing of every device.\n\n"
                      + context.map(\.text).joined(separator: "\n") + "\n", "context.txt")
         }
 
@@ -151,7 +165,7 @@ enum Diagnostics {
             throw Failure("The diagnostics could not be zipped (ditto exited with \(ditto.terminationStatus)).")
         }
         pruneReports()
-        return Report(zip: zip, coverage: coverage)
+        return Report(zip: zip, coverage: "\(window.title): \(found)")
     }
 
     private static func pruneReports() {

@@ -116,7 +116,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         HotKeyManager.shared.onTrigger = { [weak self] in self?.shortcutPressed() }
         HotKeyManager.shared.onRelease = { [weak self] in self?.shortcutReleased() }
         shortcutRegistered = HotKeyManager.shared.register(shortcut)
-        if !shortcutRegistered { Log.write("⚠︎ shortcut \(shortcut.displayString) could not be registered", level: .error) }
+        if !shortcutRegistered { Log.write("⚠︎ shortcut \(shortcut.displayString) could not be registered", level: .error, console: "the shortcut could not be registered") }
         configureSingleKey()
         // Granting Input Monitoring in System Settings and coming back should take
         // effect without a restart, where macOS allows it.
@@ -533,7 +533,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let applied = audio.setMuted(target)
         sync.tell(target, command)
         let t3 = DispatchTime.now().uptimeNanoseconds
-        if !applied { Log.write("⚠︎ no device accepted the \(target ? "mute" : "unmute")", level: .error) }
+        if !applied { Log.write("⚠︎ no device accepted the \(target ? "mute" : "unmute")", level: .error, console: "no device accepted a mute change") }
 
         if target { feedback.play(applied ? .mute : .error) }
         if !applied && !target { feedback.play(.error) }
@@ -723,7 +723,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             case nil:
                 // Unmuting is only safe on a confirmed idle. Keep the mute and look
                 // again, less often each time; nothing else needs to wait for it.
-                Log.write("⚠︎ could not confirm the microphone is idle, keeping the mute", level: .error)
+                Log.write("⚠︎ could not confirm the microphone is idle, keeping the mute", level: .error, console: "could not confirm the microphone is idle, keeping the mute")
                 self.endCallWatch()
                 return self.armCallEnd(token: token, clear: clear, after: min(delay * 2, 60))
             case false?:
@@ -750,7 +750,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if self.audio.isMuted {
                 Timing.note("microphone idle, clearing the mute")
                 // Nothing is listening, so there is no tone: nobody can be heard either way.
-                if !self.audio.setMuted(false) { Log.write("⚠︎ could not clear the mute after the call", level: .error) }
+                if !self.audio.setMuted(false) { Log.write("⚠︎ could not clear the mute after the call", level: .error, console: "could not clear the mute after a call") }
             }
             // Clearing restores each device to how it was before this app muted it, so a
             // device muted beforehand stays muted. The icon stays up to say so.
@@ -1222,8 +1222,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     // MARK: - Logging and reports
 
-    private func setVerboseLogging(_ on: Bool, until: Date? = nil) {
-        Settings.verboseLoggingUntil = on ? until ?? Date().addingTimeInterval(Settings.verboseLoggingSpan) : nil
+    private func setVerboseLogging(_ on: Bool) {
+        Settings.verboseLoggingUntil = on ? Date().addingTimeInterval(Settings.verboseLoggingSpan) : nil
         Log.write("logging: verbose " + (on ? "on for \(Int(Settings.verboseLoggingSpan / 3600)) hours" : "off"))
         applyVerboseLogging()
         if on { audio.logSnapshot("verbose logging on", full: true) }
@@ -1246,20 +1246,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     /// A fresh reading of every device, into the log and the summary, then the zip of
-    /// the span asked for, once that reading is in the log.
+    /// the span asked for, once that reading is in the log. The span is fixed at the click.
+    /// The reading is waited for 5 s at most: a device that does not answer is likely the
+    /// problem being reported, and must not keep the rest of the evidence from being saved.
     private func reportProblem(_ window: DiagnosticsWindow, done: @escaping (Result<Diagnostics.Report, Error>) -> Void) {
+        let start = window.start(now: Date())
         Log.write("diagnostics: exporting \(window.rawValue)")
         let summary = diagnosticsSummary()
-        let muted = audio.isMuted
-        audio.logSnapshot("diagnostics", full: true) { devices in
-            Diagnostics.export(window: window, summary: summary, devices: devices, appMuted: muted) { result in
+        var sent = false
+        let export = { (reading: SnapshotFormat.Reading?) in
+            guard !sent else { return }
+            sent = true
+            if reading == nil { Log.write("diagnostics: no device reading within 5 s, saving without it") }
+            Diagnostics.export(window: window, start: start, summary: summary, reading: reading) { result in
                 switch result {
                 case .success(let report): Log.write("diagnostics: saved \(report.zip.lastPathComponent)")
-                case .failure(let error): Log.write("diagnostics: \(error.localizedDescription)", level: .error)
+                case .failure(let error):
+                    Log.write("diagnostics: \(error.localizedDescription)", level: .error, console: "diagnostics could not be saved")
                 }
                 done(result)
             }
         }
+        audio.logSnapshot("diagnostics", full: true) { export($0) }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 5) { export(nil) }
     }
 
     /// What the app and this Mac are set up as, for the top of a report. Nothing here
@@ -1289,7 +1298,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             "Accessibility: \(AX.isTrusted ? "allowed" : "not allowed")",
             "Input Monitoring: \(SingleKeyMonitor.hasPermission ? "allowed" : "not allowed")",
             "",
-            "App muted: \(audio.isMuted), leftover mute: \(audio.hasLeftoverMute), microphone in use: \(audio.isInputActive)",
+            // Nothing that reads a device here (a leftover mute does): the export's own reading has it.
+            "App muted: \(audio.isMuted), microphone in use: \(audio.isInputActive)",
             "Meeting apps:",
         ]
         for app in sync.status {
@@ -1482,9 +1492,7 @@ extension AppDelegate {
             let simulation = (command["fail"] as? String).flatMap(Updater.Simulation.init(rawValue:))
             updater.install(simulating: simulation) { [weak self] problem in self?.lastInstallProblem = problem ?? "" }
         case "setVerbose":
-            // `until` (seconds since 1970) puts back exactly what the harness found.
-            let until = (command["until"] as? Double).map { Date(timeIntervalSince1970: $0) }
-            setVerboseLogging(command["on"] as? Bool ?? false, until: until)
+            setVerboseLogging(command["on"] as? Bool ?? false)
         case "log":
             // The harness writes a line as the app would, for the export to find.
             Log.write(command["message"] as? String ?? "")
@@ -1532,7 +1540,6 @@ extension AppDelegate {
             "updatedFrom": updated?.from ?? "", "installProblem": lastInstallProblem,
             "logFile": Log.current.path, "lastExport": lastExport,
             "verbose": Settings.verboseLoggingUntil != nil,
-            "verboseUntil": Settings.verboseLoggingUntil?.timeIntervalSince1970 ?? 0,
         ]
     }
 }

@@ -70,6 +70,9 @@ final class LoggingTests: XCTestCase {
 
     func testContextIsTheLaunchLineAndLastFullListingBeforeTheWindow() {
         let text = """
+            2026-11-30 08:00:00.000 ===== SimpleMuteMac 0.8.0, an earlier launch in an old file
+            2026-11-30 08:00:01.000 snapshot (launch): of the earlier launch
+                [9] Old
             2026-11-30 09:00:00.000 ===== SimpleMuteMac 0.9.0
             2026-11-30 09:00:01.000 snapshot (launch): app muted=false
                 [1] Mic
@@ -80,6 +83,12 @@ final class LoggingTests: XCTestCase {
         XCTAssertEqual(context.map(\.time), [date("2026-11-30 09:00:00.000"), date("2026-11-30 09:00:01.000")])
         XCTAssertEqual(LogWindow.context(text, before: date("2026-11-30 11:00:00.000"), timeZone: utc), [],
                        "a launch with nothing in the window adds no context")
+    }
+
+    func testAMissingLaunchLineIsSaidNotGuessed() {
+        let text = "2026-11-30 09:30:00.000 press\n2026-11-30 10:30:00.000 press"
+        let context = LogWindow.context(text, before: date("2026-11-30 10:00:00.000"), timeZone: utc)
+        XCTAssertEqual(context.map(\.text), ["(the start of this launch is no longer kept)"])
     }
 
     func testEntriesKeepTheirIndentedLinesAndDropAHeadlessStart() {
@@ -142,6 +151,10 @@ final class LoggingTests: XCTestCase {
     func testRedactsTheAccountsNamesInAnyFormAndAliasesBluetoothAddresses() {
         let r = LogRedactor(home: "/Users/syedali", names: ["Syed Ali", "syedali", "Al"])
         XCTAssertEqual(r.redact("AirPods de Syed, syed's iPhone, SYEDALI, Alias"), "AirPods de …, …'s iPhone, …, Alias")
+        let digits = LogRedactor(home: "/Users/alice21", names: ["Mike True", "alice21"])
+        XCTAssertEqual(digits.redact("AirPods de alice21, Mike's Mic: app muted=true, capturing=true"),
+                       "AirPods de …, …'s Mic: app muted=true, capturing=true",
+                       "the whole short name with its digits; never a state word")
         XCTAssertEqual(r.redact("uid=AC-3C-0B-12-34-56:input and ac:3c:0b:12:34:56, 11-22-33-44-55-66"),
                        "uid=BT-1:input and BT-1, BT-2")
         XCTAssertEqual(r.redact("again AC-3C-0B-12-34-56"), "again BT-1", "the same alias throughout")
@@ -162,6 +175,14 @@ final class LoggingTests: XCTestCase {
         XCTAssertEqual(line, "snapshot (after mute): app muted=true, capturing=true; in use: [1] Mic 1 mute=true volume=1.000 has-baseline")
         let idle = SnapshotFormat.render(reason: "after mute", appMuted: true, devices: [devices[1]], full: false)
         XCTAssertEqual(idle, "snapshot (after mute): app muted=true, capturing=false; no microphone in use")
+    }
+
+    func testAReadingCarriesItsLabelsWhereverItIsWritten() {
+        let reading = SnapshotFormat.Reading(reason: "diagnostics", appMuted: true,
+                                             devices: [device(1, capturing: false, mute: true)],
+                                             captureKnown: false, superseded: true)
+        XCTAssertEqual(SnapshotFormat.render(reading, full: false).split(separator: "\n").first,
+                       "snapshot (diagnostics, superseded by a later change): app muted=true, capturing=unknown")
     }
 
     func testUnknownCaptureListsEveryDeviceRatherThanClaimingNone() {

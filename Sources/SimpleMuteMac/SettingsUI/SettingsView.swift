@@ -634,7 +634,8 @@ struct TroubleshootingPane: View {
                 }
                 SettingRow(title: "Log files",
                            caption: (Log.directory.path as NSString).abbreviatingWithTildeInPath,
-                           info: "One file per launch, kept for a week (20 MB at most).") {
+                           info: "One file per launch. Each goes a week after it was last written, "
+                               + "and the oldest go once they pass 20 MB together.") {
                     Button("Show in Finder") { model.showLog() }
                 }
             } header: {
