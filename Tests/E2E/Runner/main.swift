@@ -6,7 +6,10 @@ import Foundation
 let args = Array(CommandLine.arguments.dropFirst())
 let quick = args.contains("--quick")
 let keepApp = args.contains("--keep-app")
-let names = args.filter { !$0.hasPrefix("--") }
+// Scenario names: every word that is not an option, nor the path given to --app.
+let names = args.enumerated().filter { index, arg in
+    !arg.hasPrefix("--") && (index == 0 || args[index - 1] != "--app")
+}.map(\.element)
 
 // Run by ./e2e.sh before it quits SimpleMuteMac: quitting unmutes, so never mid-call.
 if args.contains("--preflight") {
@@ -60,7 +63,8 @@ for scenario in chosen {
         context.note((known.reproduced ? "known issue, still there: " : "no longer reproduces: ") + known.what)
         if !context.failures.isEmpty { status = "✖"; failed += 1 }
     } catch let skip as Skip {
-        status = "–"; skipped += 1
+        // A failure recorded before the scenario had to stop is still a failure.
+        if context.failures.isEmpty { status = "–"; skipped += 1 } else { status = "✖"; failed += 1 }
         context.note("skipped: \(skip.reason)")
     } catch {
         status = "✖"; failed += 1

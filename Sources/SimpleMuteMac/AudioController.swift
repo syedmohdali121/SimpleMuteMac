@@ -93,6 +93,7 @@ final class AudioController: AudioBackend {
     /// recording starting on a device already playing could go unheard, so the playback
     /// filter stays off.
     private var processWatchComplete = false
+    private var processListWatched = false
     #if E2E
     /// Listener callbacks by kind, for the e2e harness's idle check.
     private(set) var wakeups: [String: Int] = [:]
@@ -807,11 +808,16 @@ final class AudioController: AudioBackend {
         var address = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyProcessObjectList,
                                                  mScope: kAudioObjectPropertyScopeGlobal,
                                                  mElement: kAudioObjectPropertyElementMain)
-        AudioObjectAddPropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &address, DispatchQueue.main) { [weak self] _, _ in
+        // Without this one, a process starting to record is never heard of: the playback
+        // filter stays off, and every running device counts.
+        processListWatched = AudioObjectAddPropertyListenerBlock(
+            AudioObjectID(kAudioObjectSystemObject), &address, DispatchQueue.main
+        ) { [weak self] _, _ in
             self?.woke("processList")
             self?.refreshProcessListeners()
             self?.processInputChanged()
-        }
+        } == noErr
+        if !processListWatched { Log.write("capture: the audio process list cannot be listened to, playback filter off") }
         refreshProcessListeners()
     }
 
@@ -837,7 +843,8 @@ final class AudioController: AudioBackend {
         let watched = [(kAudioProcessPropertyIsRunningInput, kAudioObjectPropertyScopeGlobal),
                        (kAudioProcessPropertyDevices, kAudioObjectPropertyScopeInput)]
         defer {
-            processWatchComplete = processes.allSatisfy { (processListeners[$0]?.count ?? 0) == watched.count }
+            processWatchComplete = processListWatched
+                && processes.allSatisfy { (processListeners[$0]?.count ?? 0) == watched.count }
         }
         for process in processes where (processListeners[process]?.count ?? 0) < watched.count {
             var listeners = processListeners[process] ?? []
