@@ -24,6 +24,10 @@ TuanBT; its earlier history is in that repository.
   actually arrives, crashes, Google Meet in a test browser, and solo Zoom and Teams
   meetings.
 
+### Changed
+- The browser extension's icon fills its space like other extensions' icons, instead of
+  keeping the macOS app icon's margin.
+
 ### Fixed
 - Relaunched in the middle of a call after a crash while muted, SimpleMuteMac unmuted the
   microphone without being asked. It now comes back muted; the shortcut unmutes as usual.
