@@ -339,9 +339,13 @@ enum Scenarios {
         c.expect(waitFor(4) { (try? Hook.state().muted) == false && mic.muted == false }, "an unmute inside \(name) did not unmute the microphone")
     }
 
+    /// Present while a test meeting may still be open on Zoom's side: written when one could
+    /// not be left, removed once a meeting starts without a conflict or that one is ended.
+    static let zoomLeftOpen = URL(fileURLWithPath: "dist/e2e/zoom-meeting-left-open")
+
     static func zoom(_ c: Context) throws {
         guard Keys.trusted else { throw Skip(reason: "this terminal needs Accessibility") }
-        guard let zoom = AXApp.open("us.zoom.xos") else { throw Skip(reason: "Zoom is not installed") }
+        let zoom = try AXApp.open(c, "Zoom", "us.zoom.xos")
         let item = { (title: String) in zoom.find(inMenus: true) { $0.role == "AXMenuItem" && $0.title == title } }
         // Zoom's Meeting menu says what a press would do: "Unmute audio" while muted.
         let muted = { () -> Bool? in
@@ -357,17 +361,19 @@ enum Scenarios {
         start.press()
         started = true
         c.note("Zoom: Start meeting")
-        // A meeting still open on Zoom's side (one killed rather than ended) is in the way.
-        // Ended only if the test launched Zoom: then it is not one of yours on this Mac.
+        // A meeting still open on Zoom's side is in the way. Ended only when this harness
+        // knows it left one (`zoomLeftOpen`): otherwise it may be yours, on another device.
         let endOther = { (e: AXApp.Element) in e.role == "AXButton" && (e.title == "End other meeting" || e.label == "End other meeting") }
         if let other = zoom.await(5, endOther) {
-            guard zoom.launchedHere else {
+            guard FileManager.default.fileExists(atPath: zoomLeftOpen.path) else {
                 zoom.find { $0.role == "AXButton" && ($0.title == "Cancel" || $0.label == "Cancel") }?.press()
-                throw Skip(reason: "Zoom says a meeting is already in progress; end it, then run again")
+                throw Skip(reason: "Zoom says a meeting is already in progress (yours?); end it, then run again")
             }
             other.press()
-            c.note("Zoom: ended a meeting left in progress")
+            c.note("Zoom: ended the test meeting a previous run left open")
         }
+        // Started without a conflict: no meeting of the test's is open any more.
+        try? FileManager.default.removeItem(at: zoomLeftOpen)
         // The preview: camera off, then Start. Zoom skips it when the preview is turned off.
         if let video = zoom.await(15, { $0.role == "AXButton" && $0.label.hasPrefix("Video, turn off") }) {
             video.press()
@@ -379,11 +385,16 @@ enum Scenarios {
         }
         defer {
             // Window › Close on the meeting asks whether to end it for everyone: yes.
-            zoom.endMeeting(c, "Zoom", platform: "Zoom", inMeeting: { muted() != nil }) {
+            // In it as long as any sign says so: without computer audio the mute item is
+            // "Join audio", and SimpleMuteMac does not see it.
+            let inMeeting = { muted() != nil || item("Join audio") != nil || item("Join Audio") != nil
+                || (try? Hook.state().platform.contains("Zoom")) != false }
+            let left = zoom.endMeeting(c, "Zoom", platform: "Zoom", inMeeting: inMeeting) {
                 zoom.activate()
                 item("Close")?.press()
                 zoom.await(5, { $0.identifier == "zm.meeting.leavemeeting.endMeetingButton" })?.press()
             }
+            if !left { FileManager.default.createFile(atPath: zoomLeftOpen.path, contents: nil) }
             zoom.closeDialogs()
         }
         try inMeeting(c, "Zoom", muted: muted) {
@@ -396,7 +407,7 @@ enum Scenarios {
     /// the meeting is left and Teams quit (if started here) afterwards.
     static func inTeamsMeeting(_ c: Context, _ run: (_ muted: @escaping () -> Bool?, _ press: () -> Bool) throws -> Void) throws {
         guard Keys.trusted else { throw Skip(reason: "this terminal needs Accessibility") }
-        guard let teams = AXApp.open("com.microsoft.teams2", enhanced: true) else { throw Skip(reason: "Teams is not installed") }
+        let teams = try AXApp.open(c, "Teams", "com.microsoft.teams2", enhanced: true)
         // Until the meeting screens open, quitting (if started here) is all there is to undo.
         var started = false
         defer { if !started { teams.quit(c, "Teams") } }
@@ -417,7 +428,8 @@ enum Scenarios {
         started = true
         defer {
             teams.endMeeting(c, "Teams", platform: "Teams",
-                             inMeeting: { button("Leave") != nil || muted() != nil }) { button("Leave")?.press() }
+                             inMeeting: { button("Leave") != nil || muted() != nil
+                                 || (try? Hook.state().platform.contains("Teams")) != false }) { button("Leave")?.press() }
         }
         // Teams drops a press that comes before its next screen is ready, enabled or not:
         // each step is pressed until the screen after it shows.

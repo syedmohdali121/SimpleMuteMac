@@ -47,12 +47,23 @@ do {
     print("✖ \(error)"); exit(2)
 }
 let originalInput = InputDevice.defaultInput
-var failed = 0, skipped = 0, knownIssues = 0
-/// Inputs some process is running now; nil when they cannot be read.
-func busyInputs() -> Set<String>? {
-    InputDevice.checkedAll().map { Set($0.filter { $0.running != false }.map(\.uid)) }
+var passed = 0, failed = 0, skipped = 0, knownIssues = 0, ran = 0
+/// Inputs some process is recording from now; nil when they cannot be read.
+func busyInputs() -> Set<String>? { InputDevice.recording() }
+
+/// The inputs still recording at the end of a scenario that were not when it began, polled
+/// for 10 s. nil: no reading succeeded, so whether it left one is unknown.
+func leftInUse(since before: Set<String>) -> Set<String>? {
+    var left: Set<String>?
+    _ = waitFor(10) {
+        guard let now = busyInputs() else { return false }
+        left = now.subtracting(before)
+        return left!.isEmpty
+    }
+    return left
 }
 
+var stoppedBy: String?
 for scenario in chosen {
     let context = Context(quick: quick)
     context.reset()
@@ -60,46 +71,44 @@ for scenario in chosen {
     let busyBefore = busyInputs()
     let mark = AppProcess.logMark()
     let started = Date()
-    var status = "✔"
+    // Decided once, after the scenario, its cleanup and the check below.
+    var skippedBecause: Skip?
+    var known: KnownIssue?
     do {
         try scenario.run(context)
-        if !context.failures.isEmpty { status = "✖"; failed += 1 }
-    } catch let known as KnownIssue {
-        status = known.reproduced ? "!" : "✔"
-        if known.reproduced { knownIssues += 1 }
-        context.note((known.reproduced ? "known issue, still there: " : "no longer reproduces: ") + known.what)
-        if !context.failures.isEmpty { status = "✖"; failed += 1 }
+    } catch let issue as KnownIssue {
+        known = issue
+        context.note((issue.reproduced ? "known issue, still there: " : "no longer reproduces: ") + issue.what)
     } catch let skip as Skip {
-        // A failure recorded before the scenario had to stop is still a failure.
-        if context.failures.isEmpty { status = "–"; skipped += 1 } else { status = "✖"; failed += 1 }
+        skippedBecause = skip
         context.note("skipped: \(skip.reason)")
     } catch {
-        status = "✖"; failed += 1
         context.expect(false, "\(error)")
     }
     context.reset()
     // A scenario that leaves a microphone open (a meeting app still in its meeting) fails
-    // here, rather than the ones after it with "a microphone is in use".
+    // here, and the run stops: every scenario after it would fail for the same reason.
     if let before = busyBefore {
-        var left: Set<String> = []
-        let idle = waitFor(10) {
-            left = (busyInputs() ?? []).subtracting(before)
-            return left.isEmpty
-        }
-        if !idle {
+        switch leftInUse(since: before) {
+        case let left? where !left.isEmpty:
             let names = (InputDevice.checkedAll() ?? []).filter { left.contains($0.uid) }.map(\.name)
-            context.expect(false, "left \(names.joined(separator: ", ")) in use (later results may be affected)")
-            switch status {
-            case "✖": break
-            case "–": skipped -= 1; failed += 1
-            case "!": knownIssues -= 1; failed += 1
-            default: failed += 1
-            }
-            status = "✖"
+            context.expect(false, "left \(names.joined(separator: ", ")) in use")
+            stoppedBy = "\(scenario.name) left \(names.joined(separator: ", ")) in use"
+        case nil:
+            context.note("the inputs could not be read, so whether this left one in use is unknown")
+        default: break
         }
     } else {
         context.note("the inputs could not be read, so whether this left one in use is unknown")
     }
+    // A failure, even one recorded before a skip, outranks everything; then a skip, then a
+    // known issue that still reproduces.
+    let status: String
+    if !context.failures.isEmpty { status = "✖"; failed += 1 }
+    else if skippedBecause != nil { status = "–"; skipped += 1 }
+    else if known?.reproduced == true { status = "!"; knownIssues += 1 }
+    else { status = "✔"; passed += 1 }
+    ran += 1
     if !context.latencies.isEmpty {
         context.note("sound stopped " + context.latencies.map { String(format: "%.0f", $0 * 1000) }.joined(separator: ", ") + " ms after each mute")
     }
@@ -109,9 +118,15 @@ for scenario in chosen {
     if status == "✖" {
         for line in AppProcess.logSince(mark).suffix(25) { report.append("      | \(line)") }
     }
+    if let stoppedBy {
+        let rest = chosen.drop { $0.name != scenario.name }.dropFirst().map(\.name)
+        if !rest.isEmpty { say("stopped: \(stoppedBy); not run: \(rest.joined(separator: ", "))") }
+        break
+    }
 }
 if let originalInput, InputDevice.defaultInput?.uid != originalInput.uid { _ = InputDevice.setDefaultInput(originalInput) }
-say("\(chosen.count - failed - skipped - knownIssues) passed, \(failed) failed, \(skipped) skipped"
+say("\(passed) passed, \(failed) failed, \(skipped) skipped"
+    + (ran < chosen.count ? ", \(chosen.count - ran) not run" : "")
     + (knownIssues > 0 ? ", \(knownIssues) known issue(s)" : ""))
 
 if !keepApp, let state = AppProcess.running() { _ = AppProcess.signal(state.pid, SIGTERM) }
