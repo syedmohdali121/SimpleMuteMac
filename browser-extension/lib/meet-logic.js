@@ -107,14 +107,16 @@
     // real gesture toward it; else ours, if it is what our clicks were to show (clicked
     // back if the newest command wants otherwise); else the user's if it is a mute, else
     // something the app should only observe.
-    function causeOf(real) {
+    // `correctLate`: a late click of ours is clicked back toward the newest command. Not
+    // when a newer request is arriving: it decides where Meet goes, not the old target.
+    function causeOf(real, correctLate = true) {
       if (page.takeGesture(real)) {
         ours = null;
         return "inApp";
       }
       if (ours && now() <= ours.until && real === ours.expected) {
         ours = null;
-        correct(real);
+        if (correctLate) correct(real);
         return "command";
       }
       ours = null;
@@ -313,7 +315,7 @@
           if (page.takeGesture(real)) userTookOver(real);
         } else if (real !== null && real !== assumed) {
           assumed = real;
-          report(causeOf(real));
+          report(causeOf(real, false));
         }
       }
       page.dropGesture();
@@ -351,7 +353,7 @@
         // burst of changes) is reported first, as taken before this command.
         if (real !== assumed) {
           assumed = real;
-          report(causeOf(real));
+          report(causeOf(real, false));
         }
         lastSerial = serial;
         if (command) {

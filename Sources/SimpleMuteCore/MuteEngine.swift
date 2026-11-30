@@ -149,7 +149,7 @@ public final class MuteEngine {
         var anyApplied = false
         var restored: [String] = []
         for device in urgent {
-            guard drive(muted, device, snapshot, inUse: inUse.contains(device.id)) else { continue }
+            guard drive(muted, device, snapshot, inUse: inUse.contains(device.id), epoch: epoch) else { continue }
             anyApplied = true
             if !muted { restored.append(device.uid) }
         }
@@ -168,7 +168,7 @@ public final class MuteEngine {
                 var done: [String] = []
                 for device in deferred {
                     guard self.isCurrent(epoch) else { break }
-                    if self.drive(false, device, snapshot) { done.append(device.uid) }
+                    if self.drive(false, device, snapshot, epoch: epoch) { done.append(device.uid) }
                 }
                 self.forget(done)
                 self.publishBaseline()
@@ -189,7 +189,7 @@ public final class MuteEngine {
             let saved = self.currentBaseline()
             for device in deferred {
                 guard self.isCurrent(epoch) else { return }
-                _ = self.drive(true, device, saved)
+                _ = self.drive(true, device, saved, epoch: epoch)
             }
         }
 
@@ -219,14 +219,14 @@ public final class MuteEngine {
     /// A device nothing is listening through keeps the mute it was found with, which is
     /// the rule everywhere else: the app does not take off a mute it did not put on.
     private func drive(_ muted: Bool, _ device: AudioDeviceInfo,
-                       _ baseline: [String: Baseline], inUse: Bool = false) -> Bool {
-        guard !muted else { return apply(muted: true, to: device) }
+                       _ baseline: [String: Baseline], inUse: Bool = false, epoch: Int? = nil) -> Bool {
+        guard !muted else { return apply(muted: true, to: device, epoch: epoch) }
 
         backend.stopVolumeGuard(device.id)
         guard let saved = baseline[device.uid] else {
             onLog?("engine:   \(device.uid): no baseline, clearing")
             // Appeared after we muted, so it was never the user's own mute.
-            return apply(muted: false, to: device)
+            return apply(muted: false, to: device, epoch: epoch)
         }
         let restoreMuted = saved.muted && !inUse
         if saved.muted && inUse {
@@ -496,10 +496,18 @@ public final class MuteEngine {
     /// zero would otherwise stay there for good. Then its entry goes: it records nothing
     /// we still owe, and keeping it is what let the guard mistake the device's discarded
     /// writes for a lost mute.
-    private func markDeaf(_ device: AudioDeviceInfo) {
+    private func markDeaf(_ device: AudioDeviceInfo, epoch: Int? = nil) {
         lock.lock()
-        let recovering = recoveryEpoch == generation
+        let current = generation
+        let mine = epoch ?? current
+        let recovering = recoveryEpoch == mine
         lock.unlock()
+        // A write from a mute or unmute since replaced: what it found says nothing about
+        // what the newer one asked, and acting on it would undo that.
+        if mine != current {
+            onLog?("engine:   \(device.uid): a superseded write did not confirm, ignored")
+            return
+        }
         // Keeping a recovered mute: a device that did not confirm it may only have failed a
         // read. Its old state is live, so it is not written back, and it keeps its baseline
         // and its place among the devices written to, for the user's unmute.
@@ -529,7 +537,8 @@ public final class MuteEngine {
         lock.unlock()
     }
 
-    private func apply(muted: Bool, to device: AudioDeviceInfo) -> Bool {
+    /// `epoch`: the mute or unmute this write belongs to; nil, whichever is current.
+    private func apply(muted: Bool, to device: AudioDeviceInfo, epoch: Int? = nil) -> Bool {
         lock.lock()
         let deaf = deafDevices.contains(device.uid)
         lock.unlock()
@@ -554,7 +563,7 @@ public final class MuteEngine {
         guard device.hasWritableVolume, let volume = backend.volume(of: device.id)
         else {
             onLog?("engine:   \(device.uid): \(verb) FAILED, no usable mute or volume")
-            if muted { markDeaf(device) }
+            if muted { markDeaf(device, epoch: epoch) }
             return false
         }
         guard muted else {
@@ -569,7 +578,7 @@ public final class MuteEngine {
         guard let readback = backend.volume(of: device.id), readback <= 0.0001 else {
             let level: String = backend.volume(of: device.id).map { String($0) } ?? "nil"
             onLog?("engine:   \(device.uid): mute FAILED, volume stays at \(level), marking deaf")
-            markDeaf(device)
+            markDeaf(device, epoch: epoch)
             return false
         }
         // Only guard a device that demonstrably honours the write, because Teams

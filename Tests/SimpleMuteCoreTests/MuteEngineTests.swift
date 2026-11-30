@@ -38,7 +38,13 @@ private final class FakeBackend: AudioBackend {
         }
     }
 
-    func mute(of id: UInt32) -> Bool? { devices[id].flatMap { $0.muteUnreadable ? nil : $0.muted } }
+    /// Runs inside a mute read: something else happening while a write is checked.
+    var duringMuteRead: ((UInt32) -> Void)?
+
+    func mute(of id: UInt32) -> Bool? {
+        if let hook = duringMuteRead { duringMuteRead = nil; hook(id) }
+        return devices[id].flatMap { $0.muteUnreadable ? nil : $0.muted }
+    }
 
     func setMute(_ id: UInt32, _ muted: Bool) -> Bool {
         guard var device = devices[id], device.muteSettable else { return false }
@@ -388,6 +394,26 @@ final class MuteEngineTests: XCTestCase {
         let (unlisted, _) = self.engine([:])
         XCTAssertTrue(unlisted.restore(from: ["mic": MuteEngine.Baseline(muted: false, volume: 1)], activityKnown: false),
                       "unknown activity keeps the mute even before the saved device is listed")
+    }
+
+    /// Review, round 3 (Astra): a write that fails its check after a newer mute has begun
+    /// does nothing: neither rolls back nor gives up on the device.
+    func testASupersededWriteThatFailsItsCheckIsIgnored() {
+        var mic = FakeDevice(uid: "usb", muteSettable: true, hasWritableVolume: false)
+        mic.ignoresMuteWrites = true
+        mic.volume = nil
+        mic.capturing = true
+        let (engine, backend) = engine([1: mic])
+        backend.duringMuteRead = { _ in
+            backend.devices[1]!.ignoresMuteWrites = false
+            engine.setMuted(false)
+            engine.setMuted(true) // the newer mute takes
+            backend.devices[1]!.muteUnreadable = true // and the older write's check fails
+        }
+        engine.setMuted(true)
+        XCTAssertTrue(backend.devices[1]!.muted, "the newer mute stands")
+        backend.devices[1]!.muteUnreadable = false
+        XCTAssertTrue(engine.setMuted(false), "not given up on: still written to")
     }
 
     /// Review, round 3: the recovery's deferred writes keep its rule after it returns.

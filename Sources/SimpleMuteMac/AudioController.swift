@@ -283,6 +283,7 @@ final class AudioController: AudioBackend {
             Log.write("capture: started \(on) stopped \(off) now \(now), app muted=\(engine.isMuted)")
         }
         if !started.isEmpty {
+            captureStarts += 1
             // What each device actually holds at the moment a call opens it is the one
             // reading that can tell a mute that never landed from one undone later.
             logSnapshot("capture started")
@@ -561,13 +562,17 @@ final class AudioController: AudioBackend {
         if engine.restore(from: saved, activityKnown: activityKnown) {
             // Kept only for not knowing whether a call is on: once idle is confirmed, the
             // mute goes as it would have.
-            if !activityKnown { recheckRecovery(changes: userMuteChanges, attempt: 1) }
+            if !activityKnown { recheckRecovery(saved, changes: userMuteChanges, attempt: 1) }
             return
         }
-        // A restore that did not take, read back from the devices rather than taken from
-        // the writes' answers, leaves a mute nothing shows: a leftover, shown and cleared
-        // like any other. Only a device that was open before and is silent now: one that
-        // was silent before is as the user left it.
+        flagUnreopened(saved)
+    }
+
+    /// A restore that did not take, read back from the devices rather than taken from the
+    /// writes' answers, leaves a mute nothing shows: a leftover, shown and cleared like any
+    /// other. Only a device that was open before and is silent now: one that was silent
+    /// before is as the user left it.
+    private func flagUnreopened(_ saved: [String: MuteEngine.Baseline]) {
         let notReopened = Set(saved.filter { uid, was in
             let wasOpen = !was.muted && (was.volume ?? 1) > 0.0001
             return wasOpen && isSilent(uid: uid) != false
@@ -581,17 +586,29 @@ final class AudioController: AudioBackend {
     /// Every mute or unmute asked of this controller: a recovery waiting to lift its mute
     /// stands down once the user has done either.
     private var userMuteChanges = 0
+    /// Every time capture started on some device.
+    private var captureStarts = 0
 
-    private func recheckRecovery(changes: Int, attempt: Int) {
-        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
+    /// Idle has to hold, as at the end of any call: one idle reading can be a meeting app
+    /// switching inputs, with the next one opening live.
+    private static let recoveryIdleGrace: TimeInterval = 5
+
+    private func recheckRecovery(_ saved: [String: MuteEngine.Baseline], changes: Int, attempt: Int,
+                                 idleSince starts: Int? = nil) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + (starts == nil ? 2 : Self.recoveryIdleGrace)) { [weak self] in
             guard let self, self.engine.isMuted, self.userMuteChanges == changes else { return }
             switch self.recheckInputActivity() {
+            case false? where starts == nil || starts != self.captureStarts:
+                // Idle now: confirmed only if it holds through the grace, with no capture
+                // starting meanwhile.
+                self.recheckRecovery(saved, changes: changes, attempt: attempt + 1, idleSince: self.captureStarts)
             case false?:
-                Log.write("crash recovery: idle confirmed, lifting the recovered mute")
+                Log.write("crash recovery: idle held for \(Int(Self.recoveryIdleGrace)) s, lifting the recovered mute")
                 self.engine.setMuted(false)
+                self.flagUnreopened(saved)
                 self.onMuteChange?()
             case nil where attempt < 15:
-                self.recheckRecovery(changes: changes, attempt: attempt + 1)
+                self.recheckRecovery(saved, changes: changes, attempt: attempt + 1)
             default:
                 break // a call is on (its end lifts the mute), or idle never confirmed: it stays, shown
             }

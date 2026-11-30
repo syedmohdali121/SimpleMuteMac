@@ -689,3 +689,19 @@ test("a newer request wins over a user's click Meet paints after it arrives", ()
   c.controller.evaluate();
   assert.ok(!c.take().some((m) => m.startsWith("inApp muted #2")), "the older gesture does not take over the newer request");
 });
+
+// Review, round 3 (Astra): a late repaint settled before a new request is not clicked
+// back toward the old target.
+test("a late mute of ours showing just before a new mute request stays muted", () => {
+  const h = joined({ autoPaint: false });
+  h.controller.setMute(1, 1, true); // clicked, not painted
+  h.controller.cancel(1);
+  h.controller.setMute(2, 2, false); // Meet still shows live: nothing to click
+  h.take();
+  const clicks = h.page.clicks;
+  h.page.paint(); // the old mute shows, not looked at yet
+  h.controller.setMute(3, 3, true); // and the app asks for mute again
+  assert.equal(h.page.clicks, clicks, "not clicked live toward the old target");
+  assert.equal(h.page.real, true);
+  assert.deepEqual(h.take().slice(-2), ["seen muted #3", "ack #3 shown"]);
+});
