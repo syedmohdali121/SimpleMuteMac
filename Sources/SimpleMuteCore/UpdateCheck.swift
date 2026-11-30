@@ -71,7 +71,9 @@ public enum UpdateCheck {
         public let assets: [String: URL]
     }
 
-    public static func release(from json: Data) -> Release? {
+    /// `allowsLoopback`: plain http to 127.0.0.1 counts as well, for the end-to-end
+    /// harness's own feed. Never in a shipped build.
+    public static func release(from json: Data, allowsLoopback: Bool = false) -> Release? {
         guard let object = try? JSONSerialization.jsonObject(with: json) as? [String: Any],
               let tag = object["tag_name"] as? String,
               let page = (object["html_url"] as? String).flatMap(URL.init(string:)),
@@ -81,7 +83,8 @@ public enum UpdateCheck {
         for asset in list {
             guard let name = asset["name"] as? String,
                   let url = (asset["browser_download_url"] as? String).flatMap(URL.init(string:)),
-                  url.scheme == "https" else { continue }
+                  url.scheme == "https" || (allowsLoopback && url.scheme == "http" && url.host == "127.0.0.1")
+            else { continue }
             assets[name] = url
         }
         return Release(tag: tag, page: page, assets: assets)

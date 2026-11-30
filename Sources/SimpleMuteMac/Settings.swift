@@ -87,6 +87,38 @@ enum Settings {
         set { UserDefaults.standard.set(newValue, forKey: lastPaneKey) }
     }
 
+    /// On by default: a request to GitHub at most once a day. Off, Check Now still works.
+    static var autoCheckUpdates: Bool {
+        get { UserDefaults.standard.object(forKey: "autoCheckUpdates") as? Bool ?? true }
+        set { UserDefaults.standard.set(newValue, forKey: "autoCheckUpdates") }
+    }
+
+    /// When a check last found nothing newer.
+    static var lastUpdateCheck: Date? {
+        get { UserDefaults.standard.object(forKey: "lastUpdateCheck") as? Date }
+        set { UserDefaults.standard.set(newValue, forKey: "lastUpdateCheck") }
+    }
+
+    /// An update just installed, so the version it relaunches as can say so, and notice a
+    /// permission macOS no longer grants.
+    struct PendingUpdate: Codable {
+        var version: String
+        var build: Int
+        var from: String
+        var hadAccessibility: Bool
+        var hadInputMonitoring: Bool
+    }
+
+    static var pendingUpdate: PendingUpdate? {
+        get {
+            UserDefaults.standard.data(forKey: "pendingUpdate")
+                .flatMap { try? JSONDecoder().decode(PendingUpdate.self, from: $0) }
+        }
+        set {
+            UserDefaults.standard.set(newValue.flatMap { try? JSONEncoder().encode($0) }, forKey: "pendingUpdate")
+        }
+    }
+
     /// So the system prompt is shown once, when the user asks for Teams sync; after
     /// that the button opens System Settings instead.
     static var hasAskedForAccessibility: Bool {

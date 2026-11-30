@@ -19,6 +19,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         enabled: Settings.syncedApps)
     private let feedback = Feedback()
     private lazy var windows = WindowCoordinator(actions: settingsActions)
+    private let updater = Updater()
+    /// This launch is the update the last run installed.
+    private var updated: Updater.Updated?
 
     private var shortcut = Settings.shortcut
     private var signalSources: [DispatchSourceSignal] = []
@@ -146,6 +149,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         sync.onNoticeMuteKept = { [weak self] in self?.noticeMuteKept() }
         sync.onGaveUp = { [weak self] app, target in self?.meetingAppWouldNotFollow(app, target) }
         sync.onStatusChange = { [weak self] in self?.windows.model.refresh() }
+        updated = Updater.finishUpdate()
+        updater.microphoneInUse = { [weak self] in self?.audio.isInputActive ?? true }
+        updater.onChange = { [weak self] in self?.render() }
+        updater.schedule()
         installSignalHandlers()
         observeSessionInterruptions()
         installMainMenu()
@@ -162,6 +169,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // sync: Accessibility is no longer requested on its own at launch.
         if TestHook.isActive {
             // Launched by the end-to-end harness: nothing on screen to get in its way.
+        } else if let updated {
+            // Relaunched by the update: say so, or ask again for what macOS forgot.
+            openSettings(pane: updated.lostPermission ? .permissions : .about)
         } else if WelcomeGate.shouldShow(launchedAtLogin: atLogin, welcomeSeen: Settings.welcomeSeen) {
             showWelcome()
         } else if !atLogin {
@@ -852,7 +862,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             activePlatformName: meeting.isEmpty ? nil : meeting.map(\.displayName).joined(separator: ", "),
             isSynced: !meeting.isEmpty && meeting.allSatisfy { sync.coordinator.seen[$0] == muted },
             unconfirmedInputs: audio.isMuted && audio.isInputActive ? audio.unconfirmedInputs : [],
-            triggerBadge: triggerAlert.badge)
+            triggerBadge: triggerAlert.badge, updateBadge: updater.badge)
     }
 
     private func render() {
@@ -903,6 +913,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let fix = NSMenuItem(title: "Fix in Settings…", action: #selector(openTriggerSettings), keyEquivalent: "")
             fix.target = self
             menu.addItem(fix)
+        }
+        if case .ready(let version) = updater.phase {
+            menu.addItem(.separator())
+            // Installing quits for a moment, which would give the call your microphone back.
+            let inCall = audio.isInputActive
+            let install = NSMenuItem(title: inCall ? "Update \(version) ready · install after the call"
+                                                   : "Update Available: \(version) — Install and Relaunch…",
+                                     action: inCall ? nil : #selector(installUpdate), keyEquivalent: "")
+            install.target = self
+            install.isEnabled = !inCall
+            menu.addItem(install)
         }
         menu.addItem(.separator())
 
@@ -1086,6 +1107,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             },
             showWelcome: { [weak self] in self?.showWelcome() },
             openSettings: { [weak self] in self?.openSettings() },
+            checkForUpdates: { [weak self] in self?.updater.check(manual: true) },
+            installUpdate: { [weak self] in self?.installUpdate() },
+            setAutoCheckUpdates: { [weak self] on in
+                Settings.autoCheckUpdates = on
+                self?.updater.schedule()
+            },
             status: { [weak self] in
                 guard let self else {
                     return SettingsModel.Status(shortcut: .standard, shortcutRegistered: true,
@@ -1096,7 +1123,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                                             singleKeyStatus: self.singleKeyStatus,
                                             meetingApps: self.sync.status,
                                             browsers: self.meet.connectedBrowsers,
-                                            outdatedBrowsers: self.meet.outdatedBrowsers)
+                                            outdatedBrowsers: self.meet.outdatedBrowsers,
+                                            update: self.updater.phase,
+                                            releasePage: self.updater.releasePage,
+                                            updated: self.updated,
+                                            microphoneInUse: self.audio.isInputActive)
             })
     }
 
@@ -1131,6 +1162,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc private func openSettingsFromMenu() { openSettings() }
 
     @objc private func openPermissions() { openSettings(pane: .permissions) }
+
+    /// From the menu or Settings. Says why when it cannot go ahead.
+    @objc private func installUpdate() {
+        guard let problem = updater.install() else { return }
+        let alert = NSAlert()
+        alert.messageText = "The update was not installed"
+        alert.informativeText = problem
+        NSApp.activate(ignoringOtherApps: true)
+        alert.runModal()
+    }
 
     /// Takes a fresh reading first, so the file shows the state as it is now and not
     /// only as it was at the last keypress.
@@ -1275,6 +1316,7 @@ extension AppDelegate: NSMenuDelegate {
         // open, which would hide an idle icon from under its own menu.
         guard menu == menuBar.menu else { return }
         triggerAlert.acknowledge(triggerProblemsShown)
+        updater.menuSeen()
         render()
         menuBar.keepShown = false
     }
@@ -1312,6 +1354,14 @@ extension AppDelegate {
                 menuNeedsUpdate(menu)
                 menuDidClose(menu)
             }
+        case "checkUpdate":
+            updater.check(manual: true)
+        case "installUpdate":
+            // On success the app is already quitting; the reply still goes out first.
+            let problem = updater.install(simulateFailure: command["fail"] as? Bool ?? false)
+            var state = e2eState()
+            state["installProblem"] = problem ?? ""
+            return state
         case "notify":
             guard let name = command["name"] as? String else { return ["error": "name"] }
             NSWorkspace.shared.notificationCenter.post(name: Notification.Name(name), object: nil)
@@ -1339,6 +1389,9 @@ extension AppDelegate {
             "shortcut": ["keyCode": shortcut.keyCode, "modifiers": shortcut.modifiers],
             "singleKey": Settings.singleKey?.rawValue ?? "", "holdToTalk": Settings.holdToTalk,
             "pid": ProcessInfo.processInfo.processIdentifier, "wakeups": audio.wakeups,
+            "version": AppInfo.version, "build": AppInfo.build, "bundle": Bundle.main.bundlePath,
+            "update": updater.phase.name, "updateDetail": "\(updater.phase)", "updateBadge": updater.badge,
+            "updatedFrom": updated?.from ?? "",
         ]
     }
 }

@@ -81,6 +81,11 @@ final class UpdateCheckTests: XCTestCase {
         XCTAssertEqual(release?.tag, "v0.8.0")
         XCTAssertNotNil(release?.assets["update.json"])
         XCTAssertNil(release?.assets["update.json.sig"], "not over plain http")
+        XCTAssertNil(UpdateCheck.release(from: Data(json.utf8), allowsLoopback: true)?.assets["update.json.sig"],
+                     "the harness's exception is for 127.0.0.1 only")
+        let local = json.replacingOccurrences(of: "http://example.com", with: "http://127.0.0.1:8123")
+        XCTAssertNil(UpdateCheck.release(from: Data(local.utf8))?.assets["update.json.sig"])
+        XCTAssertNotNil(UpdateCheck.release(from: Data(local.utf8), allowsLoopback: true)?.assets["update.json.sig"])
         XCTAssertNil(UpdateCheck.release(from: Data(json.replacingOccurrences(of: "\"prerelease\": false", with: "\"prerelease\": true").utf8)))
     }
 

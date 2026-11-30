@@ -29,6 +29,10 @@ final class SettingsModel: ObservableObject {
         var installExtension: () -> Void
         var showWelcome: () -> Void
         var openSettings: () -> Void
+        var checkForUpdates: () -> Void
+        var installUpdate: () -> Void
+        /// Starts or stops the daily check.
+        var setAutoCheckUpdates: (Bool) -> Void
         var status: () -> Status
     }
 
@@ -40,6 +44,12 @@ final class SettingsModel: ObservableObject {
         /// Browsers whose extension is connected, and those running an older copy of it.
         var browsers: [String] = []
         var outdatedBrowsers: [String] = []
+        var update: Updater.Phase = .idle
+        /// The page of the release the last check found.
+        var releasePage: URL?
+        /// This launch is an update the last run installed.
+        var updated: Updater.Updated?
+        var microphoneInUse = false
     }
 
     let actions: Actions
@@ -58,6 +68,11 @@ final class SettingsModel: ObservableObject {
     @Published private(set) var meetingApps: [SyncController.AppStatus] = []
     @Published private(set) var browsers: [String] = []
     @Published private(set) var outdatedBrowsers: [String] = []
+    @Published private(set) var update = Updater.Phase.idle
+    @Published private(set) var releasePage: URL?
+    @Published private(set) var updated: Updater.Updated?
+    @Published private(set) var autoCheckUpdates = true
+    @Published private(set) var microphoneInUse = false
     /// Briefly true after Force Unmute, so the click visibly did something.
     @Published private(set) var forceUnmuteSent = false
 
@@ -81,6 +96,11 @@ final class SettingsModel: ObservableObject {
         set(\.meetingApps, status.meetingApps)
         set(\.browsers, status.browsers)
         set(\.outdatedBrowsers, status.outdatedBrowsers)
+        set(\.update, status.update)
+        set(\.releasePage, status.releasePage)
+        set(\.updated, status.updated)
+        set(\.autoCheckUpdates, Settings.autoCheckUpdates)
+        set(\.microphoneInUse, status.microphoneInUse)
     }
 
     /// Only publishes real changes, so a refresh on every activation does not redraw.
@@ -192,6 +212,15 @@ final class SettingsModel: ObservableObject {
     func open(_ url: URL) { NSWorkspace.shared.open(url) }
 
     func showWelcome() { actions.showWelcome() }
+
+    func checkForUpdates() { actions.checkForUpdates() }
+
+    func installUpdate() { actions.installUpdate() }
+
+    func setAutoCheckUpdates(_ on: Bool) {
+        actions.setAutoCheckUpdates(on)
+        refresh()
+    }
 
     func openSettings() { actions.openSettings() }
 }

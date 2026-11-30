@@ -54,23 +54,26 @@ enum StatusIcon {
     private static let glyphSize: CGFloat = 13
     private static var cache: [String: NSImage] = [:]
 
-    /// `badge`: a yellow dot at the top right, for a way to mute that stopped working.
-    static func image(for state: State, badge: Bool = false, description: String) -> NSImage? {
-        let key = "\(state)\(badge)"
+    /// A dot at the top right: yellow for a way to mute that stopped working, blue for an
+    /// update ready to install.
+    enum Badge { case trouble, update }
+
+    static func image(for state: State, badge: Badge? = nil, description: String) -> NSImage? {
+        let key = "\(state)\(String(describing: badge))"
         if let cached = cache[key] {
             cached.accessibilityDescription = description
             return cached
         }
         guard var image = render(state: state, description: description) else { return nil }
-        if badge { image = badged(image) }
+        if let badge { image = badged(image, badge == .trouble ? .systemYellow : .systemBlue) }
         image.accessibilityDescription = description
         cache[key] = image
         return image
     }
 
     /// Drawn when the menu bar draws it, so a template glyph still takes the menu bar's
-    /// own colour; the dot is the only thing that is always yellow.
-    private static func badged(_ glyph: NSImage) -> NSImage {
+    /// own colour; the dot is the only thing that is always coloured.
+    private static func badged(_ glyph: NSImage, _ colour: NSColor) -> NSImage {
         let dot: CGFloat = 5
         let size = NSSize(width: glyph.size.width + dot / 2, height: glyph.size.height)
         let image = NSImage(size: size, flipped: false) { rect in
@@ -82,7 +85,7 @@ enum StatusIcon {
             } else {
                 glyph.draw(in: box)
             }
-            NSColor.systemYellow.setFill()
+            colour.setFill()
             NSBezierPath(ovalIn: NSRect(x: rect.maxX - dot, y: rect.maxY - dot, width: dot, height: dot)).fill()
             return true
         }
