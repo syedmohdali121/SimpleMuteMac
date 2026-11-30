@@ -1,9 +1,11 @@
 #!/bin/bash
-# Signs a draft release for the app's updater, and publishes it.
+# Builds, signs and publishes a release from the reviewed commit.
 #   ./ReleaseUtils/publish-update.sh vX.Y.Z
-# release.yml builds the tag and leaves a draft; this runs on the Mac holding the update
-# key (make-update-key.swift), which never goes to CI. Only a tag on main is signed: the
-# key vouches for what was reviewed and merged.
+# release.yml leaves a draft for the tag. This runs on the Mac holding the update key
+# (make-update-key.swift), which never goes to CI. It builds the .dmg, .zip and .pkg itself
+# from a clean checkout of the tag's commit, which must be on main, signs that zip for the
+# updater, replaces the draft's files with these, and publishes. Nothing CI built, or anyone
+# uploaded to the draft, is signed or shipped.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 TAG="${1:?usage: publish-update.sh vX.Y.Z}"
@@ -12,29 +14,37 @@ REPO=syedmohdali121/SimpleMuteMac
 [[ "$(gh release view "$TAG" -R "$REPO" --json isDraft --jq .isDraft)" == "true" ]] \
     || { echo "$TAG is not a draft release."; exit 1; }
 
-# The tag as GitHub has it, which is what CI built.
+# The tag as GitHub has it, and it must be on main.
 COMMIT="$(git ls-remote origin "refs/tags/$TAG^{}" | cut -f1)"
 [[ -n "$COMMIT" ]] || COMMIT="$(git ls-remote origin "refs/tags/$TAG" | cut -f1)"
 [[ -n "$COMMIT" ]] || { echo "No tag $TAG on origin."; exit 1; }
 git fetch -q origin main
 git merge-base --is-ancestor "$COMMIT" origin/main 2>/dev/null \
-    || { echo "$TAG ($COMMIT) is not on main; not signing it."; exit 1; }
+    || { echo "$TAG ($COMMIT) is not on main; not building it."; exit 1; }
 
 WORK="$(mktemp -d)"
-trap 'rm -rf "$WORK"' EXIT
-gh release download "$TAG" -R "$REPO" -p 'SimpleMuteMac-*.zip' -D "$WORK"
-ZIPS=("$WORK"/SimpleMuteMac-*.zip)
-[[ ${#ZIPS[@]} -eq 1 ]] || { echo "Expected one zip in $TAG, found ${#ZIPS[@]}."; exit 1; }
+cleanup() { git worktree remove --force "$WORK/src" 2>/dev/null || true; rm -rf "$WORK"; }
+trap cleanup EXIT
+git worktree add -q --detach "$WORK/src" "$COMMIT"
+# CI=1: the committed icon, as release.yml builds it.
+(cd "$WORK/src" && CI=1 ./ReleaseUtils/build_release.sh)
 
-swift ReleaseUtils/sign-update.swift "${ZIPS[0]}" "$WORK"
-VERSION="$(/usr/bin/plutil -extract version raw "$WORK/update.json")"
-[[ "v$VERSION" == "$TAG" ]] || { echo "The zip holds $VERSION, not $TAG."; exit 1; }
+VERSION="$(tr -d '[:space:]' < "$WORK/src/VERSION")"
+BUILD="$(tr -d '[:space:]' < "$WORK/src/BUILD")"
+[[ "v$VERSION" == "$TAG" ]] || { echo "$COMMIT is version $VERSION, not $TAG."; exit 1; }
+STEM="$WORK/src/dist/SimpleMuteMac-$VERSION-$BUILD"
+swift "$WORK/src/ReleaseUtils/sign-update.swift" "$STEM.zip" "$WORK/src/dist"
 
 echo
-cat "$WORK/update.json"
+cat "$WORK/src/dist/update.json"
 echo
-read -r -p "Publish $TAG ($COMMIT) to every installed copy? [y/N] " answer
+read -r -p "Publish $TAG, built here from $COMMIT, to every installed copy? [y/N] " answer
 [[ "$answer" == "y" ]] || { echo "Not published; the release is still a draft."; exit 1; }
-gh release upload "$TAG" "$WORK/update.json" "$WORK/update.json.sig" -R "$REPO" --clobber
+# Whatever the draft held is replaced: only what was built here ships.
+for asset in $(gh release view "$TAG" -R "$REPO" --json assets --jq '.assets[].name'); do
+    gh release delete-asset "$TAG" "$asset" -R "$REPO" --yes
+done
+gh release upload "$TAG" "$STEM.dmg" "$STEM.zip" "$STEM.pkg" \
+    "$WORK/src/dist/update.json" "$WORK/src/dist/update.json.sig" -R "$REPO"
 gh release edit "$TAG" -R "$REPO" --draft=false --latest
 echo "Published $TAG."

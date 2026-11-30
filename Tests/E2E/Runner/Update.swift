@@ -134,6 +134,28 @@ extension Scenarios {
                  "a zip changed after signing was not refused: \(state.updateDetail)")
         c.expect(zips().isEmpty, "the rejected zip was left behind")
 
+        // A zip the manifest does sign for, holding another ad-hoc-signed app at the same
+        // version: refused at unpack, because its code is not the code that was signed.
+        let other = work.appendingPathComponent("other/SimpleMuteMac.app")
+        try fm.createDirectory(at: other.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try tool("/usr/bin/ditto", [newer.path, other.path])
+        try Data("not what was signed".utf8).write(to: other.appendingPathComponent("Contents/Resources/extra.txt"))
+        try tool("/usr/bin/codesign", ["--force", "--sign", "-", "--identifier", "io.github.syedmohdali121.simplemutemac", other.path])
+        try fm.removeItem(at: zip)
+        try tool("/usr/bin/ditto", ["-c", "-k", "--keepParent", other.path, zip.path])
+        let otherZip = try Data(contentsOf: zip)
+        let otherManifest = try encoder.encode(UpdateManifest(
+            version: "99.0.0", build: 9999, zip: zipName, size: otherZip.count,
+            sha256: SHA256.hash(data: otherZip).map { String(format: "%02x", $0) }.joined(),
+            minimumSystem: "13.0", cdhash: cdhash))
+        try otherManifest.write(to: feed.appendingPathComponent("update.json"))
+        try Data(key.signature(for: otherManifest)).write(to: feed.appendingPathComponent("update.json.sig"))
+        state = try check("other app in a signed zip")
+        c.expect(state.update == "failed" && state.updateDetail.contains("not the signed"),
+                 "a signed zip holding other code was not refused at unpack: \(state.updateDetail)")
+        try manifestData.write(to: feed.appendingPathComponent("update.json"))
+        try Data(key.signature(for: manifestData)).write(to: feed.appendingPathComponent("update.json.sig"))
+
         // The real thing: ready, and the icon shows a badge until a menu has shown it.
         try good.write(to: zip)
         state = try check("good update")
@@ -157,6 +179,14 @@ extension Scenarios {
         c.expect(problem?.contains("microphone") == true, "installed during a call on \(mic): \(problem ?? "it quit")")
         c.endCall()
         c.expect(waitFor(10) { (try? Hook.state().inputActive) == false }, "the call did not end")
+
+        // A call that starts while the update is being copied in: refused at the second look,
+        // the copy removed, the update still on offer.
+        problem = try install("lateBlock")
+        c.expect(problem?.contains("microphone") == true, "a call starting mid-install did not stop it: \(problem ?? "it quit")")
+        c.expect(onDisk() == oldVersion, "after a late refusal the app on disk is \(onDisk())")
+        c.expect(leftovers(installedFolder).isEmpty, "a late refusal left \(leftovers(installedFolder))")
+        c.expect((try? Hook.state().update) == "ready", "after a late refusal the update is no longer ready")
 
         // The downloaded app replaced by another, validly ad-hoc-signed one with the same
         // version: refused, because it is not the code the manifest was signed for.
@@ -195,6 +225,32 @@ extension Scenarios {
         c.expect(onDisk() == oldVersion, "after a launch failure the app on disk is \(onDisk())")
         c.expect(waitFor(5) { leftovers(installedFolder).isEmpty }, "a launch failure left \(leftovers(installedFolder))")
         state = try check("after the launch failure")
+        c.expect(state.update == "ready", "the update is not ready again: \(state.updateDetail)")
+
+        // The new version opens but never says it started: the helper stops it, puts the old
+        // one back and opens that.
+        let beforeSilent = pid
+        problem = try install("silent")
+        c.expect(problem == nil, "the install was refused: \(problem ?? "")")
+        var silentPid: pid_t = 0
+        let back = wait(60, { () -> Hook.State? in
+            guard let s = try? Hook.state(), s.pid != beforeSilent else { return nil }
+            if s.raw["version"] as? String == "99.0.0" { silentPid = s.pid; return nil }
+            return s
+        })
+        if let back {
+            pid = back.pid
+            c.expect(silentPid != 0, "the silent new version was never seen running")
+            c.expect(silentPid == 0 || Darwin.kill(silentPid, 0) != 0, "the silent new version was left running")
+            c.expect(back.raw["version"] as? String == oldVersion, "after a silent start, \(back.raw["version"] ?? "?") runs")
+            c.expect(back.update == "failed" && back.updateDetail.contains("did not start"),
+                     "the restored version does not say the update did not start: \(back.updateDetail)")
+        } else {
+            c.expect(false, "after the new version never confirmed, the old one did not come back")
+        }
+        c.expect(onDisk() == oldVersion, "after a silent start the app on disk is \(onDisk())")
+        c.expect(waitFor(5) { leftovers(installedFolder).isEmpty }, "a silent start left \(leftovers(installedFolder))")
+        state = try check("after the silent start")
         c.expect(state.update == "ready", "the update is not ready again: \(state.updateDetail)")
 
         // Installed: the app quits and comes back as 99.0.0, from the same place.

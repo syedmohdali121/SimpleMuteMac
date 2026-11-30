@@ -10,14 +10,20 @@ public struct AppVersion: Comparable, CustomStringConvertible, Sendable {
 
     /// "0.8.0" and 10; nil for anything not plain dotted numbers.
     public init?(_ version: String, build: Int) {
-        let pieces = version.split(separator: ".", omittingEmptySubsequences: false)
-        let numbers = pieces.compactMap { Int($0) }
-        guard !pieces.isEmpty, numbers.count == pieces.count, numbers.allSatisfy({ $0 >= 0 }), build >= 0 else { return nil }
+        guard let numbers = AppVersion.numbers(version), build >= 0 else { return nil }
         parts = numbers
         self.build = build
     }
 
     public var description: String { parts.map(String.init).joined(separator: ".") }
+
+    /// "13.0.1" as [13, 0, 1]: digits only between the dots (no signs, spaces or empty parts).
+    public static func numbers(_ text: String) -> [Int]? {
+        let pieces = text.split(separator: ".", omittingEmptySubsequences: false)
+        guard !pieces.isEmpty, pieces.allSatisfy({ !$0.isEmpty && $0.count < 10 && $0.allSatisfy { ("0"..."9").contains($0) } })
+        else { return nil }
+        return pieces.compactMap { Int($0) }
+    }
 
     /// By version, then build. Missing trailing parts count as zero: 1.0 equals 1.0.0.
     public static func < (a: AppVersion, b: AppVersion) -> Bool {
@@ -132,9 +138,7 @@ public enum UpdateCheck {
                                system: OperatingSystemVersion) -> Verdict {
         guard let offered = manifest.appVersion else { return .invalid("version \(manifest.version) is not a version") }
         guard offered.isRelease(after: current) else { return .notNewer }
-        let pieces = manifest.minimumSystem.split(separator: ".", omittingEmptySubsequences: false)
-        let needed = pieces.compactMap { Int($0) }
-        guard (1...3).contains(pieces.count), needed.count == pieces.count, needed.allSatisfy({ $0 >= 0 }) else {
+        guard let needed = AppVersion.numbers(manifest.minimumSystem), (1...3).contains(needed.count) else {
             return .invalid("its minimum macOS \(manifest.minimumSystem) is not a version")
         }
         let have = [system.majorVersion, system.minorVersion, system.patchVersion]
@@ -231,12 +235,16 @@ public enum UpdateCheck {
     /// call is going on, nor while a mute is on that the user is counting on.
     public enum InstallBlock: Equatable, Sendable {
         case microphoneInUse
+        /// Whether one is could not be read.
+        case microphoneUnknown
+        /// Muted, or unmuted only while a Hold to Talk key is down.
         case muted
     }
 
     /// `microphoneInUse`: nil when it could not be read.
     public static func installBlock(microphoneInUse: Bool?, muted: Bool) -> InstallBlock? {
-        if microphoneInUse != false { return .microphoneInUse }
+        guard let microphoneInUse else { return .microphoneUnknown }
+        if microphoneInUse { return .microphoneInUse }
         if muted { return .muted }
         return nil
     }

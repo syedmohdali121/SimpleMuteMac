@@ -60,8 +60,12 @@ final class Updater: @unchecked Sendable {
     enum Simulation: String {
         /// Swapped in, then failed before the relaunch was arranged.
         case afterSwap = "swap"
-        /// The new version never starts.
+        /// The new version cannot be opened.
         case launch
+        /// The new version opens but never says it started.
+        case silent
+        /// A call starts while the update is being copied in.
+        case lateBlock
     }
 
     private(set) var phase: Phase = .idle {
@@ -135,6 +139,10 @@ final class Updater: @unchecked Sendable {
 
     private var staged: Staged?
     private var timer: Timer?
+    /// The check under way, if any, and whether it is a Check Now.
+    private var checkTask: Task<Void, Never>?
+    private var checkToken: UUID?
+    private var checkIsManual = false
     /// No check before a minute after this: launch, or the last wake.
     private var earliest = Date()
     /// The last check this run, whatever it found. Only "up to date" is remembered across
@@ -156,26 +164,48 @@ final class Updater: @unchecked Sendable {
 
     // MARK: - Checking
 
-    /// `manual`: from Check Now, rather than the daily check.
+    /// `manual`: from Check Now, rather than the daily check. An update already downloaded
+    /// stays on offer while a check runs; a Check Now replaces a daily check that is still
+    /// waiting for the network.
     func check(manual: Bool) {
-        guard !phase.isWorking else { return }
+        guard phase != .installing else { return }
+        if let running = checkTask {
+            guard manual, !checkIsManual else { return }
+            running.cancel()
+        }
         Log.write("updates: checking (\(manual ? "asked" : "daily"))")
-        phase = .checking
-        lastAttempt = Date()
         timer?.invalidate()
         timer = nil
+        lastAttempt = Date()
+        checkIsManual = manual
+        // Only an update on offer stays on screen while the check runs.
+        if case .ready = phase, staged != nil {} else { phase = .checking }
+        let token = UUID()
+        checkToken = token
         let session = manual ? quickSession : patientSession
-        Task { await self.run(session) }
+        checkTask = Task { await self.run(session, token: token) }
     }
 
-    private func run(_ session: URLSession) async {
+    private func cancelCheck() {
+        checkTask?.cancel()
+        checkTask = nil
+        checkToken = nil
+    }
+
+    /// Only the check still current may change what is shown.
+    private func current(_ token: UUID) -> Bool { checkToken == token }
+
+    private func run(_ session: URLSession, token: UUID) async {
         let outcome: Phase
         do {
-            outcome = try await findAndFetch(session)
+            outcome = try await findAndFetch(session, token: token)
         } catch {
             outcome = .failed(Self.describe(error))
         }
         await MainActor.run {
+            guard self.current(token) else { return }
+            self.checkTask = nil
+            self.checkToken = nil
             var shown = outcome
             switch outcome {
             case .failed:
@@ -194,7 +224,7 @@ final class Updater: @unchecked Sendable {
         }
     }
 
-    private func findAndFetch(_ session: URLSession) async throws -> Phase {
+    private func findAndFetch(_ session: URLSession, token: UUID) async throws -> Phase {
         guard let current = AppVersion(AppInfo.version, build: Int(AppInfo.build) ?? -1) else {
             throw Failure("This copy has no version to compare (\(AppInfo.versionString)).")
         }
@@ -223,10 +253,14 @@ final class Updater: @unchecked Sendable {
         case .install:
             break
         }
-        // Already downloaded, and still exactly what was signed: nothing to fetch.
-        if let staged = await MainActor.run(body: { self.staged }), staged.manifest == manifest,
-           (try? Self.verify(staged.app, manifest)) != nil {
-            return .ready(version: manifest.version)
+        // Already downloaded, and still exactly what was signed: nothing to fetch. Changed
+        // since: thrown away, never offered again.
+        if let staged = await MainActor.run(body: { self.staged }), staged.manifest == manifest {
+            if (try? Self.verify(staged.app, manifest)) != nil { return .ready(version: manifest.version) }
+            await MainActor.run {
+                Log.write("updates: the downloaded \(manifest.version) changed on disk; downloading it again")
+                if self.staged?.folder == staged.folder { self.discardStaged() }
+            }
         }
         guard let zipURL = release.assets[manifest.zip] else {
             throw Failure("The release has no \(manifest.zip).")
@@ -236,11 +270,12 @@ final class Updater: @unchecked Sendable {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         do {
             let version = manifest.version
-            await MainActor.run { self.phase = .downloading(version: version, fraction: 0) }
-            let zip = try await download(session, zipURL, to: folder.appendingPathComponent(manifest.zip),
-                                         limit: manifest.size) { fraction in
+            await MainActor.run { if self.current(token) { self.phase = .downloading(version: version, fraction: 0) } }
+            let zip = folder.appendingPathComponent(manifest.zip)
+            try await download(session, zipURL, to: zip, limit: manifest.size) { fraction in
                 DispatchQueue.main.async {
-                    guard case .downloading(version, let shown) = self.phase, fraction - shown >= 0.01 else { return }
+                    guard self.current(token), case .downloading(version, let shown) = self.phase,
+                          fraction - shown >= 0.01 else { return }
                     self.phase = .downloading(version: version, fraction: min(fraction, 1))
                 }
             }
@@ -250,7 +285,9 @@ final class Updater: @unchecked Sendable {
             }
             let app = try Self.unpack(zip, into: folder, manifest)
             try? FileManager.default.removeItem(at: zip)
+            try Task.checkCancellation()
             await MainActor.run {
+                guard self.current(token) else { return }
                 let replaced = self.staged
                 self.staged = Staged(app: app, folder: folder, manifest: manifest)
                 if replaced?.manifest.version != manifest.version { self.seenVersion = nil }
@@ -288,36 +325,45 @@ final class Updater: @unchecked Sendable {
         return data
     }
 
-    /// The file at `destination`. Stopped as soon as it says, or turns out, to be longer
-    /// than `limit` bytes.
+    /// Written to `destination` as it arrives, never more than `limit` bytes: refused at once
+    /// if it says it is longer, stopped the moment it turns out to be.
     private func download(_ session: URLSession, _ url: URL, to destination: URL, limit: Int,
-                          progress: @escaping (Double) -> Void) async throws -> URL {
-        try await withCheckedThrowingContinuation { continuation in
-            var observation: NSKeyValueObservation?
-            let task = session.downloadTask(with: url) { file, response, error in
-                observation?.invalidate()
-                if let error { return continuation.resume(throwing: error) }
-                let status = (response as? HTTPURLResponse)?.statusCode ?? 0
-                guard let file, status == 200 else {
-                    return continuation.resume(throwing: Failure("The download failed (HTTP \(status))."))
-                }
-                // The temporary file goes as soon as this returns.
-                do {
-                    try FileManager.default.moveItem(at: file, to: destination)
-                    continuation.resume(returning: destination)
-                } catch {
-                    continuation.resume(throwing: error)
-                }
-            }
-            observation = task.progress.observe(\.completedUnitCount) { [weak task] _, _ in
-                guard let task else { return }
-                if task.countOfBytesExpectedToReceive > Int64(limit) || task.countOfBytesReceived > Int64(limit) {
-                    return task.cancel()
-                }
-                progress(Double(task.countOfBytesReceived) / Double(max(limit, 1)))
-            }
-            task.resume()
+                          progress: @escaping (Double) -> Void) async throws {
+        let (bytes, response) = try await session.bytes(from: url)
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        let tooLarge = Failure("The download was larger than the signed update, so it was stopped.")
+        guard status == 200 else {
+            bytes.task.cancel()
+            throw Failure("The download failed (HTTP \(status)).")
         }
+        guard response.expectedContentLength <= Int64(limit) else {
+            bytes.task.cancel()
+            throw tooLarge
+        }
+        guard FileManager.default.createFile(atPath: destination.path, contents: nil),
+              let handle = try? FileHandle(forWritingTo: destination) else {
+            bytes.task.cancel()
+            throw Failure("The update could not be saved.")
+        }
+        defer { try? handle.close() }
+        let chunk = 64 * 1024
+        var buffer = Data(capacity: chunk)
+        var received = 0
+        for try await byte in bytes {
+            received += 1
+            guard received <= limit else {
+                bytes.task.cancel()
+                throw tooLarge
+            }
+            buffer.append(byte)
+            if buffer.count == chunk {
+                try handle.write(contentsOf: buffer)
+                buffer.removeAll(keepingCapacity: true)
+                progress(Double(received) / Double(max(limit, 1)))
+            }
+        }
+        try handle.write(contentsOf: buffer)
+        progress(1)
     }
 
     /// Unpacked into `folder`, and checked.
@@ -400,61 +446,87 @@ final class Updater: @unchecked Sendable {
         switch block {
         case .microphoneInUse:
             return "A microphone is in use. Install once the call is over."
+        case .microphoneUnknown:
+            return "SimpleMuteMac cannot tell whether a microphone is in use right now, so it will "
+                + "not restart. Try again in a moment."
         case .muted:
             return "Unmute first: installing restarts SimpleMuteMac, which gives the microphone back."
         }
     }
 
+    /// Where an install leaves its files beside the app and in Application Support.
+    private static let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        .appendingPathComponent("SimpleMuteMac", isDirectory: true)
+    private static let ackPrefix = "update-started-"
+    #if E2E
+    private static let silentMarker = support.appendingPathComponent("e2e-silent-start")
+    #endif
+
     /// Copies the update in beside the app, swaps it in, and quits, to be opened again by a
     /// helper. `done` gets nil once on the way out, otherwise why not (also shown in About).
     func install(simulating simulation: Simulation? = nil, done: @escaping (String?) -> Void) {
-        guard !phase.isWorking, case .ready(let version) = phase, let staged else { return done("No update is ready.") }
+        guard case .ready(let version) = phase, let staged else { return done("No update is ready.") }
         if let block = installBlock() { return done(Self.message(block)) }
+        cancelCheck()
         phase = .installing
         let current = Bundle.main.bundleURL.resolvingSymlinksInPath()
+        let incoming = current.deletingLastPathComponent()
+            .appendingPathComponent("\(Self.sparePrefix)\(UUID().uuidString).app")
+        // Recorded before it exists, so a launch after a crash at any point finds it.
+        Settings.updateJournal.append(incoming.path)
         Task {
-            let prepared: Result<URL, Error>
+            let prepared: Error?
             do {
-                prepared = .success(try Self.prepare(staged, beside: current))
+                try Self.prepare(staged, at: incoming, beside: current)
+                prepared = nil
             } catch {
-                prepared = .failure(error)
+                prepared = error
             }
             await MainActor.run {
-                self.finishInstall(prepared, staged, version: version, current: current,
+                self.finishInstall(prepared, staged, incoming: incoming, version: version, current: current,
                                    simulation: simulation, done: done)
             }
         }
     }
 
-    private func finishInstall(_ prepared: Result<URL, Error>, _ staged: Staged, version: String, current: URL,
+    private func finishInstall(_ prepared: Error?, _ staged: Staged, incoming: URL, version: String, current: URL,
                                simulation: Simulation?, done: (String?) -> Void) {
-        let incoming: URL
-        switch prepared {
-        case .failure(let error):
-            return done(installFailed(Self.describe(error)))
-        case .success(let url):
-            incoming = url
+        if let prepared {
+            Self.forget(incoming)
+            return done(installFailed(Self.describe(prepared)))
         }
-        // Asked again: copying and checking took seconds, and a call may have started.
-        if let block = installBlock() {
-            try? FileManager.default.removeItem(at: incoming)
+        // Asked again: copying and checking took seconds, and a call may have started. From
+        // here to the quit nothing waits on anything.
+        var block = installBlock()
+        #if E2E
+        if simulation == .lateBlock { block = .microphoneInUse }
+        #endif
+        if let block {
+            Self.forget(incoming)
             phase = .ready(version: version)
+            schedule()
             return done(Self.message(block))
         }
-        do {
-            try swapAndRelaunch(incoming, into: current, simulation: simulation)
-        } catch {
-            return done(installFailed(Self.describe(error)))
-        }
+        let ack = Self.support.appendingPathComponent("\(Self.ackPrefix)\(UUID().uuidString)")
+        try? FileManager.default.createDirectory(at: Self.support, withIntermediateDirectories: true)
         Settings.pendingUpdate = Settings.PendingUpdate(
             version: staged.manifest.version, build: staged.manifest.build, from: AppInfo.version,
             hadAccessibility: AX.isTrusted, hadInputMonitoring: SingleKeyMonitor.hasPermission,
-            previous: incoming.path)
+            previous: incoming.path, ack: ack.path)
+        do {
+            try swapAndRelaunch(incoming, into: current, ack: ack, simulation: simulation)
+        } catch {
+            Settings.pendingUpdate = nil
+            Self.forget(incoming)
+            return done(installFailed(Self.describe(error)))
+        }
         Log.write("updates: installed \(staged.manifest.version), relaunching")
-        discardStaged()
+        // Written through before quitting: the relaunched version reads it within a second.
+        UserDefaults.standard.synchronize()
         done(nil)
-        // After whatever asked has had its answer.
-        DispatchQueue.main.async { NSApp.terminate(nil) }
+        // The download is cleared by the next launch. Quitting now gives the microphone back
+        // as on any quit, moments after it was last seen idle and unmuted.
+        NSApp.terminate(nil)
     }
 
     private func installFailed(_ message: String) -> String {
@@ -464,9 +536,17 @@ final class Updater: @unchecked Sendable {
         return message
     }
 
+    /// The copy beside the app is gone, or is going: off the journal once it no longer exists.
+    private static func forget(_ incoming: URL) {
+        try? FileManager.default.removeItem(at: incoming)
+        if !FileManager.default.fileExists(atPath: incoming.path) {
+            Settings.updateJournal.removeAll { $0 == incoming.path }
+        }
+    }
+
     /// The update copied in beside the running app under a hidden name, and checked again
     /// there, the moment before it is swapped in.
-    private static func prepare(_ staged: Staged, beside current: URL) throws -> URL {
+    private static func prepare(_ staged: Staged, at incoming: URL, beside current: URL) throws {
         let fm = FileManager.default
         guard current.pathExtension == "app" else { throw Failure("SimpleMuteMac is not running from an app.") }
         let folder = current.deletingLastPathComponent()
@@ -474,31 +554,20 @@ final class Updater: @unchecked Sendable {
             throw Failure("SimpleMuteMac cannot replace itself in \(folder.path). "
                           + "Download the update from its release page instead.")
         }
-        let incoming = folder.appendingPathComponent("\(sparePrefix)\(UUID().uuidString).app")
-        do {
-            try runTool("/usr/bin/ditto", [staged.app.path, incoming.path], "The update could not be copied into place.")
-            try verify(incoming, staged.manifest)
-        } catch {
-            try? fm.removeItem(at: incoming)
-            throw error
-        }
-        return incoming
+        try runTool("/usr/bin/ditto", [staged.app.path, incoming.path], "The update could not be copied into place.")
+        try verify(incoming, staged.manifest)
     }
 
-    private func swapAndRelaunch(_ incoming: URL, into current: URL, simulation: Simulation?) throws {
-        let fm = FileManager.default
+    private func swapAndRelaunch(_ incoming: URL, into current: URL, ack: URL, simulation: Simulation?) throws {
         guard renamex_np(incoming.path, current.path, UInt32(RENAME_SWAP)) == 0 else {
-            let reason = String(cString: strerror(errno))
-            try? fm.removeItem(at: incoming)
-            throw Failure("The update could not be swapped in (\(reason)).")
+            throw Failure("The update could not be swapped in (\(String(cString: strerror(errno)))).")
         }
         // `incoming` now holds the version that is running, kept until the new one starts.
         do {
             if simulation == .afterSwap { throw Failure("Simulated failure after the swap.") }
-            try relaunch(current, previous: incoming, simulation: simulation)
+            try relaunch(current, previous: incoming, ack: ack, simulation: simulation)
         } catch {
             if renamex_np(incoming.path, current.path, UInt32(RENAME_SWAP)) == 0 {
-                try? fm.removeItem(at: incoming)
                 throw Failure("\(Self.describe(error)) The previous version was put back.")
             }
             throw Failure("\(Self.describe(error)) The previous version is at \(incoming.path).")
@@ -506,37 +575,67 @@ final class Updater: @unchecked Sendable {
     }
 
     /// A helper that waits for this process to end (a minute at most), then opens `app`.
-    /// The new version removes `previous` once it has started; if it does not within 30 s,
-    /// or cannot be opened, the helper puts `previous` back and opens that instead.
-    private func relaunch(_ app: URL, previous: URL, simulation: Simulation?) throws {
+    /// The new version creates `ack` once it has started; only then does the helper delete
+    /// `previous`. If `app` cannot be opened, or says nothing within a minute, the helper
+    /// stops it, puts `previous` back and opens that instead.
+    private func relaunch(_ app: URL, previous: URL, ack: URL, simulation: Simulation?) throws {
         // -n: a new instance even if Launch Services has not yet noticed this one is gone.
         var openArguments = ["-n"]
+        var patience = 300
         #if E2E
         // Opened as the harness opens it, so the new version is under test too.
         if TestHook.isActive {
             let env = ProcessInfo.processInfo.environment
             openArguments += ["SIMPLEMUTE_E2E", "SIMPLEMUTE_UPDATE_FEED", "SIMPLEMUTE_UPDATE_KEY"]
                 .compactMap { name in env[name].map { ["--env", "\(name)=\($0)"] } }.flatMap { $0 }
+            if simulation == .silent {
+                // A file, read once: `open` hands the helper's whole environment on, so a
+                // variable would reach the version put back as well.
+                FileManager.default.createFile(atPath: Self.silentMarker.path, contents: nil)
+                patience = 25
+            }
         }
         #endif
         openArguments.append(app.path)
         let opener = simulation == .launch ? "/usr/bin/false" : "/usr/bin/open"
+        // Compared with what `ps` reports, both as real paths (/var is /private/var), as plain
+        // strings: no pattern to get wrong.
+        let executable = Self.realPath(app.path + "/Contents/MacOS/SimpleMuteMac")
         let script = """
-            pid=$1; app=$2; previous=$3; opener=$4; shift 4
+            pid=$1; app=$2; previous=$3; ack=$4; opener=$5; patience=$6; executable=$7; shift 7
+            running() {
+                /bin/ps -axo pid=,comm= | while read -r p c; do
+                    [ "${c##*/}" = SimpleMuteMac ] && [ "$(/bin/realpath "$c" 2>/dev/null)" = "$executable" ] && echo "$p"
+                done
+            }
             n=0
             while /bin/kill -0 "$pid" 2>/dev/null && [ $n -lt 300 ]; do /bin/sleep 0.2; n=$((n+1)); done
             if "$opener" "$@"; then
                 n=0
-                while [ -e "$previous" ] && [ $n -lt 150 ]; do /bin/sleep 0.2; n=$((n+1)); done
+                while [ ! -e "$ack" ] && [ $n -lt "$patience" ]; do /bin/sleep 0.2; n=$((n+1)); done
             fi
-            if [ -e "$previous" ]; then
-                /bin/mv "$app" "$previous.failed" && /bin/mv "$previous" "$app" && /bin/rm -rf "$previous.failed"
+            if [ -e "$ack" ]; then
+                /bin/rm -f "$ack"
+                /bin/rm -rf "$previous"
+                exit 0
+            fi
+            for p in $(running); do /bin/kill "$p"; done
+            n=0
+            while [ -n "$(running)" ] && [ $n -lt 50 ]; do /bin/sleep 0.2; n=$((n+1)); done
+            for p in $(running); do /bin/kill -9 "$p"; done
+            [ -e "$previous" ] || exit 1
+            /bin/mv "$app" "$previous.failed" || exit 1
+            if /bin/mv "$previous" "$app"; then
+                /bin/rm -rf "$previous.failed"
                 exec /usr/bin/open "$@"
             fi
+            /bin/mv "$previous.failed" "$app"
+            exit 1
             """
         let helper = Process()
         helper.executableURL = URL(fileURLWithPath: "/bin/sh")
-        helper.arguments = ["-c", script, "sh", String(getpid()), app.path, previous.path, opener] + openArguments
+        helper.arguments = ["-c", script, "sh", String(getpid()), app.path, previous.path, ack.path, opener,
+                            String(patience), executable] + openArguments
         helper.standardInput = FileHandle.nullDevice
         helper.standardOutput = FileHandle.nullDevice
         helper.standardError = FileHandle.nullDevice
@@ -545,18 +644,32 @@ final class Updater: @unchecked Sendable {
 
     // MARK: - At launch
 
-    /// Whether this run is the update the last one installed; asked once, at launch. Lets
-    /// the relaunch helper know it started, and clears what earlier installs left behind.
+    /// Whether this run is the update the last one installed; asked once, first thing at
+    /// launch. Tells the relaunch helper this version started, and clears what earlier
+    /// installs left behind.
     func finishUpdate() -> Updated? {
-        defer { Self.cleanUp() }
-        guard let pending = Settings.pendingUpdate else { return nil }
+        #if E2E
+        // Stands in for a new version that never gets this far: nothing read, nothing said.
+        if TestHook.isActive, (try? FileManager.default.removeItem(at: Self.silentMarker)) != nil { return nil }
+        #endif
+        let pending = Settings.pendingUpdate
         Settings.pendingUpdate = nil
+        var keep: String?
+        defer { Self.cleanUp(keeping: keep) }
+        guard let pending else { return nil }
         guard pending.version == AppInfo.version, String(pending.build) == AppInfo.build else {
             if pending.from == AppInfo.version {
                 phase = .failed("SimpleMuteMac \(pending.version) did not start, so \(pending.from) was put back.")
                 Log.write("updates: \(pending.version) did not start; back on \(pending.from)")
             }
             return nil
+        }
+        if let ack = pending.ack.map(URL.init(fileURLWithPath:)),
+           ack.deletingLastPathComponent().standardizedFileURL == Self.support.standardizedFileURL,
+           ack.lastPathComponent.hasPrefix(Self.ackPrefix) {
+            FileManager.default.createFile(atPath: ack.path, contents: nil)
+            // The helper deletes it once it has seen this.
+            keep = pending.previous
         }
         let updated = Updated(
             from: pending.from, to: pending.version,
@@ -568,14 +681,29 @@ final class Updater: @unchecked Sendable {
         return updated
     }
 
-    /// Downloads from earlier runs, and hidden copies beside the app left by an install
-    /// that was cut short, or by the one that just finished.
-    private static func cleanUp() {
+    /// Earlier downloads, and the hidden copies the updater itself made and recorded,
+    /// except `keeping`: the version just replaced, which the relaunch helper deletes once
+    /// it has seen this one start.
+    private static func cleanUp(keeping: String?) {
         let fm = FileManager.default
         try? fm.removeItem(at: staging)
-        let folder = Bundle.main.bundleURL.resolvingSymlinksInPath().deletingLastPathComponent()
-        for name in (try? fm.contentsOfDirectory(atPath: folder.path)) ?? [] where name.hasPrefix(sparePrefix) {
-            try? fm.removeItem(at: folder.appendingPathComponent(name))
+        let running = Bundle.main.bundleURL.resolvingSymlinksInPath().path
+        Settings.updateJournal = Settings.updateJournal.filter { path in
+            guard path != keeping else { return true }
+            let url = URL(fileURLWithPath: path)
+            guard url.lastPathComponent.hasPrefix(sparePrefix), url.pathExtension == "app", path != running else {
+                return false
+            }
+            try? fm.removeItem(at: url)
+            try? fm.removeItem(atPath: path + ".failed")
+            return fm.fileExists(atPath: path)
+        }
+        // Acknowledgements the helper never collected.
+        for name in (try? fm.contentsOfDirectory(atPath: support.path)) ?? [] where name.hasPrefix(ackPrefix) {
+            let url = support.appendingPathComponent(name)
+            let age = (try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate)
+                .map { Date().timeIntervalSince($0) } ?? .infinity
+            if age > 5 * 60 { try? fm.removeItem(at: url) }
         }
     }
 
@@ -588,12 +716,18 @@ final class Updater: @unchecked Sendable {
 
     private static func describe(_ error: Error) -> String {
         if let failure = error as? Failure { return failure.description }
+        if error is CancellationError { return "The check was stopped." }
         if let url = error as? URLError {
-            // Only a download over its signed size is ever cancelled.
-            return url.code == .cancelled ? "The download was larger than the signed update, so it was stopped."
+            return url.code == .cancelled ? "The check was stopped."
                 : "Could not reach GitHub (\(url.localizedDescription))."
         }
         return error.localizedDescription
+    }
+
+    private static func realPath(_ path: String) -> String {
+        guard let resolved = realpath(path, nil) else { return path }
+        defer { free(resolved) }
+        return String(cString: resolved)
     }
 
     private static func runTool(_ path: String, _ arguments: [String], _ failure: String) throws {

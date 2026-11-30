@@ -99,6 +99,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         #if E2E
         TestHook.start { [weak self] in self?.e2e($0) ?? ["error": "gone"] }
         #endif
+        // First: the helper that relaunched this version waits to hear that it started.
+        updated = updater.finishUpdate()
         startBrowserBridge()
         // Read first: the launch event is only current while this method runs.
         let atLogin = launchedAsLoginItem
@@ -153,12 +155,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         sync.onNoticeMuteKept = { [weak self] in self?.noticeMuteKept() }
         sync.onGaveUp = { [weak self] app, target in self?.meetingAppWouldNotFollow(app, target) }
         sync.onStatusChange = { [weak self] in self?.windows.model.refresh() }
-        updated = updater.finishUpdate()
         // Read fresh from the hardware: an install quits, which gives every microphone back.
+        // A Hold to Talk key held down has only lifted the mute until it comes up.
         updater.installBlock = { [weak self] in
             guard let self else { return .microphoneInUse }
             return UpdateCheck.installBlock(microphoneInUse: self.audio.recheckInputActivity(),
-                                            muted: self.audio.isMuted || self.audio.hasLeftoverMute)
+                                            muted: self.audio.isMuted || self.audio.hasLeftoverMute
+                                                || self.hold.isHolding)
         }
         updater.onChange = { [weak self] in self?.render() }
         updater.schedule()
@@ -1164,6 +1167,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// welcome if it has not been seen (the app may have started at login, silently),
     /// else Settings.
     private func showFront() {
+        // A copy under the end-to-end harness never puts a window in front of you.
+        guard !TestHook.isActive else { return }
         if windows.isWelcomeOpen
             || WelcomeGate.shouldShowOnReopen(windowOpen: windows.hasOpenWindow,
                                               welcomeSeen: Settings.welcomeSeen) {

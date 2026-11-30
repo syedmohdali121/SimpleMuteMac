@@ -22,6 +22,9 @@ final class UpdateCheckTests: XCTestCase {
         XCTAssertEqual(v("1.0", 5), v("1.0.0", 5))
         XCTAssertNil(AppVersion("0.8.0-beta", build: 1))
         XCTAssertNil(AppVersion("", build: 1))
+        XCTAssertNil(AppVersion("0.+8.0", build: 1), "digits only")
+        XCTAssertNil(AppVersion("0. 8", build: 1))
+        XCTAssertNil(AppVersion("0..8", build: 1))
     }
 
     func testOnlyASignedManifestIsRead() throws {
@@ -57,7 +60,8 @@ final class UpdateCheckTests: XCTestCase {
         XCTAssertEqual(UpdateCheck.verdict(manifest(version: "0.7.0", build: 10).0, current: current, system: system), .notNewer,
                        "a rebuild of the same version is not an update")
         guard case .invalid = UpdateCheck.verdict(manifest(minimum: "unknown").0, current: current, system: system),
-              case .invalid = UpdateCheck.verdict(manifest(minimum: "13.x").0, current: current, system: system) else {
+              case .invalid = UpdateCheck.verdict(manifest(minimum: "13.x").0, current: current, system: system),
+              case .invalid = UpdateCheck.verdict(manifest(minimum: "13.+1").0, current: current, system: system) else {
             return XCTFail("a minimum macOS that is not a version must not mean no minimum")
         }
         XCTAssertEqual(UpdateCheck.verdict(manifest(minimum: "15.0").0, current: current, system: system), .needsNewerSystem("15.0"))
@@ -127,7 +131,7 @@ final class UpdateCheckTests: XCTestCase {
 
     func testInstallingWaitsForTheCallAndForAMuteToBeLifted() {
         XCTAssertEqual(UpdateCheck.installBlock(microphoneInUse: true, muted: false), .microphoneInUse)
-        XCTAssertEqual(UpdateCheck.installBlock(microphoneInUse: nil, muted: false), .microphoneInUse, "unknown is not idle")
+        XCTAssertEqual(UpdateCheck.installBlock(microphoneInUse: nil, muted: false), .microphoneUnknown, "unknown is not idle")
         XCTAssertEqual(UpdateCheck.installBlock(microphoneInUse: false, muted: true), .muted)
         XCTAssertNil(UpdateCheck.installBlock(microphoneInUse: false, muted: false))
     }

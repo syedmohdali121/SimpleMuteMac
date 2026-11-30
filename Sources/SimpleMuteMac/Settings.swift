@@ -109,6 +109,16 @@ enum Settings {
         var hadInputMonitoring: Bool
         /// Where the version that installed it waits, until this one has started.
         var previous: String?
+        /// The file this version creates once it has started, which the relaunch helper
+        /// waits for before it lets go of `previous`.
+        var ack: String?
+    }
+
+    /// Hidden copies of the app the updater created beside it, so a launch removes only
+    /// those, whatever else sits in that folder.
+    static var updateJournal: [String] {
+        get { UserDefaults.standard.stringArray(forKey: "updateJournal") ?? [] }
+        set { UserDefaults.standard.set(newValue.isEmpty ? nil : newValue, forKey: "updateJournal") }
     }
 
     static var pendingUpdate: PendingUpdate? {
