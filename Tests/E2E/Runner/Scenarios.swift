@@ -298,6 +298,9 @@ enum Scenarios {
         c.expect(node.terminationStatus == 0 || !c.failures.isEmpty, "the Meet script exited \(node.terminationStatus)")
     }
 
+    /// Longer than the app's own checks after a press (TeamsSync.settle and its retry).
+    static let settle: TimeInterval = 4.5
+
     /// The checks every meeting app gets once its meeting is up: `muted` reads the app's
     /// own control (nil: not found), `press` presses it.
     static func inMeeting(_ c: Context, _ name: String, muted: @escaping () -> Bool?, press: () -> Bool) throws {
@@ -311,13 +314,16 @@ enum Scenarios {
         Keys.pressShortcut(keyCode: shortcut.keyCode, carbonModifiers: shortcut.modifiers)
         c.expect(wait(4, every: 0.3) { muted() == true ? true : nil } ?? false, "\(name) did not follow the shortcut's mute")
         c.expect(mic.muted == true && (try? c.state.muted) == true, "the shortcut did not mute \(mic)")
+        // As a person would: the app keeps checking the meeting app for a couple of seconds
+        // after each press, and acting inside that window is carried-forward item (a).
+        Thread.sleep(forTimeInterval: Self.settle)
         Keys.pressShortcut(keyCode: shortcut.keyCode, carbonModifiers: shortcut.modifiers)
         c.expect(wait(4, every: 0.3) { muted() == false ? true : nil } ?? false, "\(name) did not follow the shortcut's unmute")
         c.expect(waitFor(2) { mic.muted == false }, "the shortcut did not unmute \(mic)")
-        Thread.sleep(forTimeInterval: 1)
+        Thread.sleep(forTimeInterval: Self.settle)
         c.expect(press(), "could not press \(name)'s own mute")
         c.expect(waitFor(4) { (try? Hook.state().muted) == true && mic.muted == true }, "a mute inside \(name) did not mute the microphone")
-        Thread.sleep(forTimeInterval: 1)
+        Thread.sleep(forTimeInterval: Self.settle)
         c.expect(press(), "could not press \(name)'s own unmute")
         c.expect(waitFor(4) { (try? Hook.state().muted) == false && mic.muted == false }, "an unmute inside \(name) did not unmute the microphone")
     }
@@ -379,23 +385,33 @@ enum Scenarios {
             meetNow = teams.await(15) { $0.role == "AXButton" && $0.title == "Meet now" }
         }
         guard let meetNow else { throw Skip(reason: "no Meet now in Teams (signed out?)") }
-        meetNow.press()
-        c.note("Teams: Meet now")
-        if let start = teams.await(15, { $0.role == "AXButton" && $0.title == "Start meeting" && $0.enabled }) {
-            start.press()
-            c.note("Teams: Start meeting")
+        // In front, as a person would have it: in the background Teams drops presses.
+        teams.activate()
+        // Teams drops a press that comes before its next screen is ready, enabled or not:
+        // each step is pressed until the screen after it shows.
+        let titled = { (title: String) in { (e: AXApp.Element) in e.role == "AXButton" && e.title == title && e.enabled } }
+        func step(_ title: String, _ first: AXApp.Element?, until next: @escaping (AXApp.Element) -> Bool) -> Bool {
+            for attempt in 1...3 {
+                guard let button = attempt == 1 ? (first ?? teams.await(15, titled(title))) : teams.find(titled(title))
+                else { break }
+                button.press()
+                c.note("Teams: \(title)\(attempt > 1 ? " again" : "")")
+                if teams.await(12, next) != nil { return true }
+            }
+            return teams.find(next) != nil
         }
-        guard let join = teams.await(30, { $0.role == "AXButton" && $0.title == "Join now" && $0.enabled }) else {
-            throw Skip(reason: "Teams showed no Join now")
-        }
+        guard step("Meet now", meetNow, until: titled("Start meeting")) else { throw Skip(reason: "Teams showed no Start meeting") }
+        guard step("Start meeting", nil, until: titled("Join now")) else { throw Skip(reason: "Teams showed no Join now") }
+        guard let join = teams.find(titled("Join now")) else { throw Skip(reason: "Teams showed no Join now") }
         if let camera = teams.find({ $0.role == "AXCheckBox" && $0.title.hasPrefix("Turn camera off") }) {
             camera.press()
             c.note("Teams: camera off")
         }
-        join.press()
-        c.note("Teams: Join now")
-        // A new meeting opens with an invite dialog over its controls.
-        if wait(15, every: 0.5, { muted() }) == nil, let close = button("Close") {
+        // In the meeting once the pre-join screen's Join now is gone.
+        _ = step("Join now", join, until: { e in e.role == "AXButton" && (e.title == "Leave" || e.title == "Close") })
+        // A new meeting opens with "Invite people to join you" over its controls, which
+        // hides them: closed (its ✕) as soon as it shows.
+        if let close = teams.await(10, { e in muted() == nil && e.role == "AXButton" && e.title == "Close" }) {
             close.press()
             c.note("Teams: closed the invite dialog")
         }
@@ -404,6 +420,20 @@ enum Scenarios {
                 leave.press()
                 _ = waitFor(10) { (try? Hook.state().platform.contains("Teams")) == false }
             }
+        }
+        if wait(10, every: 0.5, { muted() }) == nil {
+            let names = teams.windows.map { AXApp.Element($0).title }
+            let buttons = teams.windows.flatMap { window -> [String] in
+                var found: [String] = []
+                var queue = [AXApp.Element(window)]
+                while !queue.isEmpty, found.count < 25 {
+                    let next = queue.removeFirst()
+                    if next.role == "AXButton", !next.title.isEmpty { found.append(next.title) }
+                    queue.append(contentsOf: next.children)
+                }
+                return found
+            }
+            c.note("Teams shows windows \(names), buttons \(buttons)")
         }
         try inMeeting(c, "Teams", muted: muted) {
             (button("Mute mic") ?? button("Unmute mic"))?.press() ?? false
