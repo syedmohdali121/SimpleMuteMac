@@ -14,8 +14,8 @@ It will not start while any microphone is in use: it quits SimpleMuteMac first, 
 unmutes, so a call going on would be opened. End the call, or pass `--force`.
 
 Results print as they go and are saved to `dist/e2e/report.txt`, with the app's log for any
-scenario that fails. A scenario that leaves a microphone in use that was idle when it began
-fails ("left … in use"), so the scenarios after it are not blamed. The app under test logs to `dist/e2e/logs/`, never to your own logs. ✔ passed, ✖ failed, – skipped (not possible on this Mac right now: the
+scenario that fails. A scenario that leaves a microphone recording that was not when it began
+fails ("left … in use") and the run stops there, so the scenarios after it are not blamed. The app under test logs to `dist/e2e/logs/`, never to your own logs. ✔ passed, ✖ failed, – skipped (not possible on this Mac right now: the
 app is not installed, a device cannot be recorded from), and **!** a known issue that still
 reproduces (`teams-race`, carried-forward item (a)): shown on every run, not counted as a
 failure, and reported as no longer reproducing once it is fixed.
@@ -44,8 +44,9 @@ failure, and reported as no longer reproducing once it is fixed.
     it is over.
   - An app the test started that will not quit is killed. A copy you had running is never
     killed; the scenario fails and asks you to end the meeting yourself.
-  - If Zoom says a meeting is already in progress (one killed rather than ended), it is
-    ended only when the test started Zoom; otherwise the scenario is skipped.
+  - If Zoom says a meeting is already in progress, it is ended only when an earlier run
+    recorded leaving one open (`dist/e2e/zoom-meeting-left-open`); otherwise it may be
+    yours, on another device, and the scenario is skipped.
 - **Updates** (`update`): a copy of the test build, stamped 99.0.0 and zipped as a release
   is, served from this Mac (`python3 -m http.server` on 127.0.0.1) with a manifest signed by
   a key made for the run. Only an e2e build launched with that feed and key looks anywhere
