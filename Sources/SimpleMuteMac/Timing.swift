@@ -27,8 +27,8 @@ enum Timing {
     /// Stamped, because the questions worth asking of this log are about spacing: a
     /// remapped mouse button that fires the shortcut twice looks identical to two
     /// deliberate presses until you can see they were 8 ms apart.
-    static func note(_ message: String) {
-        Log.write(message)
+    static func note(_ message: String, level: Log.Level = .info) {
+        Log.write(message, level: level)
         guard enabled else { return }
         FileHandle.standardError.write(Data((stamp() + " " + message + "\n").utf8))
     }

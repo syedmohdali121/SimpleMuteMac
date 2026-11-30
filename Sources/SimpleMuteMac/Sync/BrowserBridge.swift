@@ -82,7 +82,7 @@ final class BrowserBridge {
                                                     attributes: [.posixPermissions: 0o700])
             try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: directory.path)
         } catch {
-            Log.write("bridge: cannot prepare \(directory.path): \(error)")
+            Log.write("bridge: cannot prepare \(directory.path): \(error)", level: .error, console: "the browser bridge could not prepare its folder")
             return
         }
         // Only this app ever creates it, and only one copy runs: anything there is stale.
@@ -98,7 +98,7 @@ final class BrowserBridge {
             path.utf8CString.withUnsafeBytes { raw.copyMemory(from: UnsafeRawBufferPointer(rebasing: $0.prefix(raw.count))) }
         }
         let fd = socket(AF_UNIX, SOCK_STREAM, 0)
-        guard fd >= 0 else { return Log.write("bridge: socket() failed, errno \(errno)") }
+        guard fd >= 0 else { return Log.write("bridge: socket() failed, errno \(errno)", level: .error, console: "the browser bridge socket could not be created") }
         // The socket file takes the process umask at bind; none but this user may open it.
         let previous = umask(0o177)
         let bound = withUnsafePointer(to: &address) {
@@ -108,7 +108,7 @@ final class BrowserBridge {
         }
         umask(previous)
         guard bound == 0, Darwin.listen(fd, 8) == 0 else {
-            Log.write("bridge: cannot listen on \(path), errno \(errno)")
+            Log.write("bridge: cannot listen on \(path), errno \(errno)", level: .error, console: "the browser bridge cannot listen")
             Darwin.close(fd)
             return
         }
@@ -130,7 +130,7 @@ final class BrowserBridge {
                 open(fd)
                 continue
             }
-            Log.write("bridge: refused a connection: \(refusal)")
+            Log.write("bridge: refused a connection: \(refusal)", level: .error, console: "the browser bridge refused a connection")
             Darwin.close(fd)
         }
     }

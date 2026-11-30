@@ -91,6 +91,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// When a microphone muted from outside was last opened, so something that keeps
     /// muting it again is left alone rather than fought every half second.
     private var recentOpens: [TimeInterval] = []
+    /// Switches verbose logging off when its day is up.
+    private var verboseExpiry: Timer?
+    #if E2E
+    /// The last diagnostics zip, for the harness.
+    private var lastExport = ""
+    #endif
     private var gaveUpOpening = false
 
     // MARK: - Lifecycle
@@ -101,6 +107,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         #endif
         // First: the helper that relaunched this version waits to hear that it started.
         updated = updater.finishUpdate()
+        applyVerboseLogging()
         startBrowserBridge()
         // Read first: the launch event is only current while this method runs.
         let atLogin = launchedAsLoginItem
@@ -109,7 +116,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         HotKeyManager.shared.onTrigger = { [weak self] in self?.shortcutPressed() }
         HotKeyManager.shared.onRelease = { [weak self] in self?.shortcutReleased() }
         shortcutRegistered = HotKeyManager.shared.register(shortcut)
-        if !shortcutRegistered { Log.write("⚠︎ shortcut \(shortcut.displayString) could not be registered") }
+        if !shortcutRegistered { Log.write("⚠︎ shortcut \(shortcut.displayString) could not be registered", level: .error, console: "the shortcut could not be registered") }
         configureSingleKey()
         // Granting Input Monitoring in System Settings and coming back should take
         // effect without a restart, where macOS allows it.
@@ -526,7 +533,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let applied = audio.setMuted(target)
         sync.tell(target, command)
         let t3 = DispatchTime.now().uptimeNanoseconds
-        if !applied { Log.write("⚠︎ no device accepted the \(target ? "mute" : "unmute")") }
+        if !applied { Log.write("⚠︎ no device accepted the \(target ? "mute" : "unmute")", level: .error, console: "no device accepted a mute change") }
 
         if target { feedback.play(applied ? .mute : .error) }
         if !applied && !target { feedback.play(.error) }
@@ -716,7 +723,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             case nil:
                 // Unmuting is only safe on a confirmed idle. Keep the mute and look
                 // again, less often each time; nothing else needs to wait for it.
-                Log.write("⚠︎ could not confirm the microphone is idle, keeping the mute")
+                Log.write("⚠︎ could not confirm the microphone is idle, keeping the mute", level: .error, console: "could not confirm the microphone is idle, keeping the mute")
                 self.endCallWatch()
                 return self.armCallEnd(token: token, clear: clear, after: min(delay * 2, 60))
             case false?:
@@ -743,7 +750,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if self.audio.isMuted {
                 Timing.note("microphone idle, clearing the mute")
                 // Nothing is listening, so there is no tone: nobody can be heard either way.
-                if !self.audio.setMuted(false) { Log.write("⚠︎ could not clear the mute after the call") }
+                if !self.audio.setMuted(false) { Log.write("⚠︎ could not clear the mute after the call", level: .error, console: "could not clear the mute after a call") }
             }
             // Clearing restores each device to how it was before this app muted it, so a
             // device muted beforehand stays muted. The icon stays up to say so.
@@ -860,7 +867,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             // Devices come back from sleep renegotiated, and not always wearing the mute
             // they went to sleep with.
             Log.write("session: woke")
-            self?.audio.logSnapshot("wake", after: 2)
+            self?.audio.logSnapshot("wake", after: 2, full: true)
+            self?.applyVerboseLogging()
+            self?.windows.model.refresh()
         }
         DistributedNotificationCenter.default().addObserver(
             forName: Notification.Name("com.apple.screenIsLocked"), object: nil, queue: .main
@@ -1107,6 +1116,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             previewSound: { [weak self] pack in self?.previewSound(pack) },
             forceUnmute: { [weak self] in self?.forceUnmute() },
             showLog: { [weak self] in self?.showLog() },
+            setVerboseLogging: { [weak self] on in self?.setVerboseLogging(on) },
+            report: { [weak self] window, done in self?.reportProblem(window, done: done) },
             requestAccessibility: { [weak self] in self?.requestAccessibility() },
             setSync: { [weak self] app, on in
                 Settings.setSyncs(app, on)
@@ -1202,11 +1213,103 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Takes a fresh reading first, so the file shows the state as it is now and not
     /// only as it was at the last keypress.
     private func showLog() {
-        audio.logSnapshot("log opened")
+        audio.logSnapshot("log opened", full: true)
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
             Log.flush()
-            NSWorkspace.shared.activateFileViewerSelecting([Log.file])
+            NSWorkspace.shared.activateFileViewerSelecting([Log.current])
         }
+    }
+
+    // MARK: - Logging and reports
+
+    private func setVerboseLogging(_ on: Bool) {
+        Settings.verboseLoggingUntil = on ? Date().addingTimeInterval(Settings.verboseLoggingSpan) : nil
+        Log.write("logging: verbose " + (on ? "on for \(Int(Settings.verboseLoggingSpan / 3600)) hours" : "off"))
+        applyVerboseLogging()
+        if on { audio.logSnapshot("verbose logging on", full: true) }
+    }
+
+    /// Verbose logging as Settings has it, and its switching itself off when its time is up.
+    /// Again on wake: a timer does not run while the Mac sleeps.
+    private func applyVerboseLogging() {
+        let until = Settings.verboseLoggingUntil
+        Log.setVerbose(until != nil)
+        verboseExpiry?.invalidate()
+        verboseExpiry = nil
+        guard let until else { return }
+        verboseExpiry = Timer.scheduledTimer(withTimeInterval: max(1, until.timeIntervalSinceNow + 1),
+                                             repeats: false) { [weak self] _ in
+            Log.write("logging: verbose switched itself off")
+            self?.applyVerboseLogging()
+            self?.windows.model.refresh()
+        }
+    }
+
+    /// A fresh reading of every device, into the log and the summary, then the zip of
+    /// the span asked for, once that reading is in the log. The span is fixed at the click.
+    /// The reading is waited for 5 s at most: a device that does not answer is likely the
+    /// problem being reported, and must not keep the rest of the evidence from being saved.
+    private func reportProblem(_ window: DiagnosticsWindow, done: @escaping (Result<Diagnostics.Report, Error>) -> Void) {
+        let start = window.start(now: Date())
+        Log.write("diagnostics: exporting \(window.rawValue)")
+        let summary = diagnosticsSummary()
+        var sent = false
+        let export = { (reading: SnapshotFormat.Reading?) in
+            guard !sent else { return }
+            sent = true
+            if reading == nil { Log.write("diagnostics: no device reading within 5 s, saving without it") }
+            Diagnostics.export(window: window, start: start, summary: summary, reading: reading) { result in
+                switch result {
+                case .success(let report): Log.write("diagnostics: saved \(report.zip.lastPathComponent)")
+                case .failure(let error):
+                    Log.write("diagnostics: \(error.localizedDescription)", level: .error, console: "diagnostics could not be saved")
+                }
+                done(result)
+            }
+        }
+        audio.logSnapshot("diagnostics", full: true) { export($0) }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 5) { export(nil) }
+    }
+
+    /// What the app and this Mac are set up as, for the top of a report. Nothing here
+    /// reads a device: that is the export's own reading.
+    private func diagnosticsSummary() -> String {
+        var model = [CChar](repeating: 0, count: 64)
+        var length = model.count
+        let mac = sysctlbyname("hw.model", &model, &length, nil, 0) == 0 ? String(cString: model) : "unknown"
+        let onOff = { (on: Bool) in on ? "on" : "off" }
+        // Where it runs from, not the path, which can name folders of yours.
+        let bundle = Bundle.main.bundlePath
+        let location = bundle.hasPrefix("/Applications/") ? "/Applications"
+            : bundle.hasPrefix(FileManager.default.homeDirectoryForCurrentUser.path + "/") ? "a folder in your home folder"
+            : "elsewhere"
+        var lines = [
+            "SimpleMuteMac \(AppInfo.versionString), run from \(location)",
+            "macOS \(ProcessInfo.processInfo.operatingSystemVersionString), \(mac)",
+            "",
+            "Shortcut: \(shortcut.displayString)\(shortcutRegistered ? "" : " (could not be registered)")",
+            "Single key: \(Settings.singleKey?.rawValue ?? "none") (\(singleKeyStatus)), "
+                + "hold to talk: \(onOff(Settings.holdToTalk)), single key hold: \(onOff(Settings.singleKeyHold))",
+            "Sound: \(Settings.soundEnabled ? Settings.soundPack.rawValue : "off")",
+            "Launch at login: \(onOff(LaunchAtLogin.isEnabled))",
+            "Check for updates automatically: \(onOff(Settings.autoCheckUpdates))",
+            "Verbose logging: \(onOff(Settings.verboseLoggingUntil != nil))",
+            "",
+            "Accessibility: \(AX.isTrusted ? "allowed" : "not allowed")",
+            "Input Monitoring: \(SingleKeyMonitor.hasPermission ? "allowed" : "not allowed")",
+            "",
+            // Nothing that reads a device here (a leftover mute does): the export's own reading has it.
+            "App muted: \(audio.isMuted), microphone in use: \(audio.isInputActive)",
+            "Meeting apps:",
+        ]
+        for app in sync.status {
+            lines.append("  \(app.app.rawValue): sync \(onOff(app.enabled)), running \(app.running), "
+                         + "in meeting \(app.inMeeting), shows muted \(app.shows.map { String($0) } ?? "unknown"), "
+                         + "kept in step \(app.keptInStep)")
+        }
+        lines.append("Browsers connected: " + (meet.connectedBrowsers.isEmpty ? "none" : meet.connectedBrowsers.joined(separator: ", "))
+                     + (meet.outdatedBrowsers.isEmpty ? "" : "; outdated extension: " + meet.outdatedBrowsers.joined(separator: ", ")))
+        return lines.joined(separator: "\n") + "\n"
     }
 
     @objc private func disableSound() {
@@ -1388,6 +1491,23 @@ extension AppDelegate {
             lastInstallProblem = ""
             let simulation = (command["fail"] as? String).flatMap(Updater.Simulation.init(rawValue:))
             updater.install(simulating: simulation) { [weak self] problem in self?.lastInstallProblem = problem ?? "" }
+        case "setVerbose":
+            setVerboseLogging(command["on"] as? Bool ?? false)
+        case "log":
+            // The harness writes a line as the app would, for the export to find.
+            Log.write(command["message"] as? String ?? "")
+        case "pruneLogs":
+            Log.prune()
+        case "exportDiagnostics":
+            // Answers at once; the harness waits for `lastExport` to change.
+            lastExport = ""
+            let window = (command["window"] as? String).flatMap(DiagnosticsWindow.init(rawValue:)) ?? .lastHour
+            reportProblem(window) { [weak self] result in
+                switch result {
+                case .success(let report): self?.lastExport = report.zip.path
+                case .failure(let error): self?.lastExport = "failed: \(error.localizedDescription)"
+                }
+            }
         case "notify":
             guard let name = command["name"] as? String else { return ["error": "name"] }
             NSWorkspace.shared.notificationCenter.post(name: Notification.Name(name), object: nil)
@@ -1418,6 +1538,8 @@ extension AppDelegate {
             "version": AppInfo.version, "build": AppInfo.build, "bundle": Bundle.main.bundlePath,
             "update": updater.phase.name, "updateDetail": "\(updater.phase)", "updateBadge": updater.badge,
             "updatedFrom": updated?.from ?? "", "installProblem": lastInstallProblem,
+            "logFile": Log.current.path, "lastExport": lastExport,
+            "verbose": Settings.verboseLoggingUntil != nil,
         ]
     }
 }

@@ -10,6 +10,34 @@ TuanBT; its earlier history is in that repository.
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-11-30
+
+### Added
+- **Report a problem** in Settings › Troubleshooting saves a diagnostics zip covering the
+  span you choose (last hour, today, the last 3 days, or everything kept). Then **Show Zip**
+  and **Open Issue…** open it in Finder and a new GitHub issue with your version filled
+  in. The zip holds the log for that span, the launch details from before it, and a
+  summary of your settings, permissions, meeting apps and devices. Your home folder, your
+  name and Bluetooth addresses are taken out where they can be found.
+- **Verbose logging** in Settings › Troubleshooting: lists every input device after each
+  change, for reproducing a problem. It switches itself off after a day.
+- Errors (a mute that would not hold, a shortcut that could not be registered, a meeting
+  app that would not follow) also go to the macOS system log, so they show in Console, as a
+  fixed description without device names or paths; the details stay in the log file.
+
+### Changed
+- One log file per launch in `~/Library/Logs/SimpleMuteMac`. Files last written over a week ago go,
+  and the oldest go once they pass 20 MB together; a launch that runs for weeks moves to a
+  new file every 5 MB. The old `SimpleMuteMac.log` files age out the same way.
+- After a press, the log has one line about the microphones in use instead of every
+  input device. Every device is still listed at launch, on wake, when the devices change
+  (now also with nothing recording), when it cannot be read which are in use, and whenever
+  one does not match the app (⚠︎). A reading overtaken by a quick mute and unmute says so.
+- Log lines carry their UTC offset, so an export stays in order when clocks change.
+- Internal timing lines (`persist`, `sound: queued`) are written only with verbose logging.
+- The end-to-end tests log to `dist/e2e/logs/`, no longer into your own logs, and their
+  verbose logging switch no longer touches yours.
+
 ## [0.8.0] - 2026-11-30
 
 ### Added

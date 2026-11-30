@@ -1,11 +1,13 @@
 import Darwin
 import Foundation
+import SimpleMuteCore
 
 /// Starting, quitting and killing the --e2e build, and reading what it logged.
 enum AppProcess {
     static var bundle = "dist/e2e/SimpleMuteMac.app"
-    static let log = FileManager.default.homeDirectoryForCurrentUser
-        .appendingPathComponent("Library/Logs/SimpleMuteMac/SimpleMuteMac.log")
+    /// Where the app under test logs: its own folder, never the user's logs.
+    static let logs = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
+        .appendingPathComponent("dist/e2e/logs", isDirectory: true)
 
     /// Launched as a person would (`open`), so it is its own responsible process for macOS
     /// permissions, with the hook switched on.
@@ -14,7 +16,7 @@ enum AppProcess {
         let open = Process()
         open.executableURL = URL(fileURLWithPath: "/usr/bin/open")
         let extra = env.sorted { $0.key < $1.key }.flatMap { ["--env", "\($0.key)=\($0.value)"] }
-        open.arguments = ["-n", "--env", "SIMPLEMUTE_E2E=1"] + extra + [path]
+        open.arguments = ["-n", "--env", "SIMPLEMUTE_E2E=1", "--env", "SIMPLEMUTE_LOG_DIR=\(logs.path)"] + extra + [path]
         try open.run()
         open.waitUntilExit()
         guard let state = wait(10, { try? Hook.state() }) else { throw E2EError("the app did not come up") }
@@ -28,17 +30,21 @@ enum AppProcess {
         return wait(10, { Darwin.kill(pid, 0) != 0 ? true : nil }) ?? false
     }
 
-    /// Lines the app logged since `mark` (a byte offset from `logMark()`).
-    static func logMark() -> UInt64 {
-        (try? FileManager.default.attributesOfItem(atPath: log.path)[.size] as? UInt64) ?? 0
+    /// Lines the app logged since `mark` (a time from `logMark()`), from every launch since.
+    static func logMark() -> Date { Date() }
+
+    static func logSince(_ mark: Date) -> [String] {
+        logEntries(since: mark).flatMap { $0.text.split(separator: "\n").map(String.init) }
     }
 
-    static func logSince(_ mark: UInt64) -> [String] {
-        guard let handle = try? FileHandle(forReadingFrom: log) else { return [] }
-        defer { try? handle.close() }
-        try? handle.seek(toOffset: mark)
-        let data = handle.readDataToEndOfFile()
-        return String(decoding: data, as: UTF8.self).split(separator: "\n").map(String.init)
+    static func logEntries(since mark: Date) -> [LogWindow.Entry] {
+        let keys: [URLResourceKey] = [.contentModificationDateKey]
+        let texts = ((try? FileManager.default.contentsOfDirectory(at: logs, includingPropertiesForKeys: keys)) ?? [])
+            .filter { $0.pathExtension == "log" }
+            .filter { ((try? $0.resourceValues(forKeys: Set(keys)))?.contentModificationDate ?? .distantFuture) >= mark.addingTimeInterval(-1) }
+            .compactMap { try? String(contentsOf: $0, encoding: .utf8) }
+        // Stamped to the millisecond, so the mark is too.
+        return LogWindow.cut(texts, from: mark.addingTimeInterval(-0.001), to: .distantFuture)
     }
 
     /// CPU time the process has used, in seconds.

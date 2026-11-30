@@ -93,6 +93,31 @@ enum Settings {
         set { UserDefaults.standard.set(newValue, forKey: "autoCheckUpdates") }
     }
 
+    /// How long verbose logging stays on once switched on: long enough to catch a problem
+    /// again, short enough that nobody is left logging every device for good.
+    static let verboseLoggingSpan: TimeInterval = 24 * 3600
+
+    /// When verbose logging switches itself off; nil when it is off.
+    static var verboseLoggingUntil: Date? {
+        get {
+            #if E2E
+            // Under the harness, held only in memory: the copy under test shares your settings,
+            // and a run cut short must not leave yours changed.
+            if TestHook.isActive { return e2eVerboseUntil.flatMap { $0 > Date() ? $0 : nil } }
+            #endif
+            return (UserDefaults.standard.object(forKey: "verboseLoggingUntil") as? Date).flatMap { $0 > Date() ? $0 : nil }
+        }
+        set {
+            #if E2E
+            if TestHook.isActive { e2eVerboseUntil = newValue; return }
+            #endif
+            UserDefaults.standard.set(newValue, forKey: "verboseLoggingUntil")
+        }
+    }
+    #if E2E
+    private static var e2eVerboseUntil: Date?
+    #endif
+
     /// When a check last found nothing newer.
     static var lastUpdateCheck: Date? {
         get { UserDefaults.standard.object(forKey: "lastUpdateCheck") as? Date }

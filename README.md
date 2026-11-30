@@ -175,7 +175,7 @@ the menu bar icon is hidden. ⓘ buttons explain the less obvious settings.
 | **Meeting Apps** | A switch each for **Teams**, **Zoom** and **WhatsApp**, all on, with whether each is running or in a meeting. Under **Browser**, a **Google Meet** switch (on) and the **Browser extension**: whether it is connected, and **Install…** to add it |
 | **Sound** | The feedback sound (Off, Click, Soft, Marimba, Chime); **Play** previews it |
 | **Permissions** | Whether Input Monitoring and Accessibility are allowed. **Open…** takes you to Input Monitoring in System Settings; **Allow…** asks for Accessibility, or opens its System Settings page if macOS has asked once already |
-| **Troubleshooting** | **Force Unmute All** clears the mute on every input device, whatever put it there, sets any input level left at zero back to full, and asks Teams to unmute — the escape hatch for a microphone that is silent with nothing in macOS to explain it. **Log file › Show in Finder** reveals the log; **Report a problem › Report…** opens a new GitHub issue |
+| **Troubleshooting** | **Force Unmute All** clears the mute on every input device, whatever put it there, sets any input level left at zero back to full, and asks Teams to unmute — the escape hatch for a microphone that is silent with nothing in macOS to explain it. **Report a problem**: choose a span (last hour, today, the last 3 days or everything kept) and click **Save Zip**, then **Show Zip** and **Open Issue…** to attach it to a new GitHub issue. **Verbose logging** lists every device after each change, for reproducing a problem, and switches itself off after a day. **Log files › Show in Finder** reveals the logs: one file per launch, each kept for a week after it was last written, 20 MB at most together |
 | **About** | Version, **Check Now** for updates, with **Install and Relaunch** and the release notes once one is downloaded, and **Automatically check for updates** (on). Links to the source code, changelog and license |
 
 ## FAQ
@@ -407,11 +407,18 @@ that is gone.
 
 ### I was heard while muted — how do I report it?
 
-Open **Settings › Troubleshooting**, click **Show in Finder** next to **Log file**, and attach
-`~/Library/Logs/SimpleMuteMac/SimpleMuteMac.log` (plus `SimpleMuteMac.1.log` if it is there) to a
-[GitHub issue](https://github.com/syedmohdali121/SimpleMuteMac/issues/new), with the time it happened.
-The log holds device names and IDs, mute states, timestamps and settings, never audio
-or anything you type. Look it over before posting it publicly.
+Open **Settings › Troubleshooting**, choose a span under **Report a problem** that covers when
+it happened, and click **Save Zip**. SimpleMuteMac saves `SimpleMuteMac-diagnostics-….zip` in
+`~/Library/Logs/SimpleMuteMac/Reports`. **Show Zip** shows it in Finder; **Open Issue…** opens a
+new [GitHub issue](https://github.com/syedmohdali121/SimpleMuteMac/issues/new) to drag it into,
+with when it happened. If it happens again, turn on **Verbose logging** first for more detail.
+
+The zip holds the log for that span, the launch details from before it, and a summary of your
+settings, permissions and devices: device names, mute states, timestamps, never audio or
+anything you type. Your home folder, your name and Bluetooth addresses are taken out where
+they can be found, which is not a guarantee: look it over before posting it publicly.
+The logs themselves are in `~/Library/Logs/SimpleMuteMac`, one file per launch, each kept for a
+week after it was last written.
 
 ## Requirements
 
