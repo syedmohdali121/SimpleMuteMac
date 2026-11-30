@@ -69,6 +69,5 @@ echo "🎉 Done — dist/:"
 ls -lh dist | tail -n +2 | awk '{printf "   %-34s %s\n", $9, $5}'
 echo ""
 echo "📝 Next steps:"
-echo "   git tag v$VERSION && git push origin v$VERSION"
-echo "   ...or upload ${STEM}.dmg manually at:"
-echo "   https://github.com/syedmohdali121/SimpleMuteMac/releases/new"
+echo "   git tag v$VERSION && git push origin v$VERSION     (on main; release.yml makes a draft)"
+echo "   ./ReleaseUtils/publish-update.sh v$VERSION           (builds, signs and publishes it here)"
