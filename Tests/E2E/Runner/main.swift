@@ -48,9 +48,16 @@ do {
 }
 let originalInput = InputDevice.defaultInput
 var failed = 0, skipped = 0, knownIssues = 0
+/// Inputs some process is running now; nil when they cannot be read.
+func busyInputs() -> Set<String>? {
+    InputDevice.checkedAll().map { Set($0.filter { $0.running != false }.map(\.uid)) }
+}
+
 for scenario in chosen {
     let context = Context(quick: quick)
     context.reset()
+    // What was already in use is not this scenario's doing.
+    let busyBefore = busyInputs()
     let mark = AppProcess.logMark()
     let started = Date()
     var status = "✔"
@@ -71,6 +78,28 @@ for scenario in chosen {
         context.expect(false, "\(error)")
     }
     context.reset()
+    // A scenario that leaves a microphone open (a meeting app still in its meeting) fails
+    // here, rather than the ones after it with "a microphone is in use".
+    if let before = busyBefore {
+        var left: Set<String> = []
+        let idle = waitFor(10) {
+            left = (busyInputs() ?? []).subtracting(before)
+            return left.isEmpty
+        }
+        if !idle {
+            let names = (InputDevice.checkedAll() ?? []).filter { left.contains($0.uid) }.map(\.name)
+            context.expect(false, "left \(names.joined(separator: ", ")) in use (later results may be affected)")
+            switch status {
+            case "✖": break
+            case "–": skipped -= 1; failed += 1
+            case "!": knownIssues -= 1; failed += 1
+            default: failed += 1
+            }
+            status = "✖"
+        }
+    } else {
+        context.note("the inputs could not be read, so whether this left one in use is unknown")
+    }
     if !context.latencies.isEmpty {
         context.note("sound stopped " + context.latencies.map { String(format: "%.0f", $0 * 1000) }.joined(separator: ", ") + " ms after each mute")
     }

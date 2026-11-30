@@ -1,4 +1,5 @@
 import AppKit
+import Darwin
 import ApplicationServices
 
 /// Another app's controls, found the way a screen reader finds them: by role and label or
@@ -44,14 +45,50 @@ struct AXApp {
         }
     }
 
-    func quitIfLaunchedHere() {
-        guard launchedHere else { return }
-        closeDialogs()
-        running.terminate()
-        if !waitFor(10, { running.isTerminated }) {
+    /// Quits the app if it was started here, and says whether it is gone: asked twice, then
+    /// forced. Zoom refuses to quit while its meeting is on, and a meeting left open holds
+    /// the microphone for every scenario after it. An app that was already running is
+    /// left alone (true).
+    @discardableResult
+    func quit(_ c: Context, _ name: String) -> Bool {
+        guard launchedHere else { return true }
+        // By its pid: `isTerminated` is only brought up to date by a run loop, which this
+        // runner does not have, so it never says the app is gone.
+        let pid = running.processIdentifier
+        let ended = { Darwin.kill(pid, 0) != 0 && errno == ESRCH }
+        for _ in 0..<2 {
             closeDialogs()
             running.terminate()
+            if waitFor(10, ended) { return true }
         }
+        running.forceTerminate()
+        let gone = waitFor(5, ended)
+        c.note("\(name) would not quit, \(gone ? "forced to" : "and could not be forced to either")")
+        c.expect(gone, "\(name), started by the test, is still running")
+        return gone
+    }
+
+    /// Leaves the meeting with `action`, up to three times, until `inMeeting` (the app's own
+    /// control) is gone and the app under test no longer sees `platform`. False when it
+    /// could not be left.
+    func leave(_ c: Context, _ name: String, platform: String, inMeeting: () -> Bool, _ action: () -> Void) -> Bool {
+        for attempt in 1...3 {
+            action()
+            let left = waitFor(10) { !inMeeting() && (try? Hook.state().platform.contains(platform)) != true }
+            if left { return true }
+            c.note("\(name): still in the meeting after leaving (attempt \(attempt))")
+        }
+        return false
+    }
+
+    /// The end of a scenario in a meeting: left, then quit if it was started here. A meeting
+    /// that will not end is forced to with the app, if the test started it; one you had
+    /// running is never forced, and fails the scenario instead.
+    func endMeeting(_ c: Context, _ name: String, platform: String, inMeeting: @escaping () -> Bool, _ action: () -> Void) {
+        if inMeeting(), !leave(c, name, platform: platform, inMeeting: inMeeting, action) {
+            c.expect(launchedHere, "\(name)'s meeting could not be ended, and \(name) was already running: end it by hand")
+        }
+        quit(c, name)
     }
 
     var windows: [AXUIElement] { (Self.value(element, kAXWindowsAttribute) as? [AXUIElement]) ?? [] }

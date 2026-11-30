@@ -342,17 +342,20 @@ enum Scenarios {
     static func zoom(_ c: Context) throws {
         guard Keys.trusted else { throw Skip(reason: "this terminal needs Accessibility") }
         guard let zoom = AXApp.open("us.zoom.xos") else { throw Skip(reason: "Zoom is not installed") }
-        defer { zoom.quitIfLaunchedHere() }
         let item = { (title: String) in zoom.find(inMenus: true) { $0.role == "AXMenuItem" && $0.title == title } }
         // Zoom's Meeting menu says what a press would do: "Unmute audio" while muted.
         let muted = { () -> Bool? in
             zoom.find(inMenus: true) { $0.role == "AXMenuItem" && ($0.title == "Mute audio" || $0.title == "Unmute audio") }
                 .map { $0.title == "Unmute audio" }
         }
+        // Until the meeting is started, quitting (if started here) is all there is to undo.
+        var started = false
+        defer { if !started { zoom.quit(c, "Zoom") } }
         // A cold start lists the menu item before it is signed in and ready to use it.
         guard let start = wait(zoom.launchedHere ? 40 : 5, every: 0.5, { item("Start meeting").flatMap { $0.enabled ? $0 : nil } })
         else { throw Skip(reason: "Zoom is not ready to start a meeting (signed out?)") }
         start.press()
+        started = true
         c.note("Zoom: Start meeting")
         // The preview: camera off, then Start. Zoom skips it when the preview is turned off.
         if let video = zoom.await(15, { $0.role == "AXButton" && $0.label.hasPrefix("Video, turn off") }) {
@@ -365,14 +368,12 @@ enum Scenarios {
         }
         defer {
             // Window › Close on the meeting asks whether to end it for everyone: yes.
-            if muted() != nil {
+            zoom.endMeeting(c, "Zoom", platform: "Zoom", inMeeting: { muted() != nil }) {
                 zoom.activate()
                 item("Close")?.press()
                 zoom.await(5, { $0.identifier == "zm.meeting.leavemeeting.endMeetingButton" })?.press()
-                _ = waitFor(10) { (try? Hook.state().platform.contains("Zoom")) == false }
-                Thread.sleep(forTimeInterval: 2)
-                zoom.closeDialogs()
             }
+            zoom.closeDialogs()
         }
         try inMeeting(c, "Zoom", muted: muted) {
             (item("Mute audio") ?? item("Unmute audio"))?.press() ?? false
@@ -385,7 +386,9 @@ enum Scenarios {
     static func inTeamsMeeting(_ c: Context, _ run: (_ muted: @escaping () -> Bool?, _ press: () -> Bool) throws -> Void) throws {
         guard Keys.trusted else { throw Skip(reason: "this terminal needs Accessibility") }
         guard let teams = AXApp.open("com.microsoft.teams2", enhanced: true) else { throw Skip(reason: "Teams is not installed") }
-        defer { teams.quitIfLaunchedHere() }
+        // Until the meeting screens open, quitting (if started here) is all there is to undo.
+        var started = false
+        defer { if !started { teams.quit(c, "Teams") } }
         let button = { (title: String) in teams.find { $0.role == "AXButton" && $0.title == title } }
         let muted = { () -> Bool? in
             teams.find { $0.role == "AXButton" && ($0.title == "Mute mic" || $0.title == "Unmute mic") }
@@ -400,6 +403,11 @@ enum Scenarios {
         guard let meetNow else { throw Skip(reason: "no Meet now in Teams (signed out?)") }
         // In front, as a person would have it: in the background Teams drops presses.
         teams.activate()
+        started = true
+        defer {
+            teams.endMeeting(c, "Teams", platform: "Teams",
+                             inMeeting: { button("Leave") != nil || muted() != nil }) { button("Leave")?.press() }
+        }
         // Teams drops a press that comes before its next screen is ready, enabled or not:
         // each step is pressed until the screen after it shows.
         let titled = { (title: String) in { (e: AXApp.Element) in e.role == "AXButton" && e.title == title && e.enabled } }
@@ -427,12 +435,6 @@ enum Scenarios {
         if let close = teams.await(10, { e in muted() == nil && e.role == "AXButton" && e.title == "Close" }) {
             close.press()
             c.note("Teams: closed the invite dialog")
-        }
-        defer {
-            if let leave = button("Leave") {
-                leave.press()
-                _ = waitFor(10) { (try? Hook.state().platform.contains("Teams")) == false }
-            }
         }
         guard wait(25, every: 0.5, { muted() }) != nil else { throw Skip(reason: "Teams's meeting did not start (signed out?)") }
         guard waitFor(15, { (try? Hook.state().platform.contains("Teams")) == true }) else {
