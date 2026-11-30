@@ -165,17 +165,24 @@ enum Diagnostics {
         guard ditto.terminationStatus == 0, manager.fileExists(atPath: zip.path) else {
             throw Failure("The diagnostics could not be zipped (ditto exited with \(ditto.terminationStatus)).")
         }
-        pruneReports()
+        pruneReports(keeping: zip)
         return Report(zip: zip, coverage: "\(window.title): \(found)")
     }
 
-    private static func pruneReports() {
+    /// The `kept` newest, by when they were written rather than their names, which a clock
+    /// set back would make lie; never `zip`, the one just made.
+    private static func pruneReports(keeping zip: URL) {
         let manager = FileManager.default
-        let zips = ((try? manager.contentsOfDirectory(atPath: reports.path)) ?? [])
-            .filter { $0.hasPrefix(prefix) && $0.hasSuffix(".zip") }
-            .sorted(by: >)
-        for name in zips.dropFirst(kept) {
-            try? manager.removeItem(at: reports.appendingPathComponent(name))
+        let keys: Set<URLResourceKey> = [.contentModificationDateKey]
+        let others = ((try? manager.contentsOfDirectory(at: reports, includingPropertiesForKeys: Array(keys))) ?? [])
+            .filter { $0.lastPathComponent.hasPrefix(prefix) && $0.pathExtension == "zip"
+                      && $0.lastPathComponent != zip.lastPathComponent }
+            .sorted {
+                (try? $0.resourceValues(forKeys: keys).contentModificationDate) ?? .distantPast
+                    > (try? $1.resourceValues(forKeys: keys).contentModificationDate) ?? .distantPast
+            }
+        for url in others.dropFirst(kept - 1) {
+            try? manager.removeItem(at: url)
         }
     }
 }

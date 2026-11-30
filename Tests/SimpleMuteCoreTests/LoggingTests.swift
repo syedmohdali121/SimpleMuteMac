@@ -41,6 +41,15 @@ final class LoggingTests: XCTestCase {
         XCTAssertEqual(LogRetention.toDelete(files, current: "current.log", now: now, reserve: 5, maxTotal: 20), ["b.log"])
     }
 
+    func testOnceAFileDoesNotFitEveryOlderOneGoesToo() {
+        let now = Date()
+        let sizes: [UInt64] = [5, 5, 4, 2, 1]
+        let files = [LogRetention.File(name: "current.log", size: 0, modified: now)]
+            + sizes.enumerated().map { LogRetention.File(name: "f\($0.offset).log", size: $0.element, modified: now - Double($0.offset + 1)) }
+        XCTAssertEqual(LogRetention.toDelete(files, current: "current.log", now: now, reserve: 5, maxTotal: 20),
+                       ["f3.log", "f4.log"], "the older 1 MB file is not kept after the newer 2 MB one went")
+    }
+
     func testOnlyTheAppsOwnFileNamesAreLogs() {
         XCTAssertEqual(LogFiles.parse("SimpleMuteMac-2026-11-30_20-05-11-4242.log"),
                        LogFiles.Name(launch: "SimpleMuteMac-2026-11-30_20-05-11-4242", part: 1))

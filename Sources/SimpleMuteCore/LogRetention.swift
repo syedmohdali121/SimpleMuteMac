@@ -20,18 +20,17 @@ public enum LogRetention {
 
     /// Names to delete, from `files` (the app's own logs in the folder). The file in use
     /// counts as at least `reserve`, the size it may grow to before the next check, so the
-    /// cap holds until then.
+    /// cap holds until then. Always the oldest: once one does not fit, every older one goes
+    /// too, so what is kept is the recent history without gaps.
     public static func toDelete(_ files: [File], current: String?, now: Date, reserve: UInt64 = 0,
                                 maxAge: TimeInterval = maxAge, maxTotal: UInt64 = maxTotal) -> [String] {
         var doomed: [String] = []
         var total: UInt64 = max(files.first { $0.name == current }?.size ?? 0, reserve)
+        var full = false
         // Newest first, so the cap keeps the most recent history.
         for file in files.filter({ $0.name != current }).sorted(by: { $0.modified > $1.modified }) {
-            if now.timeIntervalSince(file.modified) > maxAge || total + file.size > maxTotal {
-                doomed.append(file.name)
-            } else {
-                total += file.size
-            }
+            full = full || now.timeIntervalSince(file.modified) > maxAge || total + file.size > maxTotal
+            if full { doomed.append(file.name) } else { total += file.size }
         }
         return doomed
     }

@@ -986,8 +986,8 @@ final class AudioController: AudioBackend {
     ///
     /// One line about the microphones in use, unless `full`, verbose logging, a ⚠︎, a
     /// change in the devices since the last one, or not knowing which are in use calls for
-    /// every device (`SnapshotFormat`). `onlyIfChanged`: nothing at all unless the devices
-    /// changed or one does not match.
+    /// every device (`SnapshotFormat`). `onlyIfChanged`: nothing written unless the devices
+    /// changed or one does not match; they are read either way.
     ///
     /// A reading overtaken by a mute or capture change while it was being taken says so,
     /// and its ⚠︎ is not an error: it compares the hardware with a state already gone.
@@ -998,8 +998,6 @@ final class AudioController: AudioBackend {
     func logSnapshot(_ reason: String, after delay: TimeInterval = 0, full: Bool = false,
                      onlyIfChanged: Bool = false, done: ((SnapshotFormat.Reading) -> Void)? = nil) {
         let devices = order.compactMap { cache[$0] }
-        // Whether the set of devices changed needs no reading of them.
-        if onlyIfChanged, done == nil, Self.topology(devices) == lastSnapshotSignature { return }
         let capturing = capturingDevices
         let captureKnown = !activityReadFailed && !enumerationFailed
         let muted = engine.isMuted
@@ -1040,7 +1038,9 @@ final class AudioController: AudioBackend {
         }
     }
 
-    /// The same as `SnapshotFormat.signature`, from the cache, without reading a device.
+    /// The same as `SnapshotFormat.signature`, from the cache, without reading a device:
+    /// whether a device change was a change in the set. (A snapshot still reads them all,
+    /// even when it is not: a mismatch is reported either way.)
     private static func topology(_ devices: [CachedDevice]) -> String {
         SnapshotFormat.signature(devices.map {
             SnapshotFormat.Device(id: $0.info.id, name: $0.name, uid: $0.info.uid, mute: nil, volume: nil,
