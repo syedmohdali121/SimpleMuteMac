@@ -14,7 +14,8 @@ function fakePage({ inCall = true, muted = false, visible = true, follows = true
       // The user acted on the microphone while Meet showed `gestureFrom`; it authorises the
       // change away from that, once.
       takeGesture: (toMuted) => {
-        const ok = page.gesture && page.gestureFrom === !toMuted;
+        if (!page.gesture || page.gestureFrom === toMuted) return false;
+        const ok = page.gestureFrom === !toMuted;
         page.gesture = false;
         return ok;
       },
@@ -647,4 +648,23 @@ test("a user's change made before a newer request is said under the older one", 
   h.controller.evaluate();
   assert.deepEqual(h.take(), ["command live #1", "inApp muted #1", "ack #1 unconfirmed", "command live #2", "ack #2 shown"]);
   assert.equal(h.page.real, false, "the newer request applies");
+});
+
+// Review, round 2: a look before Meet repaints must not use up the user's gesture.
+test("a user's mute that Meet paints late is still the user's", () => {
+  const h = joined({ autoPaint: false });
+  h.page.follows = false;
+  h.controller.setMute(1, 1, true); // Meet ignores this click
+  h.controller.setMute(2, 2, false); // retargeted to live
+  h.page.follows = true;
+  h.take();
+  h.page.press(); // the user mutes; Meet has not painted it yet
+  h.controller.evaluate(); // a look at the unchanged page
+  h.page.paint();
+  h.controller.evaluate();
+  assert.deepEqual(h.take().slice(-2), ["inApp muted #2", "ack #2 unconfirmed"]);
+  h.advance(VERIFY_MS * 2);
+  h.page.paint();
+  h.controller.evaluate();
+  assert.equal(h.page.real, true, "not clicked back to live");
 });

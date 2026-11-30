@@ -76,8 +76,8 @@ final class Context {
         expect(waitFor(2) { device.muted == true }, "\(when): \(device) is not muted (mute=\(String(describing: device.muted)))")
         expect(try state.muted, "\(when): the app does not say muted")
         guard let capture else { return }
-        guard let heard = capture.silence(since: acted, watching: 1.5) else {
-            return expect(false, "\(when): no audio arrived at all")
+        guard let heard = capture.silence(since: acted, watching: 1.5), heard.buffers >= 5 else {
+            return expect(false, "\(when): no fresh audio arrived to check")
         }
         latencies.append(heard.lastSound)
         expect(heard.lastSound <= latency,
@@ -204,10 +204,10 @@ enum Scenarios {
             Thread.sleep(forTimeInterval: 0.5)
             let now = try c.state
             c.note("recording from \(other): device mute=\(String(describing: other.muted)), app \"\(now.summary)\"")
-            if other.muted == true {
-                c.expect(now.unconfirmed.isEmpty, "\(other) is muted, yet the app calls it unconfirmed")
+            if other.silentByControls {
+                c.expect(now.unconfirmed.isEmpty, "\(other) is silent by its controls, yet the app calls it unconfirmed")
             } else {
-                c.expect(now.unconfirmed.contains(other.name), "\(other) is not muted, yet the app does not say so")
+                c.expect(now.unconfirmed.contains(other.name), "\(other) is not silent by its controls, yet the app does not say so")
             }
             try Hook.menu()
             c.endCall()
@@ -450,13 +450,20 @@ enum Scenarios {
         try inTeamsMeeting(c) { muted, press in
             guard let mic = InputDevice.defaultInput else { throw Skip(reason: "no default input") }
             let shortcut = try c.state.shortcut
+            let notExercised = { (why: String) in Skip(reason: "the race was not exercised: \(why)") }
+            guard muted() == false else { throw notExercised("Teams did not start live") }
             Keys.pressShortcut(keyCode: shortcut.keyCode, carbonModifiers: shortcut.modifiers)
-            _ = wait(4, every: 0.3) { muted() == true ? true : nil }
+            guard wait(4, every: 0.3, { muted() == true ? true : nil }) != nil else { throw notExercised("the shortcut's mute did not reach Teams") }
             Thread.sleep(forTimeInterval: Self.settle)
             Keys.pressShortcut(keyCode: shortcut.keyCode, carbonModifiers: shortcut.modifiers)
-            _ = wait(4, every: 0.3) { muted() == false ? true : nil }
-            // Inside the app's check window: mute in Teams at once.
-            _ = press()
+            let unmuted = Date()
+            guard wait(4, every: 0.1, { muted() == false ? true : nil }) != nil else { throw notExercised("the shortcut's unmute did not reach Teams") }
+            // Inside the app's check window: mute in Teams at once, and see it land there.
+            guard press() else { throw notExercised("Teams' own mute could not be pressed") }
+            guard wait(1, every: 0.1, { muted() == true ? true : nil }) != nil else { throw notExercised("Teams' own mute did not show") }
+            let inWindow = Date().timeIntervalSince(unmuted)
+            guard inWindow < 2 else { throw notExercised(String(format: "Teams' mute came %.1f s after the unmute, past the window", inWindow)) }
+            c.note(String(format: "muted inside Teams %.1f s after the shortcut's unmute", inWindow))
             Thread.sleep(forTimeInterval: Self.settle)
             let stood = (try? Hook.state().muted) == true && mic.muted == true && muted() == true
             if muted() == true { _ = press() } // leave it live, as found
@@ -493,8 +500,8 @@ enum Scenarios {
             let state = try c.state
             c.expect(state.muted, "after switching to \(other): the app no longer says muted")
             c.note("on \(other): device mute=\(String(describing: other.muted)), app summary \"\(state.summary)\"")
-            c.expect(state.unconfirmed.contains(other.name) == (other.muted != true),
-                     "on \(other) (mute=\(String(describing: other.muted))): the app says \"\(state.summary)\"")
+            c.expect(state.unconfirmed.contains(other.name) == !other.silentByControls,
+                     "on \(other) (silent by its controls: \(other.silentByControls)): the app says \"\(state.summary)\"")
         } else {
             c.note("\(other) cannot be recorded from here right now: the switch to it not checked")
         }

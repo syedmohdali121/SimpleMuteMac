@@ -10,24 +10,37 @@ struct InputDevice: CustomStringConvertible {
     let name: String
     var description: String { name }
 
-    static func all() -> [InputDevice] {
+    static func all() -> [InputDevice] { checkedAll() ?? [] }
+
+    /// nil when the device list, or any device's description, does not read.
+    static func checkedAll() -> [InputDevice]? {
         var address = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyDevices,
                                                  mScope: kAudioObjectPropertyScopeGlobal,
                                                  mElement: kAudioObjectPropertyElementMain)
         var size: UInt32 = 0
-        AudioObjectGetPropertyDataSize(AudioObjectID(kAudioObjectSystemObject), &address, 0, nil, &size)
+        guard AudioObjectGetPropertyDataSize(AudioObjectID(kAudioObjectSystemObject), &address, 0, nil, &size) == noErr
+        else { return nil }
         var ids = [AudioObjectID](repeating: 0, count: Int(size) / MemoryLayout<AudioObjectID>.size)
-        AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &address, 0, nil, &size, &ids)
-        return ids.compactMap { id in
+        guard AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &address, 0, nil, &size, &ids) == noErr
+        else { return nil }
+        var failed = false
+        let devices: [InputDevice] = ids.compactMap { id in
             var streams = AudioObjectPropertyAddress(mSelector: kAudioDevicePropertyStreams,
                                                      mScope: kAudioDevicePropertyScopeInput,
                                                      mElement: kAudioObjectPropertyElementMain)
             var streamSize: UInt32 = 0
-            AudioObjectGetPropertyDataSize(id, &streams, 0, nil, &streamSize)
-            guard streamSize > 0, let uid = string(id, kAudioDevicePropertyDeviceUID),
-                  let name = string(id, kAudioObjectPropertyName) else { return nil }
+            guard AudioObjectGetPropertyDataSize(id, &streams, 0, nil, &streamSize) == noErr else {
+                failed = true
+                return nil
+            }
+            guard streamSize > 0 else { return nil }
+            guard let uid = string(id, kAudioDevicePropertyDeviceUID), let name = string(id, kAudioObjectPropertyName) else {
+                failed = true
+                return nil
+            }
             return InputDevice(id: id, uid: uid, name: name)
         }
+        return failed ? nil : devices
     }
 
     static func named(uid: String) -> InputDevice? { all().first { $0.uid == uid } }
@@ -69,12 +82,41 @@ struct InputDevice: CustomStringConvertible {
 
     /// nil: the device has no mute.
     /// Something is running it: recording from it, or (a duplex device) playing to it.
-    var running: Bool {
+    /// nil when that does not read.
+    var running: Bool? {
         var address = AudioObjectPropertyAddress(mSelector: kAudioDevicePropertyDeviceIsRunningSomewhere,
                                                  mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
         var value: UInt32 = 0
         var size = UInt32(MemoryLayout<UInt32>.size)
-        return AudioObjectGetPropertyData(id, &address, 0, nil, &size, &value) == noErr && value != 0
+        guard AudioObjectGetPropertyData(id, &address, 0, nil, &size, &value) == noErr else { return nil }
+        return value != 0
+    }
+
+    private func level(_ element: UInt32) -> Float? {
+        var address = AudioObjectPropertyAddress(mSelector: kAudioDevicePropertyVolumeScalar, mScope: kAudioDevicePropertyScopeInput,
+                                                 mElement: element)
+        var value: Float32 = 0
+        var size = UInt32(MemoryLayout<Float32>.size)
+        guard AudioObjectGetPropertyData(id, &address, 0, nil, &size, &value) == noErr else { return nil }
+        return value
+    }
+
+    /// Silent by what its own controls read: its mute, its main level, or every input
+    /// channel's level. The runner's own judgement, to hold the app's against.
+    var silentByControls: Bool {
+        if muted == true { return true }
+        if let main = level(kAudioObjectPropertyElementMain), main <= 0.0001 { return true }
+        var address = AudioObjectPropertyAddress(mSelector: kAudioDevicePropertyStreamConfiguration,
+                                                 mScope: kAudioDevicePropertyScopeInput, mElement: kAudioObjectPropertyElementMain)
+        var size: UInt32 = 0
+        guard AudioObjectGetPropertyDataSize(id, &address, 0, nil, &size) == noErr, size > 0 else { return false }
+        let raw = UnsafeMutableRawPointer.allocate(byteCount: Int(size), alignment: MemoryLayout<AudioBufferList>.alignment)
+        defer { raw.deallocate() }
+        guard AudioObjectGetPropertyData(id, &address, 0, nil, &size, raw) == noErr else { return false }
+        let channels = UnsafeMutableAudioBufferListPointer(raw.assumingMemoryBound(to: AudioBufferList.self))
+            .reduce(UInt32(0)) { $0 + $1.mNumberChannels }
+        guard channels > 0 else { return false }
+        return (1...channels).allSatisfy { level($0).map { $0 <= 0.0001 } ?? false }
     }
 
     /// It plays as well as records.
@@ -124,12 +166,19 @@ final class Capture {
             // runs; a moment's wait, and the format read again, and it does.
             Thread.sleep(forTimeInterval: 0.2)
             _ = input.outputFormat(forBus: 0)
+            // Whatever arrives is attributed to this device: it had better be the one.
+            var bound = AudioObjectID(0)
+            var size = UInt32(MemoryLayout<AudioObjectID>.size)
+            AudioUnitGetProperty(input.audioUnit!, kAudioOutputUnitProperty_CurrentDevice, kAudioUnitScope_Global, 0, &bound, &size)
+            guard bound == chosen.id else { throw E2EError("could not record from \(chosen) (bound to #\(bound))") }
         }
         input.installTap(onBus: 0, bufferSize: 1024, format: input.outputFormat(forBus: 0)) { [weak self] buffer, _ in
             guard let self, let channels = buffer.floatChannelData else { return }
             var local: Float = 0
+            // Interleaved or not: stride is the step between one channel's samples.
+            let stride = buffer.stride
             for channel in 0..<Int(buffer.format.channelCount) {
-                for i in 0..<Int(buffer.frameLength) { local = max(local, abs(channels[channel][i])) }
+                for i in 0..<Int(buffer.frameLength) { local = max(local, abs(channels[channel][i * stride])) }
             }
             self.lock.lock()
             self.peak = max(self.peak, local); self.buffers += 1
@@ -156,14 +205,19 @@ final class Capture {
 
     /// How long after `since` sound kept arriving, over the next `seconds`: audio already
     /// captured when the mute lands is still on its way. nil: no audio arrived at all.
+    /// `buffers` counts only those that arrived after the check began: the action may be
+    /// long past (a relaunch, a wake), and old silence proves nothing about now.
     func silence(since: Date, watching seconds: TimeInterval) -> (lastSound: TimeInterval, buffers: Int)? {
-        Thread.sleep(forTimeInterval: max(0, since.addingTimeInterval(seconds).timeIntervalSinceNow))
+        let checking = Date()
+        let until = max(since.addingTimeInterval(seconds), checking.addingTimeInterval(1))
+        Thread.sleep(forTimeInterval: max(0, until.timeIntervalSinceNow))
         lock.lock(); defer { lock.unlock() }
         let window = trace.filter { $0.at >= since }
-        guard !window.isEmpty else { return nil }
+        let fresh = window.filter { $0.at >= checking }.count
+        guard fresh > 0 else { return nil }
         // Any non-zero sample at all, on any channel.
         let loud = window.filter { $0.peak > 0 }.map { $0.at.timeIntervalSince(since) }
-        return (loud.max() ?? 0, window.count)
+        return (loud.max() ?? 0, fresh)
     }
 
     /// Whether audio is really arriving: the runner's own evidence that this device can be

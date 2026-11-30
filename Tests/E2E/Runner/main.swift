@@ -10,7 +10,12 @@ let names = args.filter { !$0.hasPrefix("--") }
 
 // Run by ./e2e.sh before it quits SimpleMuteMac: quitting unmutes, so never mid-call.
 if args.contains("--preflight") {
-    let busy = InputDevice.all().filter { $0.running && !$0.uid.hasPrefix("CADefaultDeviceAggregate") }
+    // Not knowing is not idle: an unreadable list or device refuses as surely as a busy one.
+    guard let devices = InputDevice.checkedAll(), !devices.isEmpty else {
+        print("✖ the input devices cannot be read: whether a call is going on is unknown. Run ./e2e.sh --force to go ahead.")
+        exit(3)
+    }
+    let busy = devices.filter { $0.running != false }
     guard busy.isEmpty else {
         print("✖ \(busy.map(\.name).joined(separator: ", ")) in use: a call may be going on, and the tests would quit")
         print("  SimpleMuteMac, which unmutes. End it, or run ./e2e.sh --force.")

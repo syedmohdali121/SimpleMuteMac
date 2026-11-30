@@ -42,7 +42,9 @@
 
   // page: { inCall(), visible(), readMuted() -> true | false | null, click() -> bool,
   //         takeGesture(toMuted) -> bool: whether the user just acted on the microphone
-  //         control to move it this way; uses up the gesture either way }
+  //         control to move it this way. Used up by the first change away from what
+  //         Meet showed then; a read still showing that leaves it, as Meet may not have
+  //         painted the user's click yet }
   // send(message): to the service worker. setTimer / clearTimer: setTimeout / clearTimeout.
   // now(): milliseconds.
   function createController({ page, send, setTimer, clearTimer, now = Date.now }) {

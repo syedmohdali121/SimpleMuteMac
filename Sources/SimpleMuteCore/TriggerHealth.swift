@@ -46,24 +46,36 @@ public struct TriggerHealth: Equatable, Sendable {
 /// again if it comes back.
 public struct TriggerAlert: Equatable, Sendable {
     public private(set) var health: TriggerHealth?
-    private var seen: Set<String> = []
+    /// Each problem as it stands, numbered when it appeared: one fixed and back again is a
+    /// new occurrence, even under the same words.
+    private var occurrences: [String: Int] = [:]
+    private var counter = 0
+    private var seen: Set<Int> = []
 
     public init() {}
 
-    public var badge: Bool { (health?.problems ?? []).contains { !seen.contains($0) } }
+    public var badge: Bool { occurrences.values.contains { !seen.contains($0) } }
+
+    /// The occurrences a menu opened now would show.
+    public var current: Set<Int> { Set(occurrences.values) }
 
     /// Returns whether anything shown changed.
     @discardableResult
     public mutating func update(_ next: TriggerHealth) -> Bool {
         let before = (health?.problems ?? [], badge)
         health = next
-        seen.formIntersection(next.problems)
+        occurrences = occurrences.filter { next.problems.contains($0.key) }
+        for problem in next.problems where occurrences[problem] == nil {
+            counter += 1
+            occurrences[problem] = counter
+        }
+        seen.formIntersection(current)
         return before != (next.problems, badge)
     }
 
-    /// A menu showing `shown` was opened and closed: those have been seen, and only those
-    /// still current (one that appeared while it was open was not in it).
-    public mutating func acknowledge(_ shown: [String]) {
-        seen.formUnion(Set(shown).intersection(health?.problems ?? []))
+    /// A menu showing `shown` was opened and closed: those occurrences have been seen, and
+    /// only those (one that appeared, or came back, while it was open was not in it).
+    public mutating func acknowledge(_ shown: Set<Int>) {
+        seen.formUnion(shown.intersection(current))
     }
 }

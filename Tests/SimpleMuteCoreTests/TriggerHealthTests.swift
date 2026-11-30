@@ -27,7 +27,7 @@ final class TriggerHealthTests: XCTestCase {
         XCTAssertTrue(alert.update(broken))
         XCTAssertTrue(alert.badge)
         XCTAssertFalse(alert.update(broken), "checked again: nothing new to say")
-        alert.acknowledge(broken.problems)
+        alert.acknowledge(alert.current)
         XCTAssertFalse(alert.badge)
         XCTAssertFalse(alert.update(broken), "seen: no badge again for the same problem")
 
@@ -36,7 +36,7 @@ final class TriggerHealthTests: XCTestCase {
         XCTAssertTrue(alert.update(worse))
         XCTAssertTrue(alert.badge, "a new problem is said again")
 
-        alert.acknowledge(worse.problems)
+        alert.acknowledge(alert.current)
         XCTAssertTrue(alert.update(fine))
         XCTAssertTrue(alert.update(broken))
         XCTAssertTrue(alert.badge, "fixed, then broken again: said again")
@@ -50,15 +50,28 @@ final class TriggerHealthTests: XCTestCase {
                                     singleKeyProblem: .unavailable)
         var alert = TriggerAlert()
         alert.update(both)
-        alert.acknowledge(both.problems)
+        alert.acknowledge(alert.current)
         alert.update(keyOnly)
         XCTAssertFalse(alert.badge, "one of two seen problems fixed: the other is no news")
 
         var late = TriggerAlert()
         late.update(keyOnly)
-        let shown = keyOnly.problems
+        let shown = late.current
         late.update(both) // the shortcut broke while the menu was open
         late.acknowledge(shown)
         XCTAssertTrue(late.badge, "a problem the menu never showed is not seen")
+    }
+
+    /// Review, round 2: fixed and back while the menu was open is a new occurrence.
+    func testAProblemBackWhileTheMenuWasOpenIsNew() {
+        let fine = TriggerHealth(shortcut: "⌃⌥⌘M", shortcutRegistered: true)
+        let broken = TriggerHealth(shortcut: "⌃⌥⌘M", shortcutRegistered: false)
+        var alert = TriggerAlert()
+        alert.update(broken)
+        let shown = alert.current
+        alert.update(fine)
+        alert.update(broken)
+        alert.acknowledge(shown)
+        XCTAssertTrue(alert.badge)
     }
 }

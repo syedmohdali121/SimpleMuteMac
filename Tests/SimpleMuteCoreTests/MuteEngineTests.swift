@@ -9,6 +9,8 @@ private struct FakeDevice {
     var capturing = false
     var muted = false
     var volume: Float? = 1.0
+    /// Its mute does not read, though it has one.
+    var muteUnreadable = false
     /// Accepts the write, reports success, changes nothing — the virtual
     /// "Microsoft Teams Audio" device behaves exactly like this.
     var ignoresWrites = false
@@ -36,7 +38,7 @@ private final class FakeBackend: AudioBackend {
         }
     }
 
-    func mute(of id: UInt32) -> Bool? { devices[id]?.muted }
+    func mute(of id: UInt32) -> Bool? { devices[id].flatMap { $0.muteUnreadable ? nil : $0.muted } }
 
     func setMute(_ id: UInt32, _ muted: Bool) -> Bool {
         guard var device = devices[id], device.muteSettable else { return false }
@@ -346,6 +348,36 @@ final class MuteEngineTests: XCTestCase {
         XCTAssertTrue(backend.guarded.contains(2), "the level-only mute is guarded again")
         XCTAssertTrue(backend.devices[3]!.muted, "an input in use that the old mute did not cover")
         XCTAssertEqual(engine.baseline["usb"]?.volume, 0.6, "the saved level survives, for the unmute")
+    }
+
+    /// Review, round 2: reads that fail keep the mute, and keeping it never writes the old,
+    /// live state back to a device that does not confirm it.
+    func testRelaunchKeepsTheMuteOnFailedReadsAndNeverRollsItBack() {
+        var unreadable = FakeDevice(uid: "built-in", muteSettable: true, hasWritableVolume: true)
+        unreadable.muted = true
+        unreadable.muteUnreadable = true
+        unreadable.volume = 0.8
+        unreadable.capturing = true
+        let saved = ["built-in": MuteEngine.Baseline(muted: false, volume: 0.8)]
+        let (engine, backend) = engine([1: unreadable])
+        XCTAssertTrue(engine.restore(from: saved), "a mute that does not read is not taken for live")
+        XCTAssertTrue(backend.devices[1]!.muted)
+
+        var deaf = FakeDevice(uid: "usb", muteSettable: true, hasWritableVolume: false)
+        deaf.muted = true
+        deaf.muteUnreadable = true
+        deaf.volume = nil
+        deaf.capturing = true
+        let (kept, keptBackend) = self.engine([1: deaf])
+        XCTAssertTrue(kept.restore(from: ["usb": MuteEngine.Baseline(muted: false, volume: nil)]))
+        XCTAssertTrue(keptBackend.devices[1]!.muted, "not written back to live when the mute cannot be verified")
+
+        var idle = FakeDevice(uid: "mic", muteSettable: true, hasWritableVolume: true)
+        idle.muted = true
+        let (unknown, unknownBackend) = self.engine([1: idle])
+        XCTAssertTrue(unknown.restore(from: ["mic": MuteEngine.Baseline(muted: false, volume: 1)], activityKnown: false),
+                      "not knowing whether a call is on keeps the mute")
+        XCTAssertTrue(unknownBackend.devices[1]!.muted)
     }
 
     func testBaselineIsPublishedForPersistence() {

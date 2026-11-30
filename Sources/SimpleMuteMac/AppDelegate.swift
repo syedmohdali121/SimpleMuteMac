@@ -66,7 +66,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var shortcutRegistered = true
     private var triggerAlert = TriggerAlert()
     /// The trigger problems the open menu lists: only these are seen when it closes.
-    private var triggerProblemsShown: [String] = []
+    private var triggerProblemsShown: Set<Int> = []
 
     /// Whether Accessibility was allowed when last looked at, to notice it being granted.
     /// Read at launch, so a grant made before the app is first activated still counts.
@@ -892,7 +892,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         teams.isEnabled = false
         menu.addItem(teams)
         let problems = triggerHealth.problems
-        triggerProblemsShown = problems
+        triggerProblemsShown = triggerAlert.current
         if !problems.isEmpty {
             menu.addItem(.separator())
             for problem in problems {
