@@ -46,7 +46,7 @@ struct AXApp {
     }
 
     /// Quits the app if it was started here, and says whether it is gone: asked twice, then
-    /// forced. Zoom refuses to quit while its meeting is on, and a meeting left open holds
+    /// killed. Zoom refuses to quit while its meeting is on, and a meeting left open holds
     /// the microphone for every scenario after it. An app that was already running is
     /// left alone (true).
     @discardableResult
@@ -61,9 +61,11 @@ struct AXApp {
             running.terminate()
             if waitFor(10, ended) { return true }
         }
-        running.forceTerminate()
+        // SIGKILL by pid: `forceTerminate()` left Zoom running, in its meeting. Its helpers
+        // (caphost, CptHost) watch its pid and go with it.
+        Darwin.kill(pid, SIGKILL)
         let gone = waitFor(5, ended)
-        c.note("\(name) would not quit, \(gone ? "forced to" : "and could not be forced to either")")
+        c.note("\(name) would not quit, \(gone ? "killed" : "and could not be killed either")")
         c.expect(gone, "\(name), started by the test, is still running")
         return gone
     }

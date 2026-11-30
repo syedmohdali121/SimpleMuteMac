@@ -357,6 +357,17 @@ enum Scenarios {
         start.press()
         started = true
         c.note("Zoom: Start meeting")
+        // A meeting still open on Zoom's side (one killed rather than ended) is in the way.
+        // Ended only if the test launched Zoom: then it is not one of yours on this Mac.
+        let endOther = { (e: AXApp.Element) in e.role == "AXButton" && (e.title == "End other meeting" || e.label == "End other meeting") }
+        if let other = zoom.await(5, endOther) {
+            guard zoom.launchedHere else {
+                zoom.find { $0.role == "AXButton" && ($0.title == "Cancel" || $0.label == "Cancel") }?.press()
+                throw Skip(reason: "Zoom says a meeting is already in progress; end it, then run again")
+            }
+            other.press()
+            c.note("Zoom: ended a meeting left in progress")
+        }
         // The preview: camera off, then Start. Zoom skips it when the preview is turned off.
         if let video = zoom.await(15, { $0.role == "AXButton" && $0.label.hasPrefix("Video, turn off") }) {
             video.press()
