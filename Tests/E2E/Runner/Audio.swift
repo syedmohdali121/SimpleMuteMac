@@ -49,6 +49,61 @@ struct InputDevice: CustomStringConvertible {
 
     static func named(uid: String) -> InputDevice? { all().first { $0.uid == uid } }
 
+    /// The UIDs of the inputs some process is recording from now (macOS 14+), with the
+    /// devices inside any aggregate it records through. Playing to a duplex device does not
+    /// count. nil when anything in that does not read: not knowing is never idle.
+    static func recording() -> Set<String>? {
+        guard #available(macOS 14.0, *) else { return nil }
+        guard let devices = checkedAll(),
+              let processes = objects(AudioObjectID(kAudioObjectSystemObject), kAudioHardwarePropertyProcessObjectList)
+        else { return nil }
+        var ids: Set<AudioObjectID> = []
+        for process in processes {
+            var address = AudioObjectPropertyAddress(mSelector: kAudioProcessPropertyIsRunningInput,
+                                                     mScope: kAudioObjectPropertyScopeGlobal,
+                                                     mElement: kAudioObjectPropertyElementMain)
+            var running: UInt32 = 0
+            var size = UInt32(MemoryLayout<UInt32>.size)
+            let status = AudioObjectGetPropertyData(process, &address, 0, nil, &size, &running)
+            // Gone between the list and this read: not recording.
+            if status == kAudioHardwareBadObjectError { continue }
+            guard status == noErr else { return nil }
+            guard running != 0 else { continue }
+            guard let used = objects(process, kAudioProcessPropertyDevices, scope: kAudioObjectPropertyScopeInput)
+            else { return nil }
+            for device in used {
+                ids.insert(device)
+                // An aggregate's members must read, or the picture is incomplete.
+                guard let aggregate = isAggregate(device) else { return nil }
+                if aggregate {
+                    guard let inside = objects(device, kAudioAggregateDevicePropertyActiveSubDeviceList) else { return nil }
+                    ids.formUnion(inside)
+                }
+            }
+        }
+        return Set(devices.filter { ids.contains($0.id) }.map(\.uid))
+    }
+
+    /// nil when its class does not read.
+    private static func isAggregate(_ device: AudioObjectID) -> Bool? {
+        var address = AudioObjectPropertyAddress(mSelector: kAudioObjectPropertyClass, mScope: kAudioObjectPropertyScopeGlobal,
+                                                 mElement: kAudioObjectPropertyElementMain)
+        var value = AudioClassID(0)
+        var size = UInt32(MemoryLayout<AudioClassID>.size)
+        guard AudioObjectGetPropertyData(device, &address, 0, nil, &size, &value) == noErr else { return nil }
+        return value == kAudioAggregateDeviceClassID
+    }
+
+    private static func objects(_ object: AudioObjectID, _ selector: AudioObjectPropertySelector,
+                                scope: AudioObjectPropertyScope = kAudioObjectPropertyScopeGlobal) -> [AudioObjectID]? {
+        var address = AudioObjectPropertyAddress(mSelector: selector, mScope: scope, mElement: kAudioObjectPropertyElementMain)
+        var size: UInt32 = 0
+        guard AudioObjectGetPropertyDataSize(object, &address, 0, nil, &size) == noErr else { return nil }
+        var ids = [AudioObjectID](repeating: 0, count: Int(size) / MemoryLayout<AudioObjectID>.size)
+        guard ids.isEmpty || AudioObjectGetPropertyData(object, &address, 0, nil, &size, &ids) == noErr else { return nil }
+        return ids
+    }
+
     static var defaultInput: InputDevice? {
         get {
             var address = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyDefaultInputDevice,
@@ -176,7 +231,7 @@ final class Capture {
             AudioUnitGetProperty(input.audioUnit!, kAudioOutputUnitProperty_CurrentDevice, kAudioUnitScope_Global, 0, &bound, &size)
             guard bound == chosen.id else { throw E2EError("could not record from \(chosen) (bound to #\(bound))") }
         }
-        input.installTap(onBus: 0, bufferSize: 1024, format: input.outputFormat(forBus: 0)) { [weak self] buffer, _ in
+        input.installTap(onBus: 0, bufferSize: 1024, format: nil) { [weak self] buffer, _ in
             guard let self, let channels = buffer.floatChannelData else { return }
             var local: Float = 0
             // Interleaved or not: stride is the step between one channel's samples.

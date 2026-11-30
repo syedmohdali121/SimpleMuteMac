@@ -1,4 +1,5 @@
 import AppKit
+import Darwin
 import ApplicationServices
 
 /// Another app's controls, found the way a screen reader finds them: by role and label or
@@ -9,24 +10,39 @@ struct AXApp {
     /// Started here, so it is quit here when done.
     let launchedHere: Bool
     let enhanced: Bool
+    /// When the process the test started began, so a kill can check it is still that one.
+    let startedAt: timeval?
 
     /// Running, or started and waited for. nil when it is not installed or never shows a
     /// window. `enhanced`: Chromium-based apps (Teams) only build their tree when asked.
-    static func open(_ bundleID: String, enhanced: Bool = false) -> AXApp? {
-        var launched = false
+    /// Counts as started here only if the process found began after it was asked for: a
+    /// copy you opened at the same moment is yours.
+    /// Throws `Skip` with the reason: not installed, or started without showing a window in
+    /// time, in which case what was started here is quit again.
+    static func open(_ c: Context, _ name: String, _ bundleID: String, enhanced: Bool = false) throws -> AXApp {
+        var asked: timeval?
         if NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).isEmpty {
-            guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) else { return nil }
+            guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID)
+            else { throw Skip(reason: "\(name) is not installed") }
+            var now = timeval()
+            gettimeofday(&now, nil)
+            asked = now
             let config = NSWorkspace.OpenConfiguration()
             config.activates = false
             NSWorkspace.shared.openApplication(at: url, configuration: config) { _, _ in }
-            launched = true
         }
         guard let running = wait(30, { NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).first })
-        else { return nil }
+        else { throw Skip(reason: "\(name) did not start within 30 s") }
+        let start = processStart(running.processIdentifier)
+        let launched = asked.flatMap { asked in start.map { $0.tv_sec > asked.tv_sec || ($0.tv_sec == asked.tv_sec && $0.tv_usec >= asked.tv_usec) } } ?? false
         let element = AXUIElementCreateApplication(running.processIdentifier)
         AXUIElementSetMessagingTimeout(element, 1.0)
-        let app = AXApp(running: running, element: element, launchedHere: launched, enhanced: enhanced)
-        guard waitFor(30, { !app.windows.isEmpty }) else { return nil }
+        let app = AXApp(running: running, element: element, launchedHere: launched, enhanced: enhanced,
+                        startedAt: launched ? start : nil)
+        guard waitFor(30, { !app.windows.isEmpty }) else {
+            app.quit(c, name)
+            throw Skip(reason: "\(name) showed no window within 30 s")
+        }
         return app
     }
 
@@ -44,14 +60,68 @@ struct AXApp {
         }
     }
 
-    func quitIfLaunchedHere() {
-        guard launchedHere else { return }
-        closeDialogs()
-        running.terminate()
-        if !waitFor(10, { running.isTerminated }) {
+    /// Quits the app if it was started here, and says whether it is gone: asked twice, then
+    /// killed. Zoom refuses to quit while its meeting is on, and a meeting left open holds
+    /// the microphone for every scenario after it. An app that was already running is
+    /// left alone (true).
+    @discardableResult
+    func quit(_ c: Context, _ name: String) -> Bool {
+        guard launchedHere, let startedAt else { return true }
+        // By its pid and start time: `isTerminated` is only brought up to date by a run loop,
+        // which this runner does not have, and a pid can be reused once its process is gone.
+        let pid = running.processIdentifier
+        guard pid > 0 else { return true }
+        let ours = { Self.processStart(pid).map { $0.tv_sec == startedAt.tv_sec && $0.tv_usec == startedAt.tv_usec } ?? false }
+        let ended = { !ours() }
+        for _ in 0..<2 {
             closeDialogs()
             running.terminate()
+            if waitFor(10, ended) { return true }
         }
+        // SIGKILL by pid, only to the very process started here: `forceTerminate()` left
+        // Zoom running, in its meeting. Its helpers (caphost, CptHost) go with it.
+        guard ours() else { return true }
+        Darwin.kill(pid, SIGKILL)
+        let gone = waitFor(5, ended)
+        c.note("\(name) would not quit, \(gone ? "killed" : "and could not be killed either")")
+        c.expect(gone, "\(name), started by the test, is still running")
+        return gone
+    }
+
+    /// When `pid` began, nil when there is no such process.
+    static func processStart(_ pid: pid_t) -> timeval? {
+        var info = proc_bsdinfo()
+        let size = Int32(MemoryLayout<proc_bsdinfo>.size)
+        guard proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, size) == size else { return nil }
+        return timeval(tv_sec: Int(info.pbi_start_tvsec), tv_usec: Int32(info.pbi_start_tvusec))
+    }
+
+    /// Leaves the meeting with `action`, up to three times, until `inMeeting` (the app's own
+    /// control) is gone and the app under test, asked and answering, no longer sees
+    /// `platform`. False when it could not be left.
+    func leave(_ c: Context, _ name: String, platform: String, inMeeting: () -> Bool, _ action: () -> Void) -> Bool {
+        for attempt in 1...3 {
+            action()
+            let left = waitFor(10) { !inMeeting() && (try? Hook.state()).map { !$0.platform.contains(platform) } == true }
+            if left { return true }
+            c.note("\(name): still in the meeting after leaving (attempt \(attempt))")
+        }
+        return false
+    }
+
+    /// The end of a scenario in a meeting: left, then quit if it was started here. A meeting
+    /// that will not end is ended with the app, if the test started it; one you had running
+    /// is never killed, and fails the scenario instead. False when the meeting could not be
+    /// left, so may still be open on the service's side.
+    @discardableResult
+    func endMeeting(_ c: Context, _ name: String, platform: String, inMeeting: @escaping () -> Bool, _ action: () -> Void) -> Bool {
+        var left = true
+        if inMeeting(), !leave(c, name, platform: platform, inMeeting: inMeeting, action) {
+            left = false
+            c.expect(launchedHere, "\(name)'s meeting could not be ended, and \(name) was already running: end it by hand")
+        }
+        quit(c, name)
+        return left
     }
 
     var windows: [AXUIElement] { (Self.value(element, kAXWindowsAttribute) as? [AXUIElement]) ?? [] }
