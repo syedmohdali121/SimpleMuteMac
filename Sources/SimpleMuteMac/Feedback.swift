@@ -106,7 +106,7 @@ final class Feedback {
             let playing = DispatchTime.now().uptimeNanoseconds
             Timing.note(String(format: "    sound: queued %.2f ms, schedule %.2f ms",
                                Double(started - requested) / 1e6,
-                               Double(playing - started) / 1e6))
+                               Double(playing - started) / 1e6), level: .debug)
             DispatchQueue.main.async { self.restartIdleTimer() }
         }
     }

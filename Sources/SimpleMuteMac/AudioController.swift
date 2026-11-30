@@ -74,8 +74,10 @@ final class AudioController: AudioBackend {
     /// Where snapshots read the devices; serial, so each compares with the one before.
     private let snapshotQueue = DispatchQueue(label: "io.github.syedmohdali121.simplemutemac.audio.snapshot",
                                               qos: .utility)
-    /// The devices the last snapshot saw. Confined to `snapshotQueue`.
+    /// The devices the last snapshot saw.
     private var lastSnapshotSignature: String?
+    /// Goes up with every mute or capture change, so a snapshot can tell it was overtaken.
+    private var snapshotEpoch = 0
     private let deferQueue = DispatchQueue(label: "io.github.syedmohdali121.simplemutemac.audio.deferred",
                                            qos: .userInitiated)
     private var cache: [UInt32: CachedDevice] = [:]
@@ -142,6 +144,7 @@ final class AudioController: AudioBackend {
     @discardableResult
     func setMuted(_ muted: Bool) -> Bool {
         userMuteChanges += 1
+        snapshotEpoch += 1
         return engine.setMuted(muted)
     }
 
@@ -285,6 +288,7 @@ final class AudioController: AudioBackend {
         let started = capturingDevices.subtracting(previous)
         let stopped = previous.subtracting(capturingDevices)
         if !started.isEmpty || !stopped.isEmpty {
+            snapshotEpoch += 1
             let (on, off, now) = (names(started), names(stopped), names(capturingDevices))
             Log.write("capture: started \(on) stopped \(off) now \(now), app muted=\(engine.isMuted)")
         }
@@ -399,6 +403,7 @@ final class AudioController: AudioBackend {
     /// silent with nothing in the macOS UI to explain it.
     func forceUnmuteEverything() {
         Log.write("force unmute everything")
+        snapshotEpoch += 1
         engine.setMuted(false)
         for id in order {
             stopVolumeGuard(id)
@@ -535,7 +540,7 @@ final class AudioController: AudioBackend {
         defer {
             Timing.note(String(format: "    persist %.2f ms (%d devices)",
                                Double(DispatchTime.now().uptimeNanoseconds - t0) / 1e6,
-                               baseline.count))
+                               baseline.count), level: .debug)
         }
         guard !baseline.isEmpty else {
             UserDefaults.standard.removeObject(forKey: Self.baselineKey)
@@ -612,6 +617,7 @@ final class AudioController: AudioBackend {
                 self.recheckRecovery(saved, changes: changes, attempt: attempt + 1, idleSince: self.captureStarts)
             case false?:
                 Log.write("crash recovery: idle held for \(Int(Self.recoveryIdleGrace)) s, lifting the recovered mute")
+                self.snapshotEpoch += 1
                 self.engine.setMuted(false)
                 self.flagUnreopened(saved)
                 self.onMuteChange?()
@@ -785,6 +791,8 @@ final class AudioController: AudioBackend {
         engine.adoptNewDevices()
         refreshActivityListeners()
         refreshInputActivity()
+        // A headset plugged in while nothing records still gets its full listing.
+        logSnapshot("devices changed", onlyIfChanged: true)
     }
 
     private func refreshActivityListeners() {
@@ -973,18 +981,27 @@ final class AudioController: AudioBackend {
     /// marked LIVE while the app says muted: that is being heard. Its mirror, SILENT
     /// while the app says live, is a call that cannot hear you under a green icon.
     ///
-    /// One line about the microphones in use, unless `full`, verbose logging, a ⚠︎ or a
-    /// change in the devices since the last one calls for every device (`SnapshotFormat`).
+    /// One line about the microphones in use, unless `full`, verbose logging, a ⚠︎, a
+    /// change in the devices since the last one, or not knowing which are in use calls for
+    /// every device (`SnapshotFormat`). `onlyIfChanged`: nothing at all unless the devices
+    /// changed or one does not match.
+    ///
+    /// A reading overtaken by a mute or capture change while it was being taken says so,
+    /// and its ⚠︎ is not an error: it compares the hardware with a state already gone.
     ///
     /// The list is taken here on the main thread, where the cache lives, and the reads
-    /// happen elsewhere so a slow Bluetooth device never lands on the keypress.
-    func logSnapshot(_ reason: String, after delay: TimeInterval = 0, full: Bool = false) {
+    /// happen elsewhere so a slow Bluetooth device never lands on the keypress. `done`
+    /// runs on the main thread once the line is queued for the log.
+    func logSnapshot(_ reason: String, after delay: TimeInterval = 0, full: Bool = false,
+                     onlyIfChanged: Bool = false, done: (([SnapshotFormat.Device]) -> Void)? = nil) {
         let devices = order.compactMap { cache[$0] }
         let capturing = capturingDevices
+        let captureKnown = !activityReadFailed && !enumerationFailed
         let muted = engine.isMuted
         let baseline = engine.baseline
         let deaf = engine.deafDevices
         let verbose = Settings.verboseLoggingUntil != nil
+        let epoch = snapshotEpoch
         snapshotQueue.asyncAfter(deadline: .now() + delay) { [weak self] in
             let read: [SnapshotFormat.Device] = devices.map { device in
                 let id = device.info.id
@@ -995,13 +1012,22 @@ final class AudioController: AudioBackend {
                     capturing: capturing.contains(id), ignoresWrites: deaf.contains(device.info.uid),
                     hasBaseline: baseline[device.info.uid] != nil)
             }
-            let signature = SnapshotFormat.signature(read)
-            let warning = SnapshotFormat.hasWarning(read, appMuted: muted)
-            let changed = signature != self?.lastSnapshotSignature
-            self?.lastSnapshotSignature = signature
-            let line = SnapshotFormat.render(reason: reason, appMuted: muted, devices: read,
-                                             full: full || verbose || warning || changed)
-            Log.write(line, level: warning ? .error : .info)
+            DispatchQueue.main.async {
+                guard let self else { return }
+                let superseded = self.snapshotEpoch != epoch
+                let signature = SnapshotFormat.signature(read)
+                let warning = SnapshotFormat.hasWarning(read, appMuted: muted)
+                let changed = signature != self.lastSnapshotSignature
+                self.lastSnapshotSignature = signature
+                if !onlyIfChanged || changed || warning {
+                    let line = SnapshotFormat.render(reason: reason + (superseded ? ", superseded by a later change" : ""),
+                                                     appMuted: muted, devices: read,
+                                                     full: full || verbose || warning || changed,
+                                                     captureKnown: captureKnown)
+                    Log.write(line, level: warning && !superseded ? .error : .info)
+                }
+                done?(read)
+            }
         }
     }
 

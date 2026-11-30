@@ -2,9 +2,12 @@ import Foundation
 
 /// Cuts log text down to a span of time.
 ///
-/// An entry is a line that starts with a timestamp (`yyyy-MM-dd HH:mm:ss.SSS`, local
-/// time) plus the indented lines under it, as a device snapshot writes. An entry is kept
+/// An entry is a line that starts with a timestamp plus the indented lines under it, as a device snapshot writes. An entry is kept
 /// or dropped whole, so a snapshot is never cut in half at the edge of the window.
+///
+/// Timestamps are `yyyy-MM-dd HH:mm:ss.SSS+hh:mm` since 0.9.0. The offset keeps the hour
+/// clocks fall back through, and a Mac that changed time zone, in order. Older lines have
+/// none and are read as local time in `timeZone`.
 public enum LogWindow {
     public struct Entry: Equatable {
         public let time: Date
@@ -43,10 +46,21 @@ public enum LogWindow {
         return all.enumerated().sorted { ($0.element.time, $0.offset) < ($1.element.time, $1.offset) }.map(\.element)
     }
 
+    /// What runs of a launch's log to keep with an export that starts at `from`: its first
+    /// entry (the launch line, with the version and settings) and the last snapshot that
+    /// listed every device, when they are from before the window and the launch has
+    /// entries in it. A call that began before the window still has its starting point.
+    public static func context(_ text: String, before from: Date, timeZone: TimeZone = .current) -> [Entry] {
+        let all = entries(text, timeZone: timeZone)
+        guard let first = all.first, first.time < from, all.contains(where: { $0.time >= from }) else { return [] }
+        let full = all.last { $0.time < from && $0.text.contains("snapshot (") && $0.text.contains("\n") }
+        return [first] + (full.map { $0 == first ? [] : [$0] } ?? [])
+    }
+
     /// The time a line starts with, read by hand: this runs over megabytes of text.
     static func timestamp(_ line: Substring, _ calendar: Calendar) -> Date? {
-        let bytes = Array(line.utf8.prefix(23))
-        guard bytes.count == 23 else { return nil }
+        let bytes = Array(line.utf8.prefix(29))
+        guard bytes.count >= 23 else { return nil }
         func number(_ range: Range<Int>) -> Int? {
             var value = 0
             for i in range {
@@ -63,19 +77,27 @@ public enum LogWindow {
               let milli = number(20..<23) else { return nil }
         let parts = DateComponents(year: year, month: month, day: day, hour: hour, minute: minute,
                                    second: second, nanosecond: milli * 1_000_000)
+        if bytes.count == 29, bytes[23] == 43 || bytes[23] == 45, bytes[26] == 58,
+           let hours = number(24..<26), let minutes = number(27..<29) {
+            var utc = Calendar(identifier: .gregorian)
+            utc.timeZone = TimeZone(identifier: "UTC")!
+            let offset = TimeInterval((hours * 60 + minutes) * 60) * (bytes[23] == 45 ? -1 : 1)
+            return utc.date(from: parts).map { $0.addingTimeInterval(-offset) }
+        }
         return calendar.date(from: parts)
     }
 }
 
 /// The spans of time a diagnostics export can cover.
 public enum DiagnosticsWindow: String, CaseIterable {
-    case lastHour, today, lastThreeDays
+    case lastHour, today, lastThreeDays, everything
 
     public var title: String {
         switch self {
         case .lastHour: return "Last hour"
         case .today: return "Today"
         case .lastThreeDays: return "Last 3 days"
+        case .everything: return "Everything kept"
         }
     }
 
@@ -84,6 +106,7 @@ public enum DiagnosticsWindow: String, CaseIterable {
         case .lastHour: return now.addingTimeInterval(-3600)
         case .today: return calendar.startOfDay(for: now)
         case .lastThreeDays: return now.addingTimeInterval(-3 * 24 * 3600)
+        case .everything: return .distantPast
         }
     }
 }

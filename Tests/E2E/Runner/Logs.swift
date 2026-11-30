@@ -17,12 +17,18 @@ extension Scenarios {
         c.expect(current.lastPathComponent.hasPrefix("SimpleMuteMac-") && current.lastPathComponent.hasSuffix("-\(state.pid).log"),
                  "the log file \(current.lastPathComponent) is not named for this launch")
 
-        let seeded = dir.appendingPathComponent("SimpleMuteMac-e2e-seeded.log")
+        // Named as the app names its logs, so they count as its own; `notes.log` does not.
+        func owned(_ day: Int) -> URL { dir.appendingPathComponent(String(format: "SimpleMuteMac-2026-01-%02d_00-00-00-1.log", day)) }
+        let seeded = owned(9)
+        let foreign = dir.appendingPathComponent("notes.log")
         let work = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("simplemute-e2e-logs-\(getpid())")
+        // Verbose logging is a setting the app under test shares with yours: put back exactly what was there.
+        let verboseUntil = state.raw["verboseUntil"] as? Double ?? 0
         defer {
             try? fm.removeItem(at: seeded)
+            try? fm.removeItem(at: foreign)
             try? fm.removeItem(at: work)
-            _ = try? Hook.send(["do": "setVerbose", "on": false])
+            _ = try? Hook.send(["do": "setVerbose", "on": verboseUntil > 0, "until": verboseUntil])
         }
 
         // Retention: the folder holds only the file in use, plus what is seeded here.
@@ -30,20 +36,28 @@ extension Scenarios {
             try? fm.removeItem(at: dir.appendingPathComponent(name))
         }
         let now = Date()
-        let old = dir.appendingPathComponent("SimpleMuteMac-e2e-old.log")
+        let old = owned(1)
         try Data("x\n".utf8).write(to: old)
         try fm.setAttributes([.modificationDate: now.addingTimeInterval(-8 * 24 * 3600)], ofItemAtPath: old.path)
-        let big = (1...3).map { dir.appendingPathComponent("SimpleMuteMac-e2e-big\($0).log") }
+        // The file in use counts as a full 5 MB part: 5 + 7 + 7 fits in 20 MB, a third 7 does not.
+        let big = (2...4).map(owned)
         for (index, file) in big.enumerated() {
-            try Data(count: 8_000_000).write(to: file)
+            try Data(count: 7_000_000).write(to: file)
             try fm.setAttributes([.modificationDate: now.addingTimeInterval(-60 * Double(index + 1))], ofItemAtPath: file.path)
         }
+        let stamp = DateFormatter()
+        stamp.locale = Locale(identifier: "en_US_POSIX")
+        stamp.dateFormat = "yyyy-MM-dd HH:mm:ss.SSSxxx"
+        try "\(stamp.string(from: now.addingTimeInterval(-60))) e2e: not the app's own file\n".write(to: foreign, atomically: true, encoding: .utf8)
+        try fm.setAttributes([.modificationDate: now.addingTimeInterval(-9 * 24 * 3600)], ofItemAtPath: foreign.path)
         _ = try Hook.send(["do": "pruneLogs"])
         c.expect(!fm.fileExists(atPath: old.path), "a log 8 days old was kept")
         c.expect(fm.fileExists(atPath: big[0].path) && fm.fileExists(atPath: big[1].path), "recent logs under the cap were deleted")
         c.expect(!fm.fileExists(atPath: big[2].path), "the oldest log over the 20 MB cap was kept")
         c.expect(fm.fileExists(atPath: current.path), "the log in use was deleted")
+        c.expect(fm.fileExists(atPath: foreign.path), "a file the app did not write was deleted")
         for file in big { try? fm.removeItem(at: file) }
+        try fm.setAttributes([.modificationDate: now], ofItemAtPath: foreign.path)
 
         // Snapshots: one line, then every device once verbose is on.
         _ = try Hook.send(["do": "setVerbose", "on": false])
@@ -62,15 +76,12 @@ extension Scenarios {
         try Hook.menu()
         _ = try Hook.send(["do": "setVerbose", "on": false])
 
-        // Export: only the last hour, whole entries, redacted.
-        let stamp = DateFormatter()
-        stamp.locale = Locale(identifier: "en_US_POSIX")
-        stamp.dateFormat = "yyyy-MM-dd HH:mm:ss.SSS"
+        // Export: only the last hour, whole entries, the launch's start as context, redacted.
         let earlier = stamp.string(from: now.addingTimeInterval(-2 * 3600))
         let recent = stamp.string(from: now.addingTimeInterval(-30 * 60))
-        try "\(earlier) e2e: two hours ago\n\(recent) e2e: half an hour ago\n    [1] its second line\n"
+        try "\(earlier) ===== e2e seeded launch\n\(recent) e2e: half an hour ago\n    [1] its second line\n"
             .write(to: seeded, atomically: true, encoding: .utf8)
-        let marker = "e2e: export marker \(home)/Library/x, Syed's AirPods"
+        let marker = "e2e: export marker \(home)/Library/x, Anne-Marie's AirPods, AirPods de \(NSUserName()), AC-3C-0B-12-34-56"
         _ = try Hook.send(["do": "log", "message": marker])
         _ = try Hook.send(["do": "exportDiagnostics", "window": "lastHour"])
         guard let zip = wait(15, { () -> String? in
@@ -87,17 +98,25 @@ extension Scenarios {
         try ditto.run()
         ditto.waitUntilExit()
         let folder = work.appendingPathComponent(URL(fileURLWithPath: zip).deletingPathExtension().lastPathComponent)
-        guard let log = try? String(contentsOf: folder.appendingPathComponent("log.txt"), encoding: .utf8),
-              let summary = try? String(contentsOf: folder.appendingPathComponent("summary.txt"), encoding: .utf8)
+        func read(_ name: String) -> String? { try? String(contentsOf: folder.appendingPathComponent(name), encoding: .utf8) }
+        guard let log = read("log.txt"), let summary = read("summary.txt")
         else { return c.expect(false, "the zip does not hold log.txt and summary.txt") }
-        c.expect(log.contains("e2e: export marker ~/Library/x, …'s AirPods"), "the marker is missing or not redacted")
-        c.expect(!log.contains(home) && !summary.contains(home), "the home folder is in the export")
+        let context = read("context.txt") ?? ""
+        c.expect(log.contains("e2e: export marker ~/Library/x, …'s AirPods, AirPods de …, BT-"),
+                 "the marker is missing or not redacted: \(log.split(separator: "\n").first { $0.contains("export marker") } ?? "missing")")
+        c.expect(!(log + summary + context).contains(home) && !log.contains("AC-3C"), "the home folder or an address is in the export")
         c.expect(log.contains("e2e: half an hour ago\n    [1] its second line"), "an entry in the window is missing or cut")
-        c.expect(!log.contains("two hours ago"), "an entry from before the window is in the export")
+        c.expect(!log.contains("e2e seeded launch") && context.contains("e2e seeded launch"),
+                 "the launch line from before the window is not in context.txt (and only there)")
+        c.expect(!log.contains("not the app's own file"), "a file the app did not write was exported")
         let first = LogWindow.entries(log).map(\.time).min() ?? .distantPast
         c.expect(first >= now.addingTimeInterval(-3600 - 5), "the export starts before the last hour")
-        c.expect(summary.contains("Covers: Last hour") && summary.contains("Input devices:"), "the summary is incomplete")
-        c.note("export: \(LogWindow.entries(log).count) entries, \(log.utf8.count / 1024) KB")
+        c.expect(log.range(of: "^\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}:\\d{2}\\.\\d{3}[+-]\\d{2}:\\d{2} ", options: .regularExpression) != nil,
+                 "log lines carry no UTC offset")
+        c.expect(summary.contains("Covers: Last hour") && summary.contains("snapshot (for this export)"), "the summary is incomplete")
+        state = try c.state
+        c.expect(state.verbose == false, "verbose logging is still on after the test switched it off")
+        c.note("export: \(LogWindow.entries(log).count) entries, \(log.utf8.count / 1024) KB; context \(LogWindow.entries(context).count)")
     }
 
     /// Mutes through the menu and returns the snapshot written after it.

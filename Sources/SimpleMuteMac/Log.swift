@@ -36,13 +36,30 @@ enum Log {
             .appendingPathComponent("Library/Logs/SimpleMuteMac", isDirectory: true)
     }()
 
-    static let redactor = LogRedactor(home: FileManager.default.homeDirectoryForCurrentUser.path)
+    /// A redactor for this account. Each one keeps its own aliases: one per export.
+    static func makeRedactor() -> LogRedactor {
+        LogRedactor(home: FileManager.default.homeDirectoryForCurrentUser.path,
+                    names: [NSFullUserName(), NSUserName()])
+    }
+
+    /// The app's own log files in the folder, never a symlink or anything else put there.
+    static func ownFiles(keys: [URLResourceKey] = []) -> [URL] {
+        let all = keys + [.isRegularFileKey, .isSymbolicLinkKey]
+        let urls = (try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: all)) ?? []
+        return urls.filter { url in
+            guard LogFiles.parse(url.lastPathComponent) != nil,
+                  let values = try? url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey]) else { return false }
+            return values.isRegularFile == true && values.isSymbolicLink != true
+        }
+    }
 
     /// A launch that runs for weeks moves on to a new file at this size.
     private static let partLimit: UInt64 = 5_000_000
 
     private static let queue = DispatchQueue(label: "io.github.syedmohdali121.simplemutemac.log", qos: .utility)
     private static let system = Logger(subsystem: Bundle.main.bundleIdentifier ?? "SimpleMuteMac", category: "app")
+    /// For what goes to the system log. Queue confined.
+    private static let systemRedactor = makeRedactor()
     /// `SimpleMuteMac-2026-11-30_20-05-11-4242`: when this launch started, and its pid.
     private static let launch: String = {
         let formatter = DateFormatter()
@@ -65,7 +82,8 @@ enum Log {
     private static let clock: DateFormatter = {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.dateFormat = "yyyy-MM-dd HH:mm:ss.SSS"
+        // With the offset, so an export can order lines across a clock change (`LogWindow`).
+        formatter.dateFormat = "yyyy-MM-dd HH:mm:ss.SSSxxx"
         return formatter
     }()
 
@@ -73,7 +91,11 @@ enum Log {
         let now = Date()
         queue.async {
             if level == .debug && !verbose { return }
-            if level == .error { system.error("\(redactor.redact(message), privacy: .public)") }
+            if level == .error {
+                // The first line only: a snapshot's device list stays in the file.
+                let first = message.split(separator: "\n", maxSplits: 1).first.map(String.init) ?? ""
+                system.error("\(systemRedactor.redact(first), privacy: .public)")
+            }
             let line = clock.string(from: now) + " " + message + "\n"
             append(Data(line.utf8))
         }
@@ -147,18 +169,15 @@ enum Log {
     }
 
     private static func pruneNow() {
-        let manager = FileManager.default
-        let keys: [URLResourceKey] = [.fileSizeKey, .contentModificationDateKey, .isRegularFileKey]
-        guard let urls = try? manager.contentsOfDirectory(at: directory, includingPropertiesForKeys: keys) else { return }
-        let files: [LogRetention.File] = urls.compactMap { url in
-            guard url.pathExtension == "log",
-                  let values = try? url.resourceValues(forKeys: Set(keys)), values.isRegularFile == true
-            else { return nil }
+        let keys: [URLResourceKey] = [.fileSizeKey, .contentModificationDateKey]
+        let files: [LogRetention.File] = ownFiles(keys: keys).compactMap { url in
+            guard let values = try? url.resourceValues(forKeys: Set(keys)) else { return nil }
             return LogRetention.File(name: url.lastPathComponent, size: UInt64(values.fileSize ?? 0),
                                      modified: values.contentModificationDate ?? .distantPast)
         }
-        for name in LogRetention.toDelete(files, current: file.lastPathComponent, now: Date()) {
-            try? manager.removeItem(at: directory.appendingPathComponent(name))
+        // The file in use counts as full: it can grow to a part's size before the next check.
+        for name in LogRetention.toDelete(files, current: file.lastPathComponent, now: Date(), reserve: partLimit) {
+            try? FileManager.default.removeItem(at: directory.appendingPathComponent(name))
         }
     }
 }

@@ -24,9 +24,8 @@ final class SettingsModel: ObservableObject {
         var forceUnmute: () -> Void
         var showLog: () -> Void
         var setVerboseLogging: (Bool) -> Void
-        /// Exports the diagnostics for a span of time and opens a new issue; the callback
-        /// gets nil, or what went wrong.
-        var report: (DiagnosticsWindow, @escaping (String?) -> Void) -> Void
+        /// Saves the diagnostics zip for a span of time.
+        var report: (DiagnosticsWindow, @escaping (Result<Diagnostics.Report, Error>) -> Void) -> Void
         var requestAccessibility: () -> Void
         var setSync: (MeetingApp, Bool) -> Void
         /// Puts the browser extension where "Load unpacked" can find it, and shows it.
@@ -83,6 +82,8 @@ final class SettingsModel: ObservableObject {
     /// When verbose logging switches itself off; nil when it is off.
     @Published private(set) var verboseUntil: Date?
     @Published private(set) var reporting = false
+    /// The zip just saved, until another is asked for.
+    @Published private(set) var report: Diagnostics.Report?
     @Published private(set) var reportProblem: String?
     /// Briefly true after Force Unmute, so the click visibly did something.
     @Published private(set) var forceUnmuteSent = false
@@ -212,12 +213,24 @@ final class SettingsModel: ObservableObject {
     func report(_ window: DiagnosticsWindow) {
         guard !reporting else { return }
         reporting = true
+        report = nil
         reportProblem = nil
-        actions.report(window) { [weak self] problem in
+        actions.report(window) { [weak self] result in
             self?.reporting = false
-            self?.reportProblem = problem
+            switch result {
+            case .success(let report): self?.report = report
+            case .failure(let error): self?.reportProblem = error.localizedDescription
+            }
         }
     }
+
+    func showReport() {
+        guard let report else { return }
+        NSWorkspace.shared.activateFileViewerSelecting([report.zip])
+    }
+
+    /// A new issue, saying which zip to attach if there is one.
+    func openIssue() { NSWorkspace.shared.open(Diagnostics.issue(zip: report?.zip)) }
 
     func setSync(_ app: MeetingApp, _ on: Bool) {
         actions.setSync(app, on)

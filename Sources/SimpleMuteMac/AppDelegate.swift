@@ -1222,8 +1222,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     // MARK: - Logging and reports
 
-    private func setVerboseLogging(_ on: Bool) {
-        Settings.verboseLoggingUntil = on ? Date().addingTimeInterval(Settings.verboseLoggingSpan) : nil
+    private func setVerboseLogging(_ on: Bool, until: Date? = nil) {
+        Settings.verboseLoggingUntil = on ? until ?? Date().addingTimeInterval(Settings.verboseLoggingSpan) : nil
         Log.write("logging: verbose " + (on ? "on for \(Int(Settings.verboseLoggingSpan / 3600)) hours" : "off"))
         applyVerboseLogging()
         if on { audio.logSnapshot("verbose logging on", full: true) }
@@ -1245,42 +1245,37 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    /// A fresh reading of every device into the log, then the zip, shown in Finder, and a
-    /// new issue to attach it to. `done` gets nil, or what went wrong.
-    private func reportProblem(_ window: DiagnosticsWindow, reveal: Bool = true, done: @escaping (String?) -> Void) {
+    /// A fresh reading of every device, into the log and the summary, then the zip of
+    /// the span asked for, once that reading is in the log.
+    private func reportProblem(_ window: DiagnosticsWindow, done: @escaping (Result<Diagnostics.Report, Error>) -> Void) {
         Log.write("diagnostics: exporting \(window.rawValue)")
-        audio.logSnapshot("diagnostics", full: true)
         let summary = diagnosticsSummary()
-        // The reading is taken on its own queue; this leaves it time to reach the log.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
-            Diagnostics.export(window: window, summary: summary) { result in
+        let muted = audio.isMuted
+        audio.logSnapshot("diagnostics", full: true) { devices in
+            Diagnostics.export(window: window, summary: summary, devices: devices, appMuted: muted) { result in
                 switch result {
-                case .success(let zip):
-                    Log.write("diagnostics: saved \(zip.lastPathComponent)")
-                    if reveal {
-                        NSWorkspace.shared.activateFileViewerSelecting([zip])
-                        NSWorkspace.shared.open(Diagnostics.issue(zip: zip))
-                    }
-                    done(nil)
-                    #if E2E
-                    self.lastExport = zip.path
-                    #endif
-                case .failure(let error):
-                    Log.write("diagnostics: \(error.localizedDescription)", level: .error)
-                    done(error.localizedDescription)
+                case .success(let report): Log.write("diagnostics: saved \(report.zip.lastPathComponent)")
+                case .failure(let error): Log.write("diagnostics: \(error.localizedDescription)", level: .error)
                 }
+                done(result)
             }
         }
     }
 
-    /// What the app and this Mac are set up as, for the top of a report.
+    /// What the app and this Mac are set up as, for the top of a report. Nothing here
+    /// reads a device: that is the export's own reading.
     private func diagnosticsSummary() -> String {
         var model = [CChar](repeating: 0, count: 64)
         var length = model.count
         let mac = sysctlbyname("hw.model", &model, &length, nil, 0) == 0 ? String(cString: model) : "unknown"
         let onOff = { (on: Bool) in on ? "on" : "off" }
+        // Where it runs from, not the path, which can name folders of yours.
+        let bundle = Bundle.main.bundlePath
+        let location = bundle.hasPrefix("/Applications/") ? "/Applications"
+            : bundle.hasPrefix(FileManager.default.homeDirectoryForCurrentUser.path + "/") ? "a folder in your home folder"
+            : "elsewhere"
         var lines = [
-            "SimpleMuteMac \(AppInfo.versionString) at \(Bundle.main.bundlePath)",
+            "SimpleMuteMac \(AppInfo.versionString), run from \(location)",
             "macOS \(ProcessInfo.processInfo.operatingSystemVersionString), \(mac)",
             "",
             "Shortcut: \(shortcut.displayString)\(shortcutRegistered ? "" : " (could not be registered)")",
@@ -1289,7 +1284,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             "Sound: \(Settings.soundEnabled ? Settings.soundPack.rawValue : "off")",
             "Launch at login: \(onOff(LaunchAtLogin.isEnabled))",
             "Check for updates automatically: \(onOff(Settings.autoCheckUpdates))",
-            "Verbose logging: " + (Settings.verboseLoggingUntil.map { "on until \($0)" } ?? "off"),
+            "Verbose logging: \(onOff(Settings.verboseLoggingUntil != nil))",
             "",
             "Accessibility: \(AX.isTrusted ? "allowed" : "not allowed")",
             "Input Monitoring: \(SingleKeyMonitor.hasPermission ? "allowed" : "not allowed")",
@@ -1304,14 +1299,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         lines.append("Browsers connected: " + (meet.connectedBrowsers.isEmpty ? "none" : meet.connectedBrowsers.joined(separator: ", "))
                      + (meet.outdatedBrowsers.isEmpty ? "" : "; outdated extension: " + meet.outdatedBrowsers.joined(separator: ", ")))
-        lines.append("")
-        lines.append("Input devices:")
-        for info in audio.inputDevices() {
-            let mute = audio.mute(of: info.id).map { String($0) } ?? "n/a"
-            let volume = audio.volume(of: info.id).map { String(format: "%.3f", $0) } ?? "n/a"
-            lines.append("  [\(info.id)] \(audio.name(of: info.id)) uid=\(info.uid) mute=\(mute) volume=\(volume)"
-                         + (audio.isCapturing(info.id) ? " CAPTURING" : ""))
-        }
         return lines.joined(separator: "\n") + "\n"
     }
 
@@ -1495,7 +1482,9 @@ extension AppDelegate {
             let simulation = (command["fail"] as? String).flatMap(Updater.Simulation.init(rawValue:))
             updater.install(simulating: simulation) { [weak self] problem in self?.lastInstallProblem = problem ?? "" }
         case "setVerbose":
-            setVerboseLogging(command["on"] as? Bool ?? false)
+            // `until` (seconds since 1970) puts back exactly what the harness found.
+            let until = (command["until"] as? Double).map { Date(timeIntervalSince1970: $0) }
+            setVerboseLogging(command["on"] as? Bool ?? false, until: until)
         case "log":
             // The harness writes a line as the app would, for the export to find.
             Log.write(command["message"] as? String ?? "")
@@ -1505,8 +1494,11 @@ extension AppDelegate {
             // Answers at once; the harness waits for `lastExport` to change.
             lastExport = ""
             let window = (command["window"] as? String).flatMap(DiagnosticsWindow.init(rawValue:)) ?? .lastHour
-            reportProblem(window, reveal: false) { [weak self] problem in
-                if let problem { self?.lastExport = "failed: " + problem }
+            reportProblem(window) { [weak self] result in
+                switch result {
+                case .success(let report): self?.lastExport = report.zip.path
+                case .failure(let error): self?.lastExport = "failed: \(error.localizedDescription)"
+                }
             }
         case "notify":
             guard let name = command["name"] as? String else { return ["error": "name"] }
@@ -1540,6 +1532,7 @@ extension AppDelegate {
             "updatedFrom": updated?.from ?? "", "installProblem": lastInstallProblem,
             "logFile": Log.current.path, "lastExport": lastExport,
             "verbose": Settings.verboseLoggingUntil != nil,
+            "verboseUntil": Settings.verboseLoggingUntil?.timeIntervalSince1970 ?? 0,
         ]
     }
 }

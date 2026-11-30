@@ -33,7 +33,54 @@ final class LoggingTests: XCTestCase {
         XCTAssertEqual(LogRetention.toDelete(files, current: "current.log", now: now, maxTotal: 20), ["a.log"])
     }
 
+    func testTheFileInUseCountsAsAFullPartSoTheCapHolds() {
+        let now = Date()
+        let files = [LogRetention.File(name: "current.log", size: 0, modified: now),
+                     LogRetention.File(name: "a.log", size: 10, modified: now - 1),
+                     LogRetention.File(name: "b.log", size: 6, modified: now - 2)]
+        XCTAssertEqual(LogRetention.toDelete(files, current: "current.log", now: now, reserve: 5, maxTotal: 20), ["b.log"])
+    }
+
+    func testOnlyTheAppsOwnFileNamesAreLogs() {
+        XCTAssertEqual(LogFiles.parse("SimpleMuteMac-2026-11-30_20-05-11-4242.log"),
+                       LogFiles.Name(launch: "SimpleMuteMac-2026-11-30_20-05-11-4242", part: 1))
+        XCTAssertEqual(LogFiles.parse("SimpleMuteMac-2026-11-30_20-05-11-4242-part3.log")?.part, 3)
+        XCTAssertEqual(LogFiles.parse("SimpleMuteMac.1.log")?.part, 0)
+        XCTAssertNotNil(LogFiles.parse("SimpleMuteMac.log"))
+        XCTAssertNil(LogFiles.parse("headset.log"))
+        XCTAssertNil(LogFiles.parse("SimpleMuteMac-notes.log"))
+        XCTAssertNil(LogFiles.parse("SimpleMuteMac-2026-11-30_20-05-11-4242.log.zip"))
+    }
+
     // MARK: Window
+
+    func testTheOffsetKeepsTheHourClocksFallBackThroughInOrder() {
+        let york = TimeZone(identifier: "America/New_York")!
+        let text = """
+            2026-11-01 01:30:00.000-04:00 first pass
+            2026-11-01 01:10:00.000-05:00 second pass
+            2026-11-01 01:20:00.000 legacy, read as local
+            """
+        let entries = LogWindow.entries(text, timeZone: york)
+        XCTAssertEqual(entries[0].time, date("2026-11-01 05:30:00.000"))
+        XCTAssertEqual(entries[1].time, date("2026-11-01 06:10:00.000"), "40 minutes after the first, not before it")
+        XCTAssertEqual(LogWindow.cut([text], from: date("2026-11-01 05:45:00.000"), to: date("2026-11-01 06:20:00.000"),
+                                     timeZone: york).map(\.text), ["2026-11-01 01:10:00.000-05:00 second pass"])
+    }
+
+    func testContextIsTheLaunchLineAndLastFullListingBeforeTheWindow() {
+        let text = """
+            2026-11-30 09:00:00.000 ===== SimpleMuteMac 0.9.0
+            2026-11-30 09:00:01.000 snapshot (launch): app muted=false
+                [1] Mic
+            2026-11-30 09:30:00.000 snapshot (after mute): app muted=true; in use: [1] Mic
+            2026-11-30 10:30:00.000 press
+            """
+        let context = LogWindow.context(text, before: date("2026-11-30 10:00:00.000"), timeZone: utc)
+        XCTAssertEqual(context.map(\.time), [date("2026-11-30 09:00:00.000"), date("2026-11-30 09:00:01.000")])
+        XCTAssertEqual(LogWindow.context(text, before: date("2026-11-30 11:00:00.000"), timeZone: utc), [],
+                       "a launch with nothing in the window adds no context")
+    }
 
     func testEntriesKeepTheirIndentedLinesAndDropAHeadlessStart() {
         let text = """
@@ -71,6 +118,7 @@ final class LoggingTests: XCTestCase {
         XCTAssertEqual(DiagnosticsWindow.lastHour.start(now: now, calendar: calendar), date("2026-11-30 09:30:00.000"))
         XCTAssertEqual(DiagnosticsWindow.today.start(now: now, calendar: calendar), date("2026-11-30 00:00:00.000"))
         XCTAssertEqual(DiagnosticsWindow.lastThreeDays.start(now: now, calendar: calendar), date("2026-11-27 10:30:00.000"))
+        XCTAssertEqual(DiagnosticsWindow.everything.start(now: now, calendar: calendar), .distantPast)
     }
 
     // MARK: Redaction
@@ -91,6 +139,16 @@ final class LoggingTests: XCTestCase {
         XCTAssertEqual(r.redact("zoom: follows the microphone's own mute"), "zoom: follows the microphone's own mute")
     }
 
+    func testRedactsTheAccountsNamesInAnyFormAndAliasesBluetoothAddresses() {
+        let r = LogRedactor(home: "/Users/syedali", names: ["Syed Ali", "syedali", "Al"])
+        XCTAssertEqual(r.redact("AirPods de Syed, syed's iPhone, SYEDALI, Alias"), "AirPods de …, …'s iPhone, …, Alias")
+        XCTAssertEqual(r.redact("uid=AC-3C-0B-12-34-56:input and ac:3c:0b:12:34:56, 11-22-33-44-55-66"),
+                       "uid=BT-1:input and BT-1, BT-2")
+        XCTAssertEqual(r.redact("again AC-3C-0B-12-34-56"), "again BT-1", "the same alias throughout")
+        XCTAssertEqual(r.redact("CADefaultDeviceAggregate-61365-0 BuiltInMicrophoneDevice"),
+                       "CADefaultDeviceAggregate-61365-0 BuiltInMicrophoneDevice")
+    }
+
     // MARK: Snapshots
 
     private func device(_ id: UInt32, capturing: Bool, mute: Bool?) -> SnapshotFormat.Device {
@@ -104,6 +162,12 @@ final class LoggingTests: XCTestCase {
         XCTAssertEqual(line, "snapshot (after mute): app muted=true, capturing=true; in use: [1] Mic 1 mute=true volume=1.000 has-baseline")
         let idle = SnapshotFormat.render(reason: "after mute", appMuted: true, devices: [devices[1]], full: false)
         XCTAssertEqual(idle, "snapshot (after mute): app muted=true, capturing=false; no microphone in use")
+    }
+
+    func testUnknownCaptureListsEveryDeviceRatherThanClaimingNone() {
+        let line = SnapshotFormat.render(reason: "after mute", appMuted: true,
+                                         devices: [device(2, capturing: false, mute: true)], full: false, captureKnown: false)
+        XCTAssertEqual(line, "snapshot (after mute): app muted=true, capturing=unknown\n    [2] Mic 2 uid=uid2 mute=true volume=1.000 muteSettable=true volumeWritable=true")
     }
 
     func testFullSnapshotListsEveryDevice() {

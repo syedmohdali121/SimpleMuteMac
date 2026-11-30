@@ -592,14 +592,14 @@ struct TroubleshootingPane: View {
 
             Section {
                 SettingRow(title: "Report a problem",
-                           caption: "Saves a diagnostics zip, shows it in Finder and opens a new "
-                               + "GitHub issue to attach it to.",
+                           caption: "Saves a diagnostics zip of the span you choose, to attach to a "
+                               + "new GitHub issue.",
                            info: "Choose a span that covers when it happened.\n\n"
                                + "The zip holds the log from that span and a summary of your "
-                               + "settings, permissions and devices: device names and IDs, mute "
-                               + "states, timestamps, never audio or anything you type. Your home "
-                               + "folder and your name in device names are taken out. Look it over "
-                               + "before posting it publicly.") {
+                               + "settings, permissions and devices: device names, mute states, "
+                               + "timestamps, never audio or anything you type. Your home folder, your "
+                               + "name and Bluetooth addresses are taken out where they can be found, "
+                               + "which is not a guarantee: look it over before posting it publicly.") {
                     HStack(spacing: 8) {
                         Picker("Covering", selection: $reportWindow) {
                             ForEach(DiagnosticsWindow.allCases, id: \.self) { window in
@@ -608,12 +608,20 @@ struct TroubleshootingPane: View {
                         }
                         .labelsHidden()
                         .fixedSize()
-                        Button(model.reporting ? "Saving…" : "Report…") { model.report(reportWindow) }
+                        Button(model.reporting ? "Saving…" : "Save Zip") { model.report(reportWindow) }
                             .disabled(model.reporting)
                     }
                 }
+                if let report = model.report {
+                    SettingRow(title: "Saved", caption: report.coverage) {
+                        HStack(spacing: 8) {
+                            Button("Show Zip") { model.showReport() }
+                            Button("Open Issue…") { model.openIssue() }
+                        }
+                    }
+                }
                 if let problem = model.reportProblem {
-                    AttentionRow(message: problem, color: .red)
+                    AttentionRow(message: problem, color: .red, buttonTitle: "Open Issue…") { model.openIssue() }
                 }
                 SettingRow(title: "Verbose logging",
                            caption: model.verboseUntil.map { "On until \(Self.until.string(from: $0)), then off by itself." }

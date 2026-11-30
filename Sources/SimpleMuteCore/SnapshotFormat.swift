@@ -61,10 +61,13 @@ public enum SnapshotFormat {
         devices.map { "\($0.id)|\($0.uid)|\($0.muteSettable)|\($0.volumeWritable)" }.sorted().joined(separator: ",")
     }
 
-    public static func render(reason: String, appMuted: Bool, devices: [Device], full: Bool) -> String {
+    /// `captureKnown` false: which devices are in use could not be read, so every device
+    /// is listed rather than claiming none is.
+    public static func render(reason: String, appMuted: Bool, devices: [Device], full: Bool,
+                              captureKnown: Bool = true) -> String {
         let capturing = devices.filter(\.capturing)
-        var out = "snapshot (\(reason)): app muted=\(appMuted), capturing=\(!capturing.isEmpty)"
-        if full {
+        var out = "snapshot (\(reason)): app muted=\(appMuted), capturing=" + (captureKnown ? "\(!capturing.isEmpty)" : "unknown")
+        if full || !captureKnown {
             for device in devices { out += "\n    " + describe(device, appMuted: appMuted, full: true) }
         } else if capturing.isEmpty {
             out += "; no microphone in use"
