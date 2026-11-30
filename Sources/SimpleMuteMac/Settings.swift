@@ -107,6 +107,8 @@ enum Settings {
         var from: String
         var hadAccessibility: Bool
         var hadInputMonitoring: Bool
+        /// Where the version that installed it waits, until this one has started.
+        var previous: String?
     }
 
     static var pendingUpdate: PendingUpdate? {

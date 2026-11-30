@@ -43,9 +43,10 @@ failure, and reported as no longer reproducing once it is fixed.
   is, served from this Mac (`python3 -m http.server` on 127.0.0.1) with a manifest signed by
   a key made for the run. Only an e2e build launched with that feed and key looks anywhere
   but GitHub. The app under test is a copy in a temporary folder, so installing replaces
-  that copy. Checked: a wrong signature and a changed zip are refused, no install during a
-  call, a failure after the swap puts the old app back, and the install relaunches as
-  99.0.0 from the same place.
+  that copy. Checked: a wrong signature and a changed zip are refused; no install while
+  muted or during a call; a downloaded app swapped for another ad-hoc-signed one is
+  refused; a failure after the swap, and a new version that never starts, both put the old
+  app back; and the install relaunches as 99.0.0 from the same place.
 
 ## Setting up
 

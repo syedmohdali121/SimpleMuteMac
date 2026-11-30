@@ -472,8 +472,9 @@ struct PermissionsPane: View {
              summary: "Muting needs no permission. These are only for the extras; without "
                 + "them the shortcut still mutes the microphone.") {
             Section {
-            if let updated = model.updated, updated.lostPermission,
-               !model.accessibilityAllowed || !model.inputMonitoringAllowed {
+            if let updated = model.updated,
+               (updated.lostAccessibility && !model.accessibilityAllowed)
+                || (updated.lostInputMonitoring && !model.inputMonitoringAllowed) {
                 AttentionRow(message: "Updated to \(updated.to). macOS asks again after each update, "
                              + "because every version is signed on its own. Switch SimpleMuteMac "
                              + "off and on again in each list below that needs it.")
@@ -523,9 +524,13 @@ extension AboutPane {
         case .downloading(let version, let fraction):
             return "Downloading \(version)… \(Int(fraction * 100))%"
         case .ready(let version):
-            return model.microphoneInUse
-                ? "\(version) is ready. Install it once the call is over: the app quits and reopens."
-                : "\(version) is ready. The app quits and reopens, in a second or two."
+            if model.microphoneInUse {
+                return "\(version) is ready. Install it once the call is over: the app quits and reopens."
+            }
+            if model.muted {
+                return "\(version) is ready. Unmute first: installing restarts SimpleMuteMac, which lifts the mute."
+            }
+            return "\(version) is ready. The app quits and reopens, in a second or two."
         case .installing: return "Installing…"
         case .needsNewerSystem(let version, let system):
             return "\(version) needs macOS \(system) or later."
@@ -545,7 +550,7 @@ extension AboutPane {
                     Button("Release Notes") { model.open(page) }
                 }
                 Button("Install and Relaunch") { model.installUpdate() }
-                    .disabled(model.microphoneInUse)
+                    .disabled(model.microphoneInUse || model.muted)
             }
         default:
             Button("Check Now") { model.checkForUpdates() }

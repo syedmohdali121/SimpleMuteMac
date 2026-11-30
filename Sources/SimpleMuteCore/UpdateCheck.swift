@@ -1,5 +1,6 @@
 import CryptoKit
 import Foundation
+import Security
 
 /// A release, as the app numbers it: the marketing version and the build counter that
 /// rises with every release (`VERSION`, `BUILD`).
@@ -30,6 +31,21 @@ public struct AppVersion: Comparable, CustomStringConvertible, Sendable {
     }
 
     public static func == (a: AppVersion, b: AppVersion) -> Bool { !(a < b) && !(b < a) }
+
+    /// A later release: a higher version, and a higher build. A rebuilt copy of the same
+    /// version is not offered as an update.
+    public func isRelease(after other: AppVersion) -> Bool {
+        AppVersion.compareParts(parts, other.parts) > 0 && build > other.build
+    }
+
+    static func compareParts(_ a: [Int], _ b: [Int]) -> Int {
+        for i in 0..<max(a.count, b.count) {
+            let x = i < a.count ? a[i] : 0
+            let y = i < b.count ? b[i] : 0
+            if x != y { return x < y ? -1 : 1 }
+        }
+        return 0
+    }
 }
 
 /// What a release says about its update, signed: the zip to install and how to recognise it.
@@ -43,14 +59,20 @@ public struct UpdateManifest: Codable, Equatable, Sendable {
     public let sha256: String
     /// "13.0": the oldest macOS the update runs on.
     public let minimumSystem: String
+    /// Lower-case hex code directory hash (CDHash) of the app inside the zip. It binds what
+    /// is installed to what was signed, long after the zip itself is gone: an ad-hoc
+    /// signature alone proves nothing about who made a bundle.
+    public let cdhash: String
 
-    public init(version: String, build: Int, zip: String, size: Int, sha256: String, minimumSystem: String) {
+    public init(version: String, build: Int, zip: String, size: Int, sha256: String, minimumSystem: String,
+                cdhash: String) {
         self.version = version
         self.build = build
         self.zip = zip
         self.size = size
         self.sha256 = sha256
         self.minimumSystem = minimumSystem
+        self.cdhash = cdhash
     }
 
     public var appVersion: AppVersion? { AppVersion(version, build: build) }
@@ -109,8 +131,12 @@ public enum UpdateCheck {
     public static func verdict(_ manifest: UpdateManifest, current: AppVersion,
                                system: OperatingSystemVersion) -> Verdict {
         guard let offered = manifest.appVersion else { return .invalid("version \(manifest.version) is not a version") }
-        guard current < offered, offered.build > current.build else { return .notNewer }
-        let needed = manifest.minimumSystem.split(separator: ".").compactMap { Int($0) }
+        guard offered.isRelease(after: current) else { return .notNewer }
+        let pieces = manifest.minimumSystem.split(separator: ".", omittingEmptySubsequences: false)
+        let needed = pieces.compactMap { Int($0) }
+        guard (1...3).contains(pieces.count), needed.count == pieces.count, needed.allSatisfy({ $0 >= 0 }) else {
+            return .invalid("its minimum macOS \(manifest.minimumSystem) is not a version")
+        }
         let have = [system.majorVersion, system.minorVersion, system.patchVersion]
         for (index, part) in needed.enumerated() where index < have.count && part != have[index] {
             if part > have[index] { return .needsNewerSystem(manifest.minimumSystem) }
@@ -118,7 +144,8 @@ public enum UpdateCheck {
         }
         let safeName = !manifest.zip.contains("/") && manifest.zip.hasSuffix(".zip") && manifest.zip.count < 200
         guard safeName, manifest.size > 0, manifest.size < 200_000_000,
-              manifest.sha256.count == 64, manifest.sha256.allSatisfy(\.isHexDigit) else {
+              manifest.sha256.count == 64, manifest.sha256.allSatisfy(\.isHexDigit),
+              (40...64).contains(manifest.cdhash.count), manifest.cdhash.allSatisfy(\.isHexDigit) else {
             return .invalid("the manifest's zip entry is malformed")
         }
         return .install(offered)
@@ -131,10 +158,61 @@ public enum UpdateCheck {
         return digest == manifest.sha256.lowercased()
     }
 
-    /// The unpacked app is this app, at the version the manifest promised.
-    public static func bundleMatches(identifier: String?, version: String?, build: String?,
+    /// The unpacked app is this app, at the version the manifest promised, and exactly the
+    /// code that was signed for.
+    public static func bundleMatches(identifier: String?, version: String?, build: String?, cdhash: String?,
                                      expectedIdentifier: String, manifest: UpdateManifest) -> Bool {
         identifier == expectedIdentifier && version == manifest.version && build.flatMap(Int.init) == manifest.build
+            && cdhash != nil && cdhash?.lowercased() == manifest.cdhash.lowercased()
+    }
+
+    /// The code directory hash of the bundle at `url`, as codesign reports it; nil when it
+    /// is not signed or cannot be read.
+    public static func codeDirectoryHash(of url: URL) -> String? {
+        var code: SecStaticCode?
+        guard SecStaticCodeCreateWithPath(url as CFURL, [], &code) == errSecSuccess, let code else { return nil }
+        var info: CFDictionary?
+        guard SecCodeCopySigningInformation(code, [], &info) == errSecSuccess,
+              let hash = (info as? [String: Any])?[kSecCodeInfoUnique as String] as? Data else { return nil }
+        return hash.map { String(format: "%02x", $0) }.joined()
+    }
+
+    /// The CPU types a Mach-O executable holds (`CPU_TYPE_ARM64`, `CPU_TYPE_X86_64`, ...),
+    /// from its first bytes: one for a thin binary, each slice of a universal one. Empty
+    /// for anything else.
+    public static func architectures(ofExecutableHeader data: Data) -> Set<Int32> {
+        func word(_ offset: Int, bigEndian: Bool) -> UInt32? {
+            guard data.count >= offset + 4 else { return nil }
+            let bytes = data.subdata(in: data.startIndex + offset ..< data.startIndex + offset + 4)
+            let value = bytes.withUnsafeBytes { $0.loadUnaligned(as: UInt32.self) }
+            return bigEndian ? UInt32(bigEndian: value) : UInt32(littleEndian: value)
+        }
+        guard let magic = word(0, bigEndian: true) else { return [] }
+        switch magic {
+        case 0xCAFE_BABE, 0xCAFE_BABF:
+            let stride = magic == 0xCAFE_BABE ? 20 : 32
+            guard let count = word(4, bigEndian: true), count > 0, count < 16 else { return [] }
+            var types: Set<Int32> = []
+            for index in 0..<Int(count) {
+                guard let type = word(8 + index * stride, bigEndian: true) else { return [] }
+                types.insert(Int32(bitPattern: type))
+            }
+            return types
+        case 0xCFFA_EDFE, 0xCEFA_EDFE:
+            // MH_MAGIC_64 / MH_MAGIC written little-endian.
+            return word(4, bigEndian: false).map { [Int32(bitPattern: $0)] } ?? []
+        default:
+            return []
+        }
+    }
+
+    /// This process's CPU type, as `architectures(ofExecutableHeader:)` reports them.
+    public static var currentArchitecture: Int32 {
+        #if arch(arm64)
+        return 0x0100_000C
+        #else
+        return 0x0100_0007
+        #endif
     }
 
     /// When the automatic check is due: a day after the last one; a minute after launch if
@@ -148,6 +226,18 @@ public enum UpdateCheck {
         return max(lastCheck.addingTimeInterval(interval), earliest)
     }
 
-    /// Installing quits and relaunches the app: never while a microphone is in use.
-    public static func mayInstall(microphoneInUse: Bool) -> Bool { !microphoneInUse }
+    /// Why an install has to wait. Installing quits and relaunches the app, and quitting
+    /// gives every microphone back: never mid-call, nor when it is not known whether a
+    /// call is going on, nor while a mute is on that the user is counting on.
+    public enum InstallBlock: Equatable, Sendable {
+        case microphoneInUse
+        case muted
+    }
+
+    /// `microphoneInUse`: nil when it could not be read.
+    public static func installBlock(microphoneInUse: Bool?, muted: Bool) -> InstallBlock? {
+        if microphoneInUse != false { return .microphoneInUse }
+        if muted { return .muted }
+        return nil
+    }
 }

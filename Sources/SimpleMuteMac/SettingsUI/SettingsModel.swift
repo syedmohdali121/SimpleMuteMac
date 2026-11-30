@@ -50,6 +50,8 @@ final class SettingsModel: ObservableObject {
         /// This launch is an update the last run installed.
         var updated: Updater.Updated?
         var microphoneInUse = false
+        /// A mute is on: installing would lift it.
+        var muted = false
     }
 
     let actions: Actions
@@ -73,6 +75,7 @@ final class SettingsModel: ObservableObject {
     @Published private(set) var updated: Updater.Updated?
     @Published private(set) var autoCheckUpdates = true
     @Published private(set) var microphoneInUse = false
+    @Published private(set) var muted = false
     /// Briefly true after Force Unmute, so the click visibly did something.
     @Published private(set) var forceUnmuteSent = false
 
@@ -101,6 +104,7 @@ final class SettingsModel: ObservableObject {
         set(\.updated, status.updated)
         set(\.autoCheckUpdates, Settings.autoCheckUpdates)
         set(\.microphoneInUse, status.microphoneInUse)
+        set(\.muted, status.muted)
     }
 
     /// Only publishes real changes, so a refresh on every activation does not redraw.

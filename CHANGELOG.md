@@ -17,13 +17,15 @@ TuanBT; its earlier history is in that repository.
   **Settings › About › Automatically check for updates**), or when you click **Check Now**,
   and downloads a newer release in the background. A blue dot on the icon says it is ready
   until you open the menu. **Install and Relaunch**, in the menu or in Settings › About,
-  installs it, never while a microphone is in use.
+  installs it, never while a microphone is in use or a mute is on.
 - Only a release signed with SimpleMuteMac's update key is installed, and only if the
-  download matches it exactly and unpacks to SimpleMuteMac at that version. If anything
-  fails, the version you had is put back.
+  download matches it exactly and unpacks to exactly the app that was signed for. The
+  version you had is kept until the new one has started, and put back if anything fails.
+  The key stays on the maintainer's Mac; releases are signed there, not on GitHub.
 - After an update, Settings opens on **About** ("Updated to …"), or on **Permissions** with
   a note if macOS stopped allowing Accessibility or Input Monitoring.
-- Releases publish `update.json` and its signature alongside the `.dmg`, `.zip` and `.pkg`.
+- Releases publish `update.json` and its signature alongside the `.dmg`, `.zip` and `.pkg`:
+  `release.yml` leaves a draft, and `ReleaseUtils/publish-update.sh` signs and publishes it.
 
 ## [0.7.0] - 2026-11-30
 

@@ -22,6 +22,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let updater = Updater()
     /// This launch is the update the last run installed.
     private var updated: Updater.Updated?
+    /// The update version the open menu offers, so closing it only clears that badge.
+    private var updateShown: String?
+    /// Why the last install did not go ahead; empty while one is under way or none was tried.
+    private var lastInstallProblem = ""
 
     private var shortcut = Settings.shortcut
     private var signalSources: [DispatchSourceSignal] = []
@@ -149,8 +153,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         sync.onNoticeMuteKept = { [weak self] in self?.noticeMuteKept() }
         sync.onGaveUp = { [weak self] app, target in self?.meetingAppWouldNotFollow(app, target) }
         sync.onStatusChange = { [weak self] in self?.windows.model.refresh() }
-        updated = Updater.finishUpdate()
-        updater.microphoneInUse = { [weak self] in self?.audio.isInputActive ?? true }
+        updated = updater.finishUpdate()
+        // Read fresh from the hardware: an install quits, which gives every microphone back.
+        updater.installBlock = { [weak self] in
+            guard let self else { return .microphoneInUse }
+            return UpdateCheck.installBlock(microphoneInUse: self.audio.recheckInputActivity(),
+                                            muted: self.audio.isMuted || self.audio.hasLeftoverMute)
+        }
         updater.onChange = { [weak self] in self?.render() }
         updater.schedule()
         installSignalHandlers()
@@ -914,15 +923,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             fix.target = self
             menu.addItem(fix)
         }
+        updateShown = nil
         if case .ready(let version) = updater.phase {
+            updateShown = version
             menu.addItem(.separator())
-            // Installing quits for a moment, which would give the call your microphone back.
-            let inCall = audio.isInputActive
-            let install = NSMenuItem(title: inCall ? "Update \(version) ready · install after the call"
-                                                   : "Update Available: \(version) — Install and Relaunch…",
-                                     action: inCall ? nil : #selector(installUpdate), keyEquivalent: "")
+            // Installing quits for a moment, which would give the call your microphone back
+            // and lift a mute.
+            let waiting = audio.isInputActive ? "install after the call"
+                : (audio.isMuted || audio.hasLeftoverMute) ? "unmute to install" : nil
+            let install = NSMenuItem(title: waiting.map { "Update \(version) ready · \($0)" }
+                                         ?? "Update Available: \(version) — Install and Relaunch…",
+                                     action: waiting == nil ? #selector(installUpdate) : nil, keyEquivalent: "")
             install.target = self
-            install.isEnabled = !inCall
+            install.isEnabled = waiting == nil
             menu.addItem(install)
         }
         menu.addItem(.separator())
@@ -1127,7 +1140,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                                             update: self.updater.phase,
                                             releasePage: self.updater.releasePage,
                                             updated: self.updated,
-                                            microphoneInUse: self.audio.isInputActive)
+                                            microphoneInUse: self.audio.isInputActive,
+                                            muted: self.audio.isMuted || self.audio.hasLeftoverMute)
             })
     }
 
@@ -1165,12 +1179,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// From the menu or Settings. Says why when it cannot go ahead.
     @objc private func installUpdate() {
-        guard let problem = updater.install() else { return }
-        let alert = NSAlert()
-        alert.messageText = "The update was not installed"
-        alert.informativeText = problem
-        NSApp.activate(ignoringOtherApps: true)
-        alert.runModal()
+        updater.install { problem in
+            guard let problem else { return }
+            let alert = NSAlert()
+            alert.messageText = "The update was not installed"
+            alert.informativeText = problem
+            NSApp.activate(ignoringOtherApps: true)
+            alert.runModal()
+        }
     }
 
     /// Takes a fresh reading first, so the file shows the state as it is now and not
@@ -1316,7 +1332,8 @@ extension AppDelegate: NSMenuDelegate {
         // open, which would hide an idle icon from under its own menu.
         guard menu == menuBar.menu else { return }
         triggerAlert.acknowledge(triggerProblemsShown)
-        updater.menuSeen()
+        updater.menuSeen(updateShown)
+        updateShown = nil
         render()
         menuBar.keepShown = false
     }
@@ -1357,11 +1374,10 @@ extension AppDelegate {
         case "checkUpdate":
             updater.check(manual: true)
         case "installUpdate":
-            // On success the app is already quitting; the reply still goes out first.
-            let problem = updater.install(simulateFailure: command["fail"] as? Bool ?? false)
-            var state = e2eState()
-            state["installProblem"] = problem ?? ""
-            return state
+            // Answers at once; the harness watches the state, or the app quitting.
+            lastInstallProblem = ""
+            let simulation = (command["fail"] as? String).flatMap(Updater.Simulation.init(rawValue:))
+            updater.install(simulating: simulation) { [weak self] problem in self?.lastInstallProblem = problem ?? "" }
         case "notify":
             guard let name = command["name"] as? String else { return ["error": "name"] }
             NSWorkspace.shared.notificationCenter.post(name: Notification.Name(name), object: nil)
@@ -1391,7 +1407,7 @@ extension AppDelegate {
             "pid": ProcessInfo.processInfo.processIdentifier, "wakeups": audio.wakeups,
             "version": AppInfo.version, "build": AppInfo.build, "bundle": Bundle.main.bundlePath,
             "update": updater.phase.name, "updateDetail": "\(updater.phase)", "updateBadge": updater.badge,
-            "updatedFrom": updated?.from ?? "",
+            "updatedFrom": updated?.from ?? "", "installProblem": lastInstallProblem,
         ]
     }
 }

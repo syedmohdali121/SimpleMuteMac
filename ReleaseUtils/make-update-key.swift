@@ -3,38 +3,44 @@
 //   swift ReleaseUtils/make-update-key.swift
 //
 // The private key goes into this Mac's login keychain (service "SimpleMuteMac Update
-// Signing") and nowhere else; put it in the repository secret UPDATE_SIGNING_KEY with
-//   security find-generic-password -s "SimpleMuteMac Update Signing" -w | gh secret set UPDATE_SIGNING_KEY
-// The public key printed at the end goes into Sources/SimpleMuteMac/Updater.swift.
-// Refuses to replace an existing key: every installed copy trusts only the one it shipped with.
+// Signing") and nowhere else: not CI, not a repository secret. It is handed to the keychain
+// directly, never on a command line, and with no application trusted, so every read
+// (sign-update.swift) asks first. Back it up from Keychain Access to somewhere offline:
+// installed copies trust only the key they shipped with.
+// The public key printed at the end goes into `Updater.publicKey`
+// (Sources/SimpleMuteMac/Updater.swift).
+// Refuses to replace an existing key.
 import CryptoKit
 import Foundation
+import Security
 
 let service = "SimpleMuteMac Update Signing"
 
-func security(_ arguments: [String]) -> (status: Int32, output: String) {
-    let process = Process()
-    process.executableURL = URL(fileURLWithPath: "/usr/bin/security")
-    process.arguments = arguments
-    let pipe = Pipe()
-    process.standardOutput = pipe
-    process.standardError = Pipe()
-    try! process.run()
-    let data = pipe.fileHandleForReading.readDataToEndOfFile()
-    process.waitUntilExit()
-    return (process.terminationStatus, String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines))
-}
-
-if security(["find-generic-password", "-s", service, "-w"]).status == 0 {
+// Looked up by its attributes only, so finding it does not read the key.
+let lookup: [String: Any] = [kSecClass as String: kSecClassGenericPassword,
+                             kSecAttrService as String: service,
+                             kSecReturnAttributes as String: true]
+if SecItemCopyMatching(lookup as CFDictionary, nil) == errSecSuccess {
     print("A key already exists in the keychain (\(service)); not replacing it.")
     exit(1)
 }
 
 let key = Curve25519.Signing.PrivateKey()
-let added = security(["add-generic-password", "-a", "SimpleMuteMac", "-s", service,
-                      "-w", key.rawRepresentation.base64EncodedString()])
-guard added.status == 0 else {
-    print("Could not store the key in the keychain (\(added.status)).")
+var access: SecAccess?
+// An empty list trusts no application, not even this one: reading always asks.
+guard SecAccessCreate(service as CFString, [] as CFArray, &access) == errSecSuccess, let access else {
+    print("Could not create the keychain item's access list.")
+    exit(1)
+}
+let item: [String: Any] = [kSecClass as String: kSecClassGenericPassword,
+                           kSecAttrService as String: service,
+                           kSecAttrAccount as String: "SimpleMuteMac",
+                           kSecAttrLabel as String: service,
+                           kSecAttrAccess as String: access,
+                           kSecValueData as String: Data(key.rawRepresentation.base64EncodedString().utf8)]
+let status = SecItemAdd(item as CFDictionary, nil)
+guard status == errSecSuccess else {
+    print("Could not store the key in the keychain (\(status)).")
     exit(1)
 }
 print("Private key stored in the login keychain as \"\(service)\".")

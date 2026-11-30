@@ -5,12 +5,13 @@ import XCTest
 final class UpdateCheckTests: XCTestCase {
     private let key = Curve25519.Signing.PrivateKey()
     private var publicKey: Data { key.publicKey.rawRepresentation }
+    private let cdhash = String(repeating: "ab", count: 20)
 
     private func manifest(version: String = "0.8.0", build: Int = 10, zip: Data = Data("zip".utf8),
                           minimum: String = "13.0") -> (UpdateManifest, Data) {
         let digest = SHA256.hash(data: zip).map { String(format: "%02x", $0) }.joined()
         let m = UpdateManifest(version: version, build: build, zip: "SimpleMuteMac-\(version)-\(build).zip",
-                               size: zip.count, sha256: digest, minimumSystem: minimum)
+                               size: zip.count, sha256: digest, minimumSystem: minimum, cdhash: cdhash)
         return (m, try! JSONEncoder().encode(m))
     }
 
@@ -53,11 +54,17 @@ final class UpdateCheckTests: XCTestCase {
                        "never a downgrade")
         XCTAssertEqual(UpdateCheck.verdict(manifest(version: "0.8.0", build: 9).0, current: current, system: system), .notNewer,
                        "a newer version must carry a newer build")
+        XCTAssertEqual(UpdateCheck.verdict(manifest(version: "0.7.0", build: 10).0, current: current, system: system), .notNewer,
+                       "a rebuild of the same version is not an update")
+        guard case .invalid = UpdateCheck.verdict(manifest(minimum: "unknown").0, current: current, system: system),
+              case .invalid = UpdateCheck.verdict(manifest(minimum: "13.x").0, current: current, system: system) else {
+            return XCTFail("a minimum macOS that is not a version must not mean no minimum")
+        }
         XCTAssertEqual(UpdateCheck.verdict(manifest(minimum: "15.0").0, current: current, system: system), .needsNewerSystem("15.0"))
         XCTAssertEqual(UpdateCheck.verdict(manifest(minimum: "14.1").0, current: current, system: system), .install(AppVersion("0.8.0", build: 10)!))
 
         let bad = UpdateManifest(version: "0.8.0", build: 10, zip: "../../evil.zip", size: 3, sha256: String(repeating: "a", count: 64),
-                                 minimumSystem: "13.0")
+                                 minimumSystem: "13.0", cdhash: cdhash)
         guard case .invalid = UpdateCheck.verdict(bad, current: current, system: system) else {
             return XCTFail("a zip name with a path is refused")
         }
@@ -66,9 +73,29 @@ final class UpdateCheckTests: XCTestCase {
     func testTheUnpackedAppMustBeThisAppAtThePromisedVersion() {
         let (m, _) = manifest()
         let id = "io.github.syedmohdali121.simplemutemac"
-        XCTAssertTrue(UpdateCheck.bundleMatches(identifier: id, version: "0.8.0", build: "10", expectedIdentifier: id, manifest: m))
-        XCTAssertFalse(UpdateCheck.bundleMatches(identifier: "com.example.other", version: "0.8.0", build: "10", expectedIdentifier: id, manifest: m))
-        XCTAssertFalse(UpdateCheck.bundleMatches(identifier: id, version: "0.8.0", build: "11", expectedIdentifier: id, manifest: m))
+        let match = { (identifier: String, build: String, hash: String?) in
+            UpdateCheck.bundleMatches(identifier: identifier, version: "0.8.0", build: build, cdhash: hash,
+                                      expectedIdentifier: id, manifest: m)
+        }
+        XCTAssertTrue(match(id, "10", cdhash))
+        XCTAssertTrue(match(id, "10", cdhash.uppercased()))
+        XCTAssertFalse(match("com.example.other", "10", cdhash))
+        XCTAssertFalse(match(id, "11", cdhash))
+        XCTAssertFalse(match(id, "10", String(repeating: "cd", count: 20)), "same metadata, other code")
+        XCTAssertFalse(match(id, "10", nil), "unsigned")
+    }
+
+    func testExecutableArchitecturesAreReadFromTheHeader() {
+        let arm64: Int32 = 0x0100_000C, x86: Int32 = 0x0100_0007
+        func le(_ v: UInt32) -> [UInt8] { withUnsafeBytes(of: v.littleEndian, Array.init) }
+        func be(_ v: UInt32) -> [UInt8] { withUnsafeBytes(of: v.bigEndian, Array.init) }
+        let thin = Data(le(0xFEED_FACF) + le(UInt32(arm64)) + [UInt8](repeating: 0, count: 24))
+        XCTAssertEqual(UpdateCheck.architectures(ofExecutableHeader: thin), [arm64])
+        var fat = be(0xCAFE_BABE) + be(2)
+        for type in [x86, arm64] { fat += be(UInt32(type)) + [UInt8](repeating: 0, count: 16) }
+        XCTAssertEqual(UpdateCheck.architectures(ofExecutableHeader: Data(fat)), [arm64, x86])
+        XCTAssertEqual(UpdateCheck.architectures(ofExecutableHeader: Data("#!/bin/sh\n".utf8)), [])
+        XCTAssertEqual(UpdateCheck.architectures(ofExecutableHeader: Data(be(0xCAFE_BABE) + be(3))), [], "cut short")
     }
 
     func testTheReleaseFeedIsReadForHTTPSAssetsOnly() {
@@ -96,7 +123,12 @@ final class UpdateCheckTests: XCTestCase {
         XCTAssertEqual(UpdateCheck.nextCheck(lastCheck: recent, launched: launch), recent.addingTimeInterval(86_400))
         let old = launch.addingTimeInterval(-200_000)
         XCTAssertEqual(UpdateCheck.nextCheck(lastCheck: old, launched: launch), launch.addingTimeInterval(60))
-        XCTAssertFalse(UpdateCheck.mayInstall(microphoneInUse: true))
-        XCTAssertTrue(UpdateCheck.mayInstall(microphoneInUse: false))
+    }
+
+    func testInstallingWaitsForTheCallAndForAMuteToBeLifted() {
+        XCTAssertEqual(UpdateCheck.installBlock(microphoneInUse: true, muted: false), .microphoneInUse)
+        XCTAssertEqual(UpdateCheck.installBlock(microphoneInUse: nil, muted: false), .microphoneInUse, "unknown is not idle")
+        XCTAssertEqual(UpdateCheck.installBlock(microphoneInUse: false, muted: true), .muted)
+        XCTAssertNil(UpdateCheck.installBlock(microphoneInUse: false, muted: false))
     }
 }

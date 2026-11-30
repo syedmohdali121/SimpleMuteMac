@@ -2,7 +2,9 @@ name: Release
 
 # Runs only when a vX.Y.Z tag is pushed, so the binaries always come from the tagged
 # commit; to retry a failed run, use "Re-run jobs". The tag must match the VERSION file,
-# and the release notes come from that version's section in CHANGELOG.md.
+# and the release notes come from that version's section in CHANGELOG.md. The release is
+# created as a draft; ReleaseUtils/publish-update.sh signs it for the updater and
+# publishes it.
 on:
   push:
     tags: ['v*']
@@ -62,29 +64,16 @@ jobs:
                Command) to mute. If SimpleMuteMac is not in that list, add it with **+**
                and choose **Quit & Reopen**.
 
-             The ad-hoc signature changes with every release, so when upgrading, remove the
-             old SimpleMuteMac entries from those lists and grant them again.
+             The ad-hoc signature changes with every release, so after an update macOS asks
+             for these again: SimpleMuteMac opens Settings › Permissions when it notices.
+             Switch it off and on in each list, or remove the old entry and grant it again.
+
+          Already have 0.8.0 or later? **Settings › About › Check Now** installs this for you.
           NOTES
           } > notes.md
 
       - name: Build and package
         run: ./ReleaseUtils/build_release.sh
-
-      # What the app's updater installs from: the zip's size and SHA-256, signed with the
-      # update key. A release without it could not be installed by the updater, so a missing
-      # key stops the release rather than publishing one.
-      - name: Sign the update
-        env:
-          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
-          VERSION: ${{ steps.v.outputs.version }}
-          BUILD: ${{ steps.v.outputs.build }}
-        run: |
-          if [[ -z "$UPDATE_SIGNING_KEY" ]]; then
-            echo "::error::The UPDATE_SIGNING_KEY secret is not set."
-            exit 1
-          fi
-          MINIMUM="$(/usr/libexec/PlistBuddy -c 'Print :LSMinimumSystemVersion' dist/SimpleMuteMac.app/Contents/Info.plist)"
-          swift ReleaseUtils/sign-update.swift "dist/SimpleMuteMac-$VERSION-$BUILD.zip" "$VERSION" "$BUILD" "$MINIMUM" dist
 
       - name: Create release
         env:
@@ -104,4 +93,8 @@ jobs:
           gh release create "$TAG" \
             --title "$TITLE" \
             --notes-file notes.md \
-            dist/*.dmg dist/*.zip dist/*.pkg dist/update.json dist/update.json.sig
+            --draft \
+            dist/*.dmg dist/*.zip dist/*.pkg
+          # Left as a draft: the update signing key never leaves the maintainer's Mac.
+          # ReleaseUtils/publish-update.sh signs this release's zip there, uploads
+          # update.json and its signature, and publishes the release.

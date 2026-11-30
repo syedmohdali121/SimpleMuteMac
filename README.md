@@ -229,14 +229,19 @@ else is sent. Switch it off under **Settings › About › Automatically check f
 
 A newer release is downloaded in the background, and a blue dot on the menu bar icon says
 it is ready until you open the menu. It is installed only when you click **Install and
-Relaunch**, in the menu or in Settings › About, and never while a microphone is in use:
-installing quits SimpleMuteMac for a moment, which would hand the call your microphone back.
+Relaunch**, in the menu or in Settings › About, and never while a microphone is in use or
+a mute is on: installing quits SimpleMuteMac for a moment, which would hand the call your
+microphone back, or lift the mute.
 
 Before installing, SimpleMuteMac checks that the release's update description is signed
 with its own update key, that the download matches it byte for byte, and that what it
-unpacks is SimpleMuteMac at that version, with its code signature intact. The app is
-replaced where it is, and the old one is put back if anything fails. If SimpleMuteMac
-cannot write to the folder it is in, it says so and links to the release instead.
+unpacks is exactly the SimpleMuteMac that was signed for (its version and its code
+directory hash), with its code signature intact, and runs on this Mac. That is checked
+again just before the app is replaced, where it is. The version you had is kept until the
+new one has started; if it fails to, the old one is put back and opened. If SimpleMuteMac
+cannot write to the folder it is in, it says so and links to the release instead. The
+update key never leaves the maintainer's Mac: GitHub, or anyone with access to the
+repository, cannot sign an update.
 
 ### What permissions does it need?
 
@@ -453,6 +458,11 @@ SimpleMuteMac follows [Semantic Versioning](https://semver.org). Until 1.0.0, a 
 with new features raises the minor version (0.2.0 → 0.3.0) and a release with only fixes
 raises the patch version (0.3.0 → 0.3.1). What changed in each version is in
 [CHANGELOG.md](CHANGELOG.md).
+
+Releasing: push a `vX.Y.Z` tag on `main`. `release.yml` builds and packages it as a draft
+release. Then, on the Mac that holds the update key, `./ReleaseUtils/publish-update.sh
+vX.Y.Z` signs the draft's zip for the updater (the keychain asks first), uploads
+`update.json` and its signature, and publishes the release.
 
 ## License
 
