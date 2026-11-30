@@ -10,10 +10,14 @@ struct InputDevice: CustomStringConvertible {
     let name: String
     var description: String { name }
 
-    static func all() -> [InputDevice] { checkedAll() ?? [] }
+    /// Every input device that reads; one that does not is left out.
+    static func all() -> [InputDevice] { enumerate(strict: false) ?? [] }
 
-    /// nil when the device list, or any device's description, does not read.
-    static func checkedAll() -> [InputDevice]? {
+    /// nil when the device list, or any device's description, does not read: for deciding
+    /// whether it is safe to quit SimpleMuteMac, where not knowing must refuse.
+    static func checkedAll() -> [InputDevice]? { enumerate(strict: true) }
+
+    private static func enumerate(strict: Bool) -> [InputDevice]? {
         var address = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyDevices,
                                                  mScope: kAudioObjectPropertyScopeGlobal,
                                                  mElement: kAudioObjectPropertyElementMain)
@@ -40,7 +44,7 @@ struct InputDevice: CustomStringConvertible {
             }
             return InputDevice(id: id, uid: uid, name: name)
         }
-        return failed ? nil : devices
+        return failed && strict ? nil : devices
     }
 
     static func named(uid: String) -> InputDevice? { all().first { $0.uid == uid } }
@@ -271,6 +275,10 @@ final class Playback {
         var id = device.id
         AudioUnitSetProperty(engine.outputNode.audioUnit!, kAudioOutputUnitProperty_CurrentDevice, kAudioUnitScope_Global, 0,
                              &id, UInt32(MemoryLayout<AudioObjectID>.size))
+        var bound = AudioObjectID(0)
+        var size = UInt32(MemoryLayout<AudioObjectID>.size)
+        AudioUnitGetProperty(engine.outputNode.audioUnit!, kAudioOutputUnitProperty_CurrentDevice, kAudioUnitScope_Global, 0, &bound, &size)
+        guard bound == device.id else { throw E2EError("could not play to \(device) (bound to #\(bound))") }
         let format = engine.outputNode.inputFormat(forBus: 0)
         let source = AVAudioSourceNode(format: format) { _, _, _, list in
             for buffer in UnsafeMutableAudioBufferListPointer(list) { memset(buffer.mData, 0, Int(buffer.mDataByteSize)) }

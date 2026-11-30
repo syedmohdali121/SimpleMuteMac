@@ -65,6 +65,9 @@
       gesture = null;
       return ok;
     },
+    dropGesture: () => {
+      gesture = null;
+    },
     click: () => {
       const button = micButton();
       if (!button) return false;

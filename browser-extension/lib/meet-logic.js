@@ -44,7 +44,8 @@
   //         takeGesture(toMuted) -> bool: whether the user just acted on the microphone
   //         control to move it this way. Used up by the first change away from what
   //         Meet showed then; a read still showing that leaves it, as Meet may not have
-  //         painted the user's click yet }
+  //         painted the user's click yet;
+  //         dropGesture(): forgets one still waiting, when a newer request arrives }
   // send(message): to the service worker. setTimer / clearTimer: setTimeout / clearTimeout.
   // now(): milliseconds.
   function createController({ page, send, setTimer, clearTimer, now = Date.now }) {
@@ -303,12 +304,19 @@
         ack(queued.request, "superseded");
         queued = null;
       }
-      // A change the user made before this request arrived belongs to the request before it:
-      // said under that one, then this newer one applies.
-      if (command && page.visible()) {
+      // What Meet shows already belongs to the request before this one: said under that
+      // one. A gesture still waiting for Meet to paint it is then forgotten: this request
+      // came after it, and the newest intent wins.
+      if (inCall && confirmed && page.visible()) {
         const real = page.readMuted();
-        if (real !== null && page.takeGesture(real)) userTookOver(real);
+        if (real !== null && command) {
+          if (page.takeGesture(real)) userTookOver(real);
+        } else if (real !== null && real !== assumed) {
+          assumed = real;
+          report(causeOf(real));
+        }
       }
+      page.dropGesture();
       lastTarget = target;
       lastRequest = request;
       if (!inCall) {

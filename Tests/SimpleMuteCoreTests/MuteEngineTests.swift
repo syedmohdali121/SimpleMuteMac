@@ -372,12 +372,40 @@ final class MuteEngineTests: XCTestCase {
         XCTAssertTrue(kept.restore(from: ["usb": MuteEngine.Baseline(muted: false, volume: nil)]))
         XCTAssertTrue(keptBackend.devices[1]!.muted, "not written back to live when the mute cannot be verified")
 
+        // Review, round 3: the failed check does not cost the device its baseline, nor its
+        // place among the devices written to, so the user's unmute still opens it.
+        keptBackend.devices[1]!.muteUnreadable = false
+        XCTAssertTrue(kept.setMuted(false))
+        XCTAssertFalse(keptBackend.devices[1]!.muted)
+
         var idle = FakeDevice(uid: "mic", muteSettable: true, hasWritableVolume: true)
         idle.muted = true
         let (unknown, unknownBackend) = self.engine([1: idle])
         XCTAssertTrue(unknown.restore(from: ["mic": MuteEngine.Baseline(muted: false, volume: 1)], activityKnown: false),
                       "not knowing whether a call is on keeps the mute")
         XCTAssertTrue(unknownBackend.devices[1]!.muted)
+
+        let (unlisted, _) = self.engine([:])
+        XCTAssertTrue(unlisted.restore(from: ["mic": MuteEngine.Baseline(muted: false, volume: 1)], activityKnown: false),
+                      "unknown activity keeps the mute even before the saved device is listed")
+    }
+
+    /// Review, round 3: the recovery's deferred writes keep its rule after it returns.
+    func testRecoveryDeferredWritesNeverRollBackToLive() {
+        var call = FakeDevice(uid: "built-in", muteSettable: true, hasWritableVolume: true)
+        call.muted = true
+        call.capturing = true
+        var spare = FakeDevice(uid: "usb", muteSettable: true, hasWritableVolume: false)
+        spare.muted = true
+        spare.muteUnreadable = true
+        spare.volume = nil
+        let (engine, backend) = engine([1: call, 2: spare])
+        backend.holdDeferred = true
+        XCTAssertTrue(engine.restore(from: ["built-in": MuteEngine.Baseline(muted: false, volume: 0.7),
+                                            "usb": MuteEngine.Baseline(muted: false, volume: nil)]))
+        backend.drain()
+        XCTAssertTrue(backend.devices[2]!.muted, "the deferred pass did not write the old, live state back")
+        XCTAssertNotNil(engine.baseline["usb"])
     }
 
     func testBaselineIsPublishedForPersistence() {

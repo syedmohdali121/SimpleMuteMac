@@ -13,6 +13,7 @@ function fakePage({ inCall = true, muted = false, visible = true, follows = true
     api: {
       // The user acted on the microphone while Meet showed `gestureFrom`; it authorises the
       // change away from that, once.
+      dropGesture: () => { page.gesture = false; },
       takeGesture: (toMuted) => {
         if (!page.gesture || page.gestureFrom === toMuted) return false;
         const ok = page.gestureFrom === !toMuted;
@@ -667,4 +668,24 @@ test("a user's mute that Meet paints late is still the user's", () => {
   h.page.paint();
   h.controller.evaluate();
   assert.equal(h.page.real, true, "not clicked back to live");
+});
+
+// Review, round 3: a gesture Meet has not painted yet does not outlive a newer request.
+test("a newer request wins over a user's click Meet paints after it arrives", () => {
+  const h = joined({ muted: true, autoPaint: false });
+  h.page.press(); // the user unmutes in Meet; not painted yet
+  h.controller.setMute(1, 1, true); // then asks for mute with the shortcut
+  h.take();
+  h.page.paint(); // Meet shows the unmute at last
+  h.controller.evaluate();
+  assert.deepEqual(h.take(), ["first live #1"], "an observation, which the app mutes back; never in-Meet live");
+
+  const c = joined({ muted: true, autoPaint: false });
+  c.controller.setMute(1, 1, false); // clicked, not painted
+  c.take();
+  c.page.press(); // the user... toggles while it is on its way
+  c.controller.setMute(2, 2, false); // a newer request for live
+  c.page.paint();
+  c.controller.evaluate();
+  assert.ok(!c.take().some((m) => m.startsWith("inApp muted #2")), "the older gesture does not take over the newer request");
 });

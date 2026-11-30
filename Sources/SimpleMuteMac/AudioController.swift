@@ -121,6 +121,8 @@ final class AudioController: AudioBackend {
         // in place would be heard by no one.
         observeDeviceList()
         observeProcesses()
+        // The device list again, now a change to it is heard: one in between was not.
+        refreshCache()
         refreshActivityListeners()
         refreshInputActivity()
         recoverFromCrashIfNeeded()
@@ -132,7 +134,10 @@ final class AudioController: AudioBackend {
     var isMuted: Bool { engine.isMuted }
 
     @discardableResult
-    func setMuted(_ muted: Bool) -> Bool { engine.setMuted(muted) }
+    func setMuted(_ muted: Bool) -> Bool {
+        userMuteChanges += 1
+        return engine.setMuted(muted)
+    }
 
     /// Clears a mute something else left on a microphone in use, for when the app and
     /// Teams both say live. Returns what it opened.
@@ -552,15 +557,44 @@ final class AudioController: AudioBackend {
             saved = legacy
         }
         guard !saved.isEmpty else { return }
-        let kept = engine.restore(from: saved, activityKnown: !activityReadFailed && !enumerationFailed)
-        guard !kept else { return }
+        let activityKnown = !activityReadFailed && !enumerationFailed
+        if engine.restore(from: saved, activityKnown: activityKnown) {
+            // Kept only for not knowing whether a call is on: once idle is confirmed, the
+            // mute goes as it would have.
+            if !activityKnown { recheckRecovery(changes: userMuteChanges, attempt: 1) }
+            return
+        }
         // A restore that did not take, read back from the devices rather than taken from
         // the writes' answers, leaves a mute nothing shows: a leftover, shown and cleared
-        // like any other.
-        let stillSilent = Set(saved.keys.filter { isSilent(uid: $0) != false })
-        if !stillSilent.isEmpty {
-            leftoverDevices.formUnion(stillSilent)
-            Log.write("crash recovery: \(stillSilent.sorted()) still silent after restoring, shown as leftovers")
+        // like any other. Only a device that was open before and is silent now: one that
+        // was silent before is as the user left it.
+        let notReopened = Set(saved.filter { uid, was in
+            let wasOpen = !was.muted && (was.volume ?? 1) > 0.0001
+            return wasOpen && isSilent(uid: uid) != false
+        }.keys)
+        if !notReopened.isEmpty {
+            leftoverDevices.formUnion(notReopened)
+            Log.write("crash recovery: \(notReopened.sorted()) did not reopen, shown as leftovers")
+        }
+    }
+
+    /// Every mute or unmute asked of this controller: a recovery waiting to lift its mute
+    /// stands down once the user has done either.
+    private var userMuteChanges = 0
+
+    private func recheckRecovery(changes: Int, attempt: Int) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
+            guard let self, self.engine.isMuted, self.userMuteChanges == changes else { return }
+            switch self.recheckInputActivity() {
+            case false?:
+                Log.write("crash recovery: idle confirmed, lifting the recovered mute")
+                self.engine.setMuted(false)
+                self.onMuteChange?()
+            case nil where attempt < 15:
+                self.recheckRecovery(changes: changes, attempt: attempt + 1)
+            default:
+                break // a call is on (its end lifts the mute), or idle never confirmed: it stays, shown
+            }
         }
     }
 
@@ -766,9 +800,13 @@ final class AudioController: AudioBackend {
 
     private func refreshProcessListeners() {
         guard #available(macOS 14.0, *) else { return }
-        // A failed read says nothing about which processes are gone: keep listening.
+        // A failed read says nothing about which processes are gone: keep listening, but
+        // the list being watched may be out of date.
         guard let list = Self.objects(AudioObjectID(kAudioObjectSystemObject), kAudioHardwarePropertyProcessObjectList)
-        else { return }
+        else {
+            processWatchComplete = false
+            return
+        }
         let processes = Set(list)
         // Only a process that no longer exists is let go: removing and adding again on a
         // live object risks a listener CoreAudio does not take back.
@@ -950,6 +988,9 @@ final class AudioController: AudioBackend {
         guard #available(macOS 14.0, *), processWatchComplete else { return nil }
         guard let processes = Self.objects(AudioObjectID(kAudioObjectSystemObject), kAudioHardwarePropertyProcessObjectList)
         else { return nil }
+        // Every process in this very list must be listened to, or one that starts recording
+        // on a device already playing would go unheard.
+        guard processes.allSatisfy({ (processListeners[$0]?.count ?? 0) == 2 }) else { return nil }
         var devices: Set<UInt32> = []
         for process in processes {
             var address = AudioObjectPropertyAddress(mSelector: kAudioProcessPropertyIsRunningInput,

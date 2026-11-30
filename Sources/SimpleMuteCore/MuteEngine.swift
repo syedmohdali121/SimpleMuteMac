@@ -57,8 +57,11 @@ public final class MuteEngine {
 
     public private(set) var isMuted = false
     public private(set) var baseline: [String: Baseline] = [:]
-    /// Keeping a recovered mute: nothing may be put back to its old, live state.
-    private var recovering = false
+    /// The generation of the mute that keeps a recovered one, set under `lock`. Its writes,
+    /// deferred ones included, never put a device back to its old, live state, nor give up
+    /// on one that did not confirm (see `markDeaf`). Any later mute or unmute ends it.
+    private var recoveryEpoch: Int?
+    private var recoveryNext = false
 
     /// Devices that accept a write and then ignore it. Re-asserting against one of
     /// these spins: the guard writes, the device does not change, the change
@@ -101,6 +104,8 @@ public final class MuteEngine {
         lock.lock()
         generation += 1
         let epoch = generation
+        recoveryEpoch = recoveryNext ? epoch : nil
+        recoveryNext = false
         lock.unlock()
         // Each mute starts with a clean slate: a device that fought the last one may
         // well behave this time.
@@ -438,13 +443,14 @@ public final class MuteEngine {
             guard let level = backend.volume(of: device.id) else { return device.hasWritableVolume || mute == nil }
             return level <= 0.0001
         }
-        if silentInCall || (!activityKnown && !covered.isEmpty) {
+        // Not knowing whether a call is on keeps it too, even with none of the saved devices
+        // listed yet: one appearing later, recording, must not be opened.
+        if silentInCall || !activityKnown {
             onLog?("engine: relaunched " + (silentInCall ? "mid-call" : "not knowing whether a call is on")
                    + " while muted, the mute stays")
-            // A device that does not confirm this mute is let go without its old state
-            // written back: that state is live, and this is a mute being kept.
-            recovering = true
-            defer { recovering = false }
+            lock.lock()
+            recoveryNext = true
+            lock.unlock()
             setMuted(true)
             return true
         }
@@ -491,7 +497,17 @@ public final class MuteEngine {
     /// we still owe, and keeping it is what let the guard mistake the device's discarded
     /// writes for a lost mute.
     private func markDeaf(_ device: AudioDeviceInfo) {
-        if !recovering, let saved = currentBaseline()[device.uid] {
+        lock.lock()
+        let recovering = recoveryEpoch == generation
+        lock.unlock()
+        // Keeping a recovered mute: a device that did not confirm it may only have failed a
+        // read. Its old state is live, so it is not written back, and it keeps its baseline
+        // and its place among the devices written to, for the user's unmute.
+        if recovering {
+            onLog?("engine:   \(device.uid): did not confirm the recovered mute, left as it is")
+            return
+        }
+        if let saved = currentBaseline()[device.uid] {
             if device.muteSettable { _ = backend.setMute(device.id, saved.muted) }
             if let level = saved.volume, device.hasWritableVolume { _ = backend.setVolume(device.id, level) }
         }
