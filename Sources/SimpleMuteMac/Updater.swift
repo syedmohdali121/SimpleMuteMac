@@ -518,7 +518,7 @@ final class Updater: @unchecked Sendable {
         Settings.pendingUpdate = Settings.PendingUpdate(
             version: staged.manifest.version, build: staged.manifest.build, from: AppInfo.version,
             hadAccessibility: AX.isTrusted, hadInputMonitoring: SingleKeyMonitor.hasPermission,
-            previous: incoming.path, ack: ack.path)
+            previous: incoming.path, ack: ack.path, target: Self.realPath(current.path), at: Date())
         do {
             try swapAndRelaunch(incoming, into: current, ack: ack, simulation: simulation)
         } catch let kept as KeptAside {
@@ -668,6 +668,19 @@ final class Updater: @unchecked Sendable {
         if TestHook.isActive, (try? FileManager.default.removeItem(at: Self.silentMarker)) != nil { return nil }
         #endif
         guard let pending = Settings.pendingUpdate else {
+            Self.cleanUp(keeping: nil)
+            return nil
+        }
+        // Another copy, elsewhere: the install is not its to settle, nor its files to clear,
+        // while it may still be under way there.
+        let recent = pending.at.map { Date().timeIntervalSince($0) < 10 * 60 } ?? false
+        if let target = pending.target, target != Self.realPath(Bundle.main.bundleURL.path),
+           recent, FileManager.default.fileExists(atPath: target) {
+            Log.write("updates: an install of \(pending.version) is still being settled elsewhere; left alone")
+            return nil
+        }
+        guard pending.target == nil || pending.target == Self.realPath(Bundle.main.bundleURL.path) else {
+            Settings.pendingUpdate = nil
             Self.cleanUp(keeping: nil)
             return nil
         }

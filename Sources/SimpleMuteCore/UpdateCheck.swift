@@ -241,10 +241,13 @@ public enum UpdateCheck {
         case muted
     }
 
-    /// `microphoneInUse`: nil when it could not be read.
-    public static func installBlock(microphoneInUse: Bool?, muted: Bool) -> InstallBlock? {
+    /// `microphoneInUse`: nil when it could not be read. `callUnderWay`: a call not yet over,
+    /// though nothing may be capturing this instant (a meeting app switching microphones
+    /// stops one before it starts the next).
+    public static func installBlock(microphoneInUse: Bool?, callUnderWay: Bool = false,
+                                    muted: Bool) -> InstallBlock? {
         guard let microphoneInUse else { return .microphoneUnknown }
-        if microphoneInUse { return .microphoneInUse }
+        if microphoneInUse || callUnderWay { return .microphoneInUse }
         if muted { return .muted }
         return nil
     }

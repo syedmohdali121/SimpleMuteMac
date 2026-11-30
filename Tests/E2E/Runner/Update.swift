@@ -179,6 +179,10 @@ extension Scenarios {
         c.expect(problem?.contains("microphone") == true, "installed during a call on \(mic): \(problem ?? "it quit")")
         c.endCall()
         c.expect(waitFor(10) { (try? Hook.state().inputActive) == false }, "the call did not end")
+        // Capture stopping is not yet the call over: refused for the app's call-end grace.
+        problem = try install()
+        c.expect(problem?.contains("microphone") == true, "installed the moment capture stopped: \(problem ?? "it quit")")
+        Thread.sleep(forTimeInterval: 6)
 
         // A call that starts while the update is being copied in: refused at the second look,
         // the copy removed, the update still on offer.

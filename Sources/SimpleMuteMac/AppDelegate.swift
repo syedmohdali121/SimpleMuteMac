@@ -157,9 +157,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         sync.onStatusChange = { [weak self] in self?.windows.model.refresh() }
         // Read fresh from the hardware: an install quits, which gives every microphone back.
         // A Hold to Talk key held down has only lifted the mute until it comes up.
+        // Nor while a call that just stopped capturing may only be switching microphones:
+        // the same grace that decides a call has ended.
         updater.installBlock = { [weak self] in
             guard let self else { return .microphoneInUse }
-            return UpdateCheck.installBlock(microphoneInUse: self.audio.recheckInputActivity(),
+            let capturing = self.audio.recheckInputActivity()
+            let ending = ProcessInfo.processInfo.systemUptime - self.idleAt < Self.idleGrace
+            return UpdateCheck.installBlock(microphoneInUse: capturing,
+                                            callUnderWay: self.sync.inCall || ending,
                                             muted: self.audio.isMuted || self.audio.hasLeftoverMute
                                                 || self.hold.isHolding)
         }

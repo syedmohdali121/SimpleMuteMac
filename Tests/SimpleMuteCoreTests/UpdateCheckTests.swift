@@ -134,5 +134,8 @@ final class UpdateCheckTests: XCTestCase {
         XCTAssertEqual(UpdateCheck.installBlock(microphoneInUse: nil, muted: false), .microphoneUnknown, "unknown is not idle")
         XCTAssertEqual(UpdateCheck.installBlock(microphoneInUse: false, muted: true), .muted)
         XCTAssertNil(UpdateCheck.installBlock(microphoneInUse: false, muted: false))
+        XCTAssertEqual(UpdateCheck.installBlock(microphoneInUse: false, callUnderWay: true, muted: false), .microphoneInUse,
+                       "nothing capturing for a moment mid-call, as when switching microphones, is not the call over")
+        XCTAssertEqual(UpdateCheck.installBlock(microphoneInUse: nil, callUnderWay: true, muted: false), .microphoneUnknown)
     }
 }

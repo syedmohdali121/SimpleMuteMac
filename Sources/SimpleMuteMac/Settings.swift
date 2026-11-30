@@ -112,6 +112,12 @@ enum Settings {
         /// The file this version creates once it has started, which the relaunch helper
         /// waits for before it lets go of `previous`.
         var ack: String?
+        /// Where the update was installed. Only a copy running from there settles it:
+        /// another copy elsewhere leaves the record and the backup to the helper.
+        var target: String?
+        /// When it was installed. The helper is done within about two minutes; a record
+        /// much older than that was abandoned.
+        var at: Date?
     }
 
     /// Hidden copies of the app the updater created beside it, so a launch removes only
