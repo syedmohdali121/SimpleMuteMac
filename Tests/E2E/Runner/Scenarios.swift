@@ -11,6 +11,9 @@ struct Scenario {
 
 struct Skip: Error { let reason: String }
 
+/// A carried-forward issue, checked on every run: reported, never counted as a failure.
+struct KnownIssue: Error { let reproduced: Bool; let what: String }
+
 final class Context {
     let quick: Bool
     private(set) var failures: [String] = []
@@ -33,23 +36,25 @@ final class Context {
     @discardableResult
     func startCall(on device: InputDevice? = nil) throws -> InputDevice {
         if capture == nil { capture = try Capture(device: device) }
-        guard let device = capture?.device else { throw Skip(reason: "no default input device") }
+        guard let capture, let device = capture.device else { throw Skip(reason: "no default input device") }
+        guard capture.arriving(within: 4) else { throw E2EError("no audio arrives from \(device): cannot test here") }
         expect(waitFor(6) { (try? Hook.state().capturing(device.uid)) == true },
-               "the app did not see \(device) start capturing")
+               "audio arrives from \(device), yet the app does not see it in use")
         return device
     }
 
     /// Records from `device` if it can be recorded from here, trying twice: some devices
-    /// stop at once (a meeting app's virtual device with its app closed, an aggregate
-    /// still settling). Whether recording works is this Mac's business, not the app's.
+    /// stop at once (a meeting app's virtual device with its app closed). Whether audio
+    /// arrives is the runner's own evidence, never the app's answer: once it does, the app
+    /// must see the device in use. False: not testable on this Mac right now.
     func tryCall(on device: InputDevice) -> Bool {
         for _ in 0..<2 {
             endCall()
             capture = try? Capture(device: device)
-            if waitFor(2, { (try? Hook.state().capturing(device.uid)) == true }) {
-                Thread.sleep(forTimeInterval: 0.5)
-                if (try? Hook.state().capturing(device.uid)) == true { return true }
-            }
+            guard capture?.arriving(within: 2) == true else { continue }
+            expect(waitFor(6) { (try? Hook.state().capturing(device.uid)) == true },
+                   "audio arrives from \(device), yet the app does not see it in use")
+            return true
         }
         endCall()
         return false
@@ -66,7 +71,7 @@ final class Context {
 
     /// Muted means the device says so, the app says so, and nothing but zeros arrives once
     /// the audio already on its way is through. Called right after the action that mutes.
-    func expectSilent(_ device: InputDevice, _ when: String, since acted: Date = Date(),
+    func expectSilent(_ device: InputDevice, _ when: String, since acted: Date = Hook.lastAction,
                       allowing latency: TimeInterval = Context.muteLatency) throws {
         expect(waitFor(2) { device.muted == true }, "\(when): \(device) is not muted (mute=\(String(describing: device.muted)))")
         expect(try state.muted, "\(when): the app does not say muted")
@@ -111,6 +116,7 @@ enum Scenarios {
         Scenario(name: "meet", summary: "Google Meet through the extension, in headless Chromium against a stand-in page", run: meet),
         Scenario(name: "zoom", summary: "a solo Zoom meeting: the shortcut and Zoom's own mute, both ways", run: zoom),
         Scenario(name: "teams", summary: "a solo Teams meeting: the shortcut and Teams' own mute, both ways", run: teams),
+        Scenario(name: "teams-race", summary: "known issue (a): a mute inside Teams right after a shortcut unmute", run: teamsRace),
         Scenario(name: "outside-unmute", summary: "something else unmutes the device while muted: put back", run: outsideUnmute),
         Scenario(name: "input-switch", summary: "the default input changes mid-call while muted", run: inputSwitch),
         Scenario(name: "sleep-wake", summary: "sleep and wake notifications while muted", run: sleepWake),
@@ -211,6 +217,9 @@ enum Scenarios {
     /// macOS keeps a process's input marked running while it still plays to the same duplex
     /// device after it stops recording, so only the start is checked (SPEC, Phase 5a).
     static func playbackOnly(_ c: Context) throws {
+        // macOS 13 has no per-process input state: the app counts a running duplex device
+        // as in use there, on purpose.
+        guard #available(macOS 14.0, *) else { throw Skip(reason: "needs macOS 14 (per-process audio state)") }
         guard let duplex = InputDevice.all().first(where: { $0.hasOutput && !$0.uid.hasPrefix("CADefaultDeviceAggregate") })
         else { throw Skip(reason: "no input device here also plays") }
         let player = try Playback(to: duplex)
@@ -221,7 +230,7 @@ enum Scenarios {
         c.expect(!state.capturing(duplex.uid) && !state.inputActive, "playing to \(duplex) counted as the microphone in use")
         // Recording starts on a device already running for playback: nothing about the
         // device changes, only the process's input.
-        try c.startCall(on: duplex)
+        if !c.tryCall(on: duplex) { c.note("\(duplex) cannot be recorded from here right now: recording not checked") }
         c.endCall()
     }
 
@@ -368,7 +377,10 @@ enum Scenarios {
         }
     }
 
-    static func teams(_ c: Context) throws {
+    /// A solo Teams meeting, started through Accessibility with Teams in front, the camera
+    /// off and the invite dialog closed. `run` gets Teams' own mute reading and press;
+    /// the meeting is left and Teams quit (if started here) afterwards.
+    static func inTeamsMeeting(_ c: Context, _ run: (_ muted: @escaping () -> Bool?, _ press: () -> Bool) throws -> Void) throws {
         guard Keys.trusted else { throw Skip(reason: "this terminal needs Accessibility") }
         guard let teams = AXApp.open("com.microsoft.teams2", enhanced: true) else { throw Skip(reason: "Teams is not installed") }
         defer { teams.quitIfLaunchedHere() }
@@ -377,8 +389,7 @@ enum Scenarios {
             teams.find { $0.role == "AXButton" && ($0.title == "Mute mic" || $0.title == "Unmute mic") }
                 .map { $0.title == "Unmute mic" }
         }
-        // Meet now is on the Calendar.
-        // A cold start takes about 20 s before the Calendar is built.
+        // Meet now is on the Calendar. A cold start takes about 20 s before it is built.
         var meetNow = teams.await(teams.launchedHere ? 35 : 8) { $0.role == "AXButton" && $0.title == "Meet now" }
         if meetNow == nil {
             teams.find { ["AXCheckBox", "AXButton", "AXRadioButton"].contains($0.role) && $0.title == "Calendar" }?.press()
@@ -421,22 +432,36 @@ enum Scenarios {
                 _ = waitFor(10) { (try? Hook.state().platform.contains("Teams")) == false }
             }
         }
-        if wait(10, every: 0.5, { muted() }) == nil {
-            let names = teams.windows.map { AXApp.Element($0).title }
-            let buttons = teams.windows.flatMap { window -> [String] in
-                var found: [String] = []
-                var queue = [AXApp.Element(window)]
-                while !queue.isEmpty, found.count < 25 {
-                    let next = queue.removeFirst()
-                    if next.role == "AXButton", !next.title.isEmpty { found.append(next.title) }
-                    queue.append(contentsOf: next.children)
-                }
-                return found
-            }
-            c.note("Teams shows windows \(names), buttons \(buttons)")
+        guard wait(25, every: 0.5, { muted() }) != nil else { throw Skip(reason: "Teams's meeting did not start (signed out?)") }
+        guard waitFor(15, { (try? Hook.state().platform.contains("Teams")) == true }) else {
+            return c.expect(false, "Teams is in a meeting, yet the app does not see it")
         }
-        try inMeeting(c, "Teams", muted: muted) {
-            (button("Mute mic") ?? button("Unmute mic"))?.press() ?? false
+        try run(muted) { (button("Mute mic") ?? button("Unmute mic"))?.press() ?? false }
+    }
+
+    static func teams(_ c: Context) throws {
+        try inTeamsMeeting(c) { muted, press in try inMeeting(c, "Teams", muted: muted, press: press) }
+    }
+
+    /// Carried-forward item (a), kept visible instead of hidden by pacing: muting inside
+    /// Teams within its check window after a shortcut unmute is undone by the app's retry.
+    /// Reported as a known issue while it reproduces, and as fixed once it does not.
+    static func teamsRace(_ c: Context) throws {
+        try inTeamsMeeting(c) { muted, press in
+            guard let mic = InputDevice.defaultInput else { throw Skip(reason: "no default input") }
+            let shortcut = try c.state.shortcut
+            Keys.pressShortcut(keyCode: shortcut.keyCode, carbonModifiers: shortcut.modifiers)
+            _ = wait(4, every: 0.3) { muted() == true ? true : nil }
+            Thread.sleep(forTimeInterval: Self.settle)
+            Keys.pressShortcut(keyCode: shortcut.keyCode, carbonModifiers: shortcut.modifiers)
+            _ = wait(4, every: 0.3) { muted() == false ? true : nil }
+            // Inside the app's check window: mute in Teams at once.
+            _ = press()
+            Thread.sleep(forTimeInterval: Self.settle)
+            let stood = (try? Hook.state().muted) == true && mic.muted == true && muted() == true
+            if muted() == true { _ = press() } // leave it live, as found
+            throw KnownIssue(reproduced: !stood, what: "item (a): a mute inside Teams right after a shortcut unmute"
+                             + (stood ? " stood" : " was undone"))
         }
     }
 
@@ -463,13 +488,15 @@ enum Scenarios {
         try c.expectSilent(original, "muted on \(original)")
         c.endCall()
         c.expect(InputDevice.setDefaultInput(other), "could not make \(other) the default input")
-        try c.startCall()
-        Thread.sleep(forTimeInterval: 1)
-        let state = try c.state
-        c.expect(state.muted, "after switching to \(other): the app no longer says muted")
-        c.note("on \(other): device mute=\(String(describing: other.muted)), app summary \"\(state.summary)\"")
-        if state.capturing(other.uid), other.muted != true {
-            c.expect(state.unconfirmed.contains(other.name), "on \(other), not muted: the app shows a confirmed mute")
+        if c.tryCall(on: other) {
+            Thread.sleep(forTimeInterval: 0.5)
+            let state = try c.state
+            c.expect(state.muted, "after switching to \(other): the app no longer says muted")
+            c.note("on \(other): device mute=\(String(describing: other.muted)), app summary \"\(state.summary)\"")
+            c.expect(state.unconfirmed.contains(other.name) == (other.muted != true),
+                     "on \(other) (mute=\(String(describing: other.muted))): the app says \"\(state.summary)\"")
+        } else {
+            c.note("\(other) cannot be recorded from here right now: the switch to it not checked")
         }
         c.endCall()
         c.expect(InputDevice.setDefaultInput(original), "could not switch back to \(original)")
@@ -530,8 +557,9 @@ enum Scenarios {
         state = try c.state
         let visible = state.raw["visible"] as? Bool ?? false
         c.note("relaunched after the call: app muted=\(state.muted) leftover=\(state.raw["leftover"] ?? "?") visible=\(visible), \(mic) mute=\(String(describing: mic.muted))")
-        c.expect(mic.muted == false || visible,
-                 "relaunched after the call: \(mic) is muted and nothing on screen says so")
+        c.expect(waitFor(3) { mic.muted == false } && (try? Hook.state().muted) == false,
+                 "relaunched after the call: \(mic) was not given back (visible=\(visible))")
+        // Cleanup, separate from the verdict above.
         if mic.muted == true { _ = mic.setMuted(false) }
     }
 }

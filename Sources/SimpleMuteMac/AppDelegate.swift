@@ -65,6 +65,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// refused, and with the icon hidden nothing else would say so.
     private var shortcutRegistered = true
     private var triggerAlert = TriggerAlert()
+    /// The trigger problems the open menu lists: only these are seen when it closes.
+    private var triggerProblemsShown: [String] = []
 
     /// Whether Accessibility was allowed when last looked at, to notice it being granted.
     /// Read at launch, so a grant made before the app is first activated still counts.
@@ -890,6 +892,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         teams.isEnabled = false
         menu.addItem(teams)
         let problems = triggerHealth.problems
+        triggerProblemsShown = problems
         if !problems.isEmpty {
             menu.addItem(.separator())
             for problem in problems {
@@ -1004,6 +1007,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         Settings.singleKey = key
         Log.write("single key set to \(key?.displayName ?? "none")")
         configureSingleKey(ask: key != nil)
+        checkTriggers("single key changed")
     }
 
     private func explainInputMonitoring(for key: SingleKey) -> Bool {
@@ -1032,6 +1036,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         leftoverPress = nil
         guard HotKeyManager.shared.register(new) else {
             shortcutRegistered = HotKeyManager.shared.register(shortcut)
+            checkTriggers("shortcut change failed")
             let alert = NSAlert()
             alert.messageText = "Shortcut unavailable"
             alert.informativeText = "\(new.displayString) is already claimed by macOS or another app. "
@@ -1238,6 +1243,7 @@ extension AppDelegate: NSMenuDelegate {
     func menuNeedsUpdate(_ menu: NSMenu) {
         // Only rebuild the main status item menu, not submenus
         if menu == menuBar.menu {
+            menuBar.keepShown = true
             checkTriggers("menu opened")
             // Zero input gain has no listener, so the icon is brought up to date here too.
             render()
@@ -1267,10 +1273,10 @@ extension AppDelegate: NSMenuDelegate {
         stopPreview()
         // Seen: the badge goes, though the menu lines stay while the problem does. Not on
         // open, which would hide an idle icon from under its own menu.
-        if menu == menuBar.menu, triggerAlert.badge {
-            triggerAlert.acknowledge()
-            render()
-        }
+        guard menu == menuBar.menu else { return }
+        triggerAlert.acknowledge(triggerProblemsShown)
+        render()
+        menuBar.keepShown = false
     }
 }
 

@@ -79,12 +79,15 @@ final class AudioController: AudioBackend {
     private var volumeGuards: [AudioDeviceID: (block: AudioObjectPropertyListenerBlock,
                                                address: AudioObjectPropertyAddress)] = [:]
     private var muteListeners: [AudioDeviceID: AudioObjectPropertyListenerBlock] = [:]
-    /// Every input level, so a level-only mute undone elsewhere reaches the icon.
-    private var levelListeners: [AudioDeviceID: [(block: AudioObjectPropertyListenerBlock,
-                                                  address: AudioObjectPropertyAddress)]] = [:]
-    /// Each audio process's input running state: recording starting on a device already
-    /// running for playback changes nothing the device itself reports.
-    private var processListeners: [AudioObjectID: AudioObjectPropertyListenerBlock] = [:]
+    /// Every input level, so a level-only mute undone elsewhere reaches the icon. Keyed by
+    /// device and control, so a control that failed to register is tried again.
+    private var levelListeners: [String: (device: AudioDeviceID, block: AudioObjectPropertyListenerBlock,
+                                          address: AudioObjectPropertyAddress)] = [:]
+    /// Each audio process's input running state and input devices: recording that starts
+    /// on, or moves to, a device already running for playback changes nothing the device
+    /// itself reports.
+    private var processListeners: [AudioObjectID: [(block: AudioObjectPropertyListenerBlock,
+                                                    address: AudioObjectPropertyAddress)]] = [:]
     private var levelRenderPending = false
     #if E2E
     /// Listener callbacks by kind, for the e2e harness's idle check.
@@ -114,6 +117,8 @@ final class AudioController: AudioBackend {
         observeDeviceList()
         observeProcesses()
         refreshActivityListeners()
+        // Read again now everything is listened to: a change in between was heard by no one.
+        refreshInputActivity()
         logSnapshot("launch")
     }
 
@@ -278,18 +283,49 @@ final class AudioController: AudioBackend {
     }
 
     /// Inputs in use that the hardware does not confirm silent while the app is muted: a
-    /// device ignoring the mute, or one whose mute or level does not read. An aggregate
-    /// (built by macOS for one app, or in Audio MIDI Setup) has no mute of its own: it is
-    /// silent when every input device inside it is.
+    /// device ignoring the mute, or one whose mute or levels do not read.
     var unconfirmedInputs: [String] {
         guard engine.isMuted else { return [] }
-        return names(capturingDevices.filter { id in
-            let inside = (Self.objects(id, kAudioAggregateDevicePropertyActiveSubDeviceList) ?? [])
-                .filter { cache[$0] != nil }
-            if !inside.isEmpty { return !inside.allSatisfy { isSilent($0) == true } }
-            if let uid = cache[id]?.info.uid, MuteEngine.isEphemeral(uid) { return false }
-            return isSilent(id) != true
-        })
+        return names(capturingDevices.filter { !confirmedSilent($0) })
+    }
+
+    /// What the device's own controls read back, never assumed. Silent by its mute, by a
+    /// main level at zero, or by every input channel's level at zero: channels 1 and 2 at
+    /// zero beside a live channel 3 are not silence. An aggregate (made by macOS for one
+    /// app, or in Audio MIDI Setup) has no controls of its own: it is silent when every
+    /// device inside it that has inputs is, and one it cannot account for is not.
+    private func confirmedSilent(_ id: UInt32, depth: Int = 0) -> Bool {
+        if Self.isAggregate(id) {
+            guard depth == 0, let inside = Self.objects(id, kAudioAggregateDevicePropertyActiveSubDeviceList)
+            else { return false }
+            let inputs = inside.filter { hasStreams($0, kAudioDevicePropertyScopeInput) }
+            return !inputs.isEmpty && inputs.allSatisfy { cache[$0] != nil && confirmedSilent($0, depth: 1) }
+        }
+        if Self.readMute(id) == true { return true }
+        for main in [VolumeTarget(selector: kAudioDevicePropertyVolumeScalar, element: kAudioObjectPropertyElementMain),
+                     VolumeTarget(selector: Self.virtualMainVolume, element: kAudioObjectPropertyElementMain)] {
+            if let level = Self.readLevel(id, main), level <= 0.0001 { return true }
+        }
+        let channels = inputChannels(id)
+        guard channels > 0 else { return false }
+        return (1...channels).allSatisfy { channel in
+            Self.readLevel(id, VolumeTarget(selector: kAudioDevicePropertyVolumeScalar, element: channel))
+                .map { $0 <= 0.0001 } ?? false
+        }
+    }
+
+    /// How many input channels the device has, from its input stream configuration.
+    private func inputChannels(_ id: UInt32) -> UInt32 {
+        var address = AudioObjectPropertyAddress(mSelector: kAudioDevicePropertyStreamConfiguration,
+                                                 mScope: kAudioDevicePropertyScopeInput,
+                                                 mElement: kAudioObjectPropertyElementMain)
+        var size: UInt32 = 0
+        guard AudioObjectGetPropertyDataSize(id, &address, 0, nil, &size) == noErr, size > 0 else { return 0 }
+        let raw = UnsafeMutableRawPointer.allocate(byteCount: Int(size), alignment: MemoryLayout<AudioBufferList>.alignment)
+        defer { raw.deallocate() }
+        guard AudioObjectGetPropertyData(id, &address, 0, nil, &size, raw) == noErr else { return 0 }
+        let list = UnsafeMutableAudioBufferListPointer(raw.assumingMemoryBound(to: AudioBufferList.self))
+        return list.reduce(0) { $0 + $1.mNumberChannels }
     }
 
     private func names(_ ids: Set<UInt32>) -> [String] {
@@ -478,7 +514,12 @@ final class AudioController: AudioBackend {
             // Written by an earlier build; restore it, then it is gone for good.
             saved = legacy
         }
-        engine.restore(from: saved)
+        // A restore that did not take leaves the mute on a device nothing shows: it is a
+        // leftover, shown and cleared like any other.
+        if !engine.restore(from: saved), !engine.baseline.isEmpty {
+            leftoverDevices.formUnion(engine.baseline.keys)
+            Log.write("crash recovery: could not restore \(engine.baseline.keys.sorted()), shown as leftovers")
+        }
     }
 
     // MARK: - Device discovery
@@ -683,23 +724,45 @@ final class AudioController: AudioBackend {
 
     private func refreshProcessListeners() {
         guard #available(macOS 14.0, *) else { return }
-        let processes = Set(Self.objects(AudioObjectID(kAudioObjectSystemObject), kAudioHardwarePropertyProcessObjectList) ?? [])
-        var address = AudioObjectPropertyAddress(mSelector: kAudioProcessPropertyIsRunningInput,
-                                                 mScope: kAudioObjectPropertyScopeGlobal,
-                                                 mElement: kAudioObjectPropertyElementMain)
-        for (process, block) in processListeners where !processes.contains(process) {
-            AudioObjectRemovePropertyListenerBlock(process, &address, DispatchQueue.main, block)
+        // A failed read says nothing about which processes are gone: keep listening.
+        guard let list = Self.objects(AudioObjectID(kAudioObjectSystemObject), kAudioHardwarePropertyProcessObjectList)
+        else { return }
+        let processes = Set(list)
+        // Only a process that no longer exists is let go: removing and adding again on a
+        // live object risks a listener CoreAudio does not take back.
+        for (process, listeners) in processListeners where !processes.contains(process) && !Self.exists(process) {
+            for listener in listeners {
+                var address = listener.address
+                AudioObjectRemovePropertyListenerBlock(process, &address, DispatchQueue.main, listener.block)
+            }
             processListeners.removeValue(forKey: process)
         }
-        for process in processes where processListeners[process] == nil {
-            let block: AudioObjectPropertyListenerBlock = { [weak self] _, _ in
-                self?.woke("processInput")
-                self?.processInputChanged()
+        let watched = [(kAudioProcessPropertyIsRunningInput, kAudioObjectPropertyScopeGlobal),
+                       (kAudioProcessPropertyDevices, kAudioObjectPropertyScopeInput)]
+        for process in processes where (processListeners[process]?.count ?? 0) < watched.count {
+            var listeners = processListeners[process] ?? []
+            for (selector, scope) in watched where !listeners.contains(where: { $0.address.mSelector == selector }) {
+                var address = AudioObjectPropertyAddress(mSelector: selector, mScope: scope,
+                                                         mElement: kAudioObjectPropertyElementMain)
+                let block: AudioObjectPropertyListenerBlock = { [weak self] _, _ in
+                    self?.woke("processInput")
+                    self?.processInputChanged()
+                }
+                if AudioObjectAddPropertyListenerBlock(process, &address, DispatchQueue.main, block) == noErr {
+                    listeners.append((block, address))
+                }
             }
-            if AudioObjectAddPropertyListenerBlock(process, &address, DispatchQueue.main, block) == noErr {
-                processListeners[process] = block
-            }
+            processListeners[process] = listeners
         }
+    }
+
+    /// Whether the object is still there: a read of its class fails once it is gone.
+    private static func exists(_ object: AudioObjectID) -> Bool {
+        var address = AudioObjectPropertyAddress(mSelector: kAudioObjectPropertyClass, mScope: kAudioObjectPropertyScopeGlobal,
+                                                 mElement: kAudioObjectPropertyElementMain)
+        var value = AudioClassID(0)
+        var size = UInt32(MemoryLayout<AudioClassID>.size)
+        return AudioObjectGetPropertyData(object, &address, 0, nil, &size, &value) == noErr
     }
 
     /// Only a duplex device's capture can turn on this way; the rest change their own
@@ -711,26 +774,24 @@ final class AudioController: AudioBackend {
     }
 
     private func refreshLevelListeners(_ devices: Set<UInt32>) {
-        for (device, listeners) in levelListeners where !devices.contains(device) {
-            for listener in listeners {
-                var address = listener.address
-                AudioObjectRemovePropertyListenerBlock(device, &address, DispatchQueue.main, listener.block)
-            }
-            levelListeners.removeValue(forKey: device)
+        for (key, listener) in levelListeners where !devices.contains(listener.device) && !Self.exists(listener.device) {
+            var address = listener.address
+            AudioObjectRemovePropertyListenerBlock(listener.device, &address, DispatchQueue.main, listener.block)
+            levelListeners.removeValue(forKey: key)
         }
-        for device in devices where levelListeners[device] == nil {
-            var listeners: [(block: AudioObjectPropertyListenerBlock, address: AudioObjectPropertyAddress)] = []
+        for device in devices {
             for target in cache[device]?.volumeTargets ?? [] {
+                let key = "\(device):\(target.selector):\(target.element)"
+                guard levelListeners[key] == nil else { continue }
                 var address = volumeAddress(target)
                 let block: AudioObjectPropertyListenerBlock = { [weak self] _, _ in
                     self?.woke("level")
                     self?.levelChanged()
                 }
                 if AudioObjectAddPropertyListenerBlock(device, &address, DispatchQueue.main, block) == noErr {
-                    listeners.append((block, address))
+                    levelListeners[key] = (device, block, address)
                 }
             }
-            levelListeners[device] = listeners
         }
     }
 
@@ -848,17 +909,36 @@ final class AudioController: AudioBackend {
                                                      mElement: kAudioObjectPropertyElementMain)
             var running: UInt32 = 0
             var size = UInt32(MemoryLayout<UInt32>.size)
-            // A process gone between the list and this read is not recording.
-            guard AudioObjectGetPropertyData(process, &address, 0, nil, &size, &running) == noErr, running != 0
-            else { continue }
+            let status = AudioObjectGetPropertyData(process, &address, 0, nil, &size, &running)
+            // Gone between the list and this read: not recording. Any other failure leaves
+            // the picture incomplete, and an incomplete picture must never read as idle.
+            if status == kAudioHardwareBadObjectError { continue }
+            guard status == noErr else { return nil }
+            guard running != 0 else { continue }
             guard let used = Self.objects(process, kAudioProcessPropertyDevices, scope: kAudioObjectPropertyScopeInput)
             else { return nil }
+            // Input running through no device it names: corespeechd ("Hey Siri") does this
+            // all the time. It cannot be what puts any particular device in use, and taking
+            // it as "unknown" would switch the playback filter off for good. Every process
+            // recording from a device has named it in every measurement (SPEC, Phase 5a).
             for device in used {
                 devices.insert(device)
-                devices.formUnion(Self.objects(device, kAudioAggregateDevicePropertyActiveSubDeviceList) ?? [])
+                if Self.isAggregate(device) {
+                    guard let inside = Self.objects(device, kAudioAggregateDevicePropertyActiveSubDeviceList) else { return nil }
+                    devices.formUnion(inside)
+                }
             }
         }
         return devices
+    }
+
+    private static func isAggregate(_ device: AudioObjectID) -> Bool {
+        var address = AudioObjectPropertyAddress(mSelector: kAudioObjectPropertyClass, mScope: kAudioObjectPropertyScopeGlobal,
+                                                 mElement: kAudioObjectPropertyElementMain)
+        var value = AudioClassID(0)
+        var size = UInt32(MemoryLayout<AudioClassID>.size)
+        return AudioObjectGetPropertyData(device, &address, 0, nil, &size, &value) == noErr
+            && value == kAudioAggregateDeviceClassID
     }
 
     private static func objects(_ object: AudioObjectID, _ selector: AudioObjectPropertySelector,

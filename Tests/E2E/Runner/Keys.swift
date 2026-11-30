@@ -16,6 +16,7 @@ enum Keys {
         if carbonModifiers & UInt32(optionKey) != 0 { flags.insert(.maskAlternate) }
         if carbonModifiers & UInt32(shiftKey) != 0 { flags.insert(.maskShift) }
         if carbonModifiers & UInt32(cmdKey) != 0 { flags.insert(.maskCommand) }
+        Hook.lastAction = Date()
         let source = CGEventSource(stateID: .hidSystemState)
         for down in [true, false] {
             let event = CGEvent(keyboardEventSource: source, virtualKey: keyCode, keyDown: down)!
@@ -27,6 +28,7 @@ enum Keys {
 
     /// A tap of a modifier-only single key: a flagsChanged with its device bit, then clear.
     static func tap(_ key: SingleKey, hold: TimeInterval = 0.08) {
+        Hook.lastAction = Date()
         let source = CGEventSource(stateID: .hidSystemState)
         for down in [true, false] {
             let event = CGEvent(keyboardEventSource: source, virtualKey: key.keyCode, keyDown: down)!

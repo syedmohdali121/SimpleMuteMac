@@ -605,3 +605,46 @@ test("a real gesture in Meet while a command is on its way is the user's: follow
   w.controller.evaluate();
   assert.deepEqual(w.take(), ["command live #1", "inApp muted #1", "ack #1 unconfirmed"]);
 });
+
+// Review, round 1.
+test("after the user takes over, a host's mute is followed, not clicked back as ours", () => {
+  const h = joined();
+  h.controller.setMute(1, 1, true); // clicked: muted
+  h.page.press(); // the user unmutes before it is looked at
+  h.controller.evaluate();
+  h.take();
+  const clicks = h.page.clicks;
+  h.advance(2000);
+  h.page.real = h.page.shown = true; // the host mutes the user
+  h.controller.evaluate();
+  assert.deepEqual(h.take(), ["inApp muted #1"]);
+  assert.equal(h.page.clicks, clicks, "no click back to live");
+  assert.equal(h.page.real, true);
+});
+
+test("a user's mute matching an ignored click of ours is still the user's", () => {
+  const h = joined();
+  h.page.follows = false;
+  h.controller.setMute(1, 1, true); // Meet ignores this click
+  h.controller.setMute(2, 2, false); // retargeted to live
+  h.page.follows = true;
+  h.take();
+  h.page.press(); // the user mutes: what the ignored click was to show
+  h.controller.evaluate();
+  assert.deepEqual(h.take().slice(-2), ["inApp muted #2", "ack #2 unconfirmed"]);
+  h.advance(VERIFY_MS * 2);
+  h.controller.evaluate();
+  assert.equal(h.page.real, true, "not clicked back to live");
+});
+
+test("a user's change made before a newer request is said under the older one", () => {
+  const h = joined({ muted: true });
+  h.controller.setMute(1, 1, false); // clicked: live, not looked at yet
+  h.take();
+  h.page.press(); // the user mutes
+  h.controller.setMute(2, 2, false); // then the app asks for live again
+  h.page.paint();
+  h.controller.evaluate();
+  assert.deepEqual(h.take(), ["command live #1", "inApp muted #1", "ack #1 unconfirmed", "command live #2", "ack #2 shown"]);
+  assert.equal(h.page.real, false, "the newer request applies");
+});

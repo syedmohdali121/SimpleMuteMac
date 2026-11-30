@@ -18,14 +18,23 @@ final class MenuBarPresenter: MuteIndicatorPresenter {
         statusItem.menu = menu
     }
 
+    /// While its menu is open the icon stays, whatever the state says: hiding it would
+    /// leave the menu hanging from nothing.
+    var keepShown = false {
+        didSet { if !keepShown, let last { update(last) } }
+    }
+    private var last: MuteIndicatorState?
+
     func update(_ state: MuteIndicatorState) {
+        last = state
         if let button = statusItem.button {
             button.image = StatusIcon.image(for: Self.icon(for: state), badge: state.triggerBadge,
                                             description: state.summary)
             button.toolTip = "SimpleMuteMac — \(state.summary)"
         }
-        if statusItem.isVisible != state.isVisible {
-            statusItem.isVisible = state.isVisible
+        let visible = state.isVisible || keepShown
+        if statusItem.isVisible != visible {
+            statusItem.isVisible = visible
         }
     }
 

@@ -27,7 +27,7 @@ final class TriggerHealthTests: XCTestCase {
         XCTAssertTrue(alert.update(broken))
         XCTAssertTrue(alert.badge)
         XCTAssertFalse(alert.update(broken), "checked again: nothing new to say")
-        alert.acknowledge()
+        alert.acknowledge(broken.problems)
         XCTAssertFalse(alert.badge)
         XCTAssertFalse(alert.update(broken), "seen: no badge again for the same problem")
 
@@ -36,9 +36,29 @@ final class TriggerHealthTests: XCTestCase {
         XCTAssertTrue(alert.update(worse))
         XCTAssertTrue(alert.badge, "a new problem is said again")
 
-        alert.acknowledge()
+        alert.acknowledge(worse.problems)
         XCTAssertTrue(alert.update(fine))
         XCTAssertTrue(alert.update(broken))
         XCTAssertTrue(alert.badge, "fixed, then broken again: said again")
+    }
+
+    /// Review, round 1: acknowledged one problem at a time, and only what the menu showed.
+    func testEachProblemIsSaidOnceAndOnlyWhatTheMenuShowedIsSeen() {
+        let both = TriggerHealth(shortcut: "⌃⌥⌘M", shortcutRegistered: false, singleKey: "Right Option ⌥",
+                                 singleKeyProblem: .unavailable)
+        let keyOnly = TriggerHealth(shortcut: "⌃⌥⌘M", shortcutRegistered: true, singleKey: "Right Option ⌥",
+                                    singleKeyProblem: .unavailable)
+        var alert = TriggerAlert()
+        alert.update(both)
+        alert.acknowledge(both.problems)
+        alert.update(keyOnly)
+        XCTAssertFalse(alert.badge, "one of two seen problems fixed: the other is no news")
+
+        var late = TriggerAlert()
+        late.update(keyOnly)
+        let shown = keyOnly.problems
+        late.update(both) // the shortcut broke while the menu was open
+        late.acknowledge(shown)
+        XCTAssertTrue(late.badge, "a problem the menu never showed is not seen")
     }
 }

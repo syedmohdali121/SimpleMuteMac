@@ -68,6 +68,15 @@ struct InputDevice: CustomStringConvertible {
     }
 
     /// nil: the device has no mute.
+    /// Something is running it: recording from it, or (a duplex device) playing to it.
+    var running: Bool {
+        var address = AudioObjectPropertyAddress(mSelector: kAudioDevicePropertyDeviceIsRunningSomewhere,
+                                                 mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
+        var value: UInt32 = 0
+        var size = UInt32(MemoryLayout<UInt32>.size)
+        return AudioObjectGetPropertyData(id, &address, 0, nil, &size, &value) == noErr && value != 0
+    }
+
     /// It plays as well as records.
     var hasOutput: Bool {
         var address = AudioObjectPropertyAddress(mSelector: kAudioDevicePropertyStreams, mScope: kAudioDevicePropertyScopeOutput,
@@ -117,12 +126,16 @@ final class Capture {
             _ = input.outputFormat(forBus: 0)
         }
         input.installTap(onBus: 0, bufferSize: 1024, format: input.outputFormat(forBus: 0)) { [weak self] buffer, _ in
-            guard let self, let data = buffer.floatChannelData?[0] else { return }
+            guard let self, let channels = buffer.floatChannelData else { return }
             var local: Float = 0
-            for i in 0..<Int(buffer.frameLength) { local = max(local, abs(data[i])) }
+            for channel in 0..<Int(buffer.format.channelCount) {
+                for i in 0..<Int(buffer.frameLength) { local = max(local, abs(channels[channel][i])) }
+            }
             self.lock.lock()
             self.peak = max(self.peak, local); self.buffers += 1
-            if self.trace.count < 2000 { self.trace.append((Date(), local)) }
+            // Kept continuously, so a check can look back to the moment of the action.
+            self.trace.append((Date(), local))
+            if self.trace.count > 4000 { self.trace.removeFirst(self.trace.count - 4000) }
             self.lock.unlock()
         }
         try engine.start()
@@ -144,12 +157,22 @@ final class Capture {
     /// How long after `since` sound kept arriving, over the next `seconds`: audio already
     /// captured when the mute lands is still on its way. nil: no audio arrived at all.
     func silence(since: Date, watching seconds: TimeInterval) -> (lastSound: TimeInterval, buffers: Int)? {
-        lock.lock(); trace = []; lock.unlock()
         Thread.sleep(forTimeInterval: max(0, since.addingTimeInterval(seconds).timeIntervalSinceNow))
         lock.lock(); defer { lock.unlock() }
-        guard !trace.isEmpty else { return nil }
-        let loud = trace.filter { $0.peak >= 0.00001 }.map { $0.at.timeIntervalSince(since) }
-        return (loud.max() ?? 0, trace.count)
+        let window = trace.filter { $0.at >= since }
+        guard !window.isEmpty else { return nil }
+        // Any non-zero sample at all, on any channel.
+        let loud = window.filter { $0.peak > 0 }.map { $0.at.timeIntervalSince(since) }
+        return (loud.max() ?? 0, window.count)
+    }
+
+    /// Whether audio is really arriving: the runner's own evidence that this device can be
+    /// recorded from here, whatever the app says.
+    func arriving(within seconds: TimeInterval) -> Bool {
+        waitFor(seconds) { [self] in
+            lock.lock(); defer { lock.unlock() }
+            return trace.contains { $0.at.timeIntervalSinceNow > -0.3 }
+        }
     }
 
     deinit { stop() }

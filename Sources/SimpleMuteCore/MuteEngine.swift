@@ -412,22 +412,29 @@ public final class MuteEngine {
     }
 
     /// Puts back a baseline recovered from disk after the process was killed while muted,
-    /// unless a call is still capturing from a device that still wears that mute. Then the
-    /// mute is the user's and stays, shown as muted: a relaunch must never open a
-    /// microphone in the middle of a call. Returns whether the mute was kept.
+    /// unless a call is still capturing from a device it covers that is still silent, or
+    /// cannot be read. Then the mute is the user's and stays: a relaunch must never open a
+    /// microphone in the middle of a call. It is applied again to every device, which puts
+    /// back the guards the old process held (a level-only mute is otherwise undone by the
+    /// first gain boost) and covers any input that came up since; the saved baseline is
+    /// kept, so the user's unmute still restores what was there before. Whatever predates
+    /// the baseline does not matter here: recovery is not the user asking to unmute.
+    /// Returns whether the mute was kept.
     @discardableResult
     public func restore(from saved: [String: Baseline]) -> Bool {
         guard !saved.isEmpty else { return false }
         baseline = saved
         isMuted = true
-        let stillMutedInCall = backend.inputDevices().contains { device in
-            guard let entry = saved[device.uid], backend.isCapturing(device.id) else { return false }
-            if backend.mute(of: device.id) == true && !entry.muted { return true }
-            if let level = backend.volume(of: device.id), let was = entry.volume { return level <= 0.0001 && was > 0.0001 }
-            return false
+        let silentInCall = backend.inputDevices().contains { device in
+            guard saved[device.uid] != nil, backend.isCapturing(device.id) else { return false }
+            let mute = backend.mute(of: device.id)
+            if mute == true { return true }
+            guard let level = backend.volume(of: device.id) else { return mute == nil }
+            return level <= 0.0001
         }
-        if stillMutedInCall {
+        if silentInCall {
             onLog?("engine: relaunched mid-call while muted, the mute stays")
+            setMuted(true)
             return true
         }
         setMuted(false)

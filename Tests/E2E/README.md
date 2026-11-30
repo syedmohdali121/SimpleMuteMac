@@ -7,22 +7,32 @@ app, quits any running SimpleMuteMac, runs the scenarios, then starts your norma
 ./e2e.sh                 # everything, about 4 minutes
 ./e2e.sh --quick toggle  # chosen scenarios; --quick shortens the idle CPU check
 ./e2e.sh --list          # what there is
+./e2e.sh --force         # run even while a microphone is in use (see below)
 ```
 
+It will not start while any microphone is in use: it quits SimpleMuteMac first, and quitting
+unmutes, so a call going on would be opened. End the call, or pass `--force`.
+
 Results print as they go and are saved to `dist/e2e/report.txt`, with the app's log for any
-scenario that fails.
+scenario that fails. ✔ passed, ✖ failed, – skipped (not possible on this Mac right now: the
+app is not installed, a device cannot be recorded from), and **!** a known issue that still
+reproduces (`teams-race`, carried-forward item (a)): shown on every run, not counted as a
+failure, and reported as no longer reproducing once it is fixed.
 
 ## What it checks, and how
 
 - **From outside the app.** The runner (`Tests/E2E/Runner`, the `SimpleMuteE2E` tool) records
   from the microphone as a meeting app would. Muted means three things agree: the device's
-  own mute, the app's state, and the audio that arrives, which must be exactly zero once
-  what was already captured is through (it reports how long that took, usually under 100 ms).
+  own mute, the app's state, and the audio that arrives on every channel, which must be
+  exactly zero once what was already captured is through. That is measured from the moment
+  of the action (it reports how long, usually under 100 ms). Whether a device can be recorded
+  from at all is the runner's own evidence (audio arriving), never the app's answer.
 - **Real keys.** The shortcut and the single key are posted as real key events.
 - **A test hook** reports the app's state and stands in for things that cannot be caused on
   demand (a broken shortcut, sleep and wake). It is compiled only into `./build.sh --e2e`
   (`dist/e2e/`), listens only when launched with `SIMPLEMUTE_E2E=1`, on a socket only you can
-  open. The app you install has none of it.
+  open, and leaves your browsers' registrations and extension copy alone. The app you
+  install has none of it.
 - **Google Meet** (`Tests/E2E/meet`): Playwright's own Chromium, headless, with the extension
   loaded and a stand-in Meet page served at `meet.google.com` (`fixture/meet.html`, built
   from what was measured on the real Meet). The real Meet stays on the manual checklist.

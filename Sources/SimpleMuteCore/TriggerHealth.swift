@@ -41,27 +41,29 @@ public struct TriggerHealth: Equatable, Sendable {
     }
 }
 
-/// Says so once: the badge stays until the menu has been opened with these problems in
-/// it, and comes back only if they change. Fixed problems clear it.
+/// Says each problem once: the badge stays until a menu showing it has been seen, and
+/// comes back for a problem not seen yet. One that is fixed is forgotten, so it is said
+/// again if it comes back.
 public struct TriggerAlert: Equatable, Sendable {
     public private(set) var health: TriggerHealth?
-    private var seen: [String] = []
+    private var seen: Set<String> = []
 
     public init() {}
 
-    public var badge: Bool { !(health?.problems ?? []).isEmpty && health?.problems != seen }
+    public var badge: Bool { (health?.problems ?? []).contains { !seen.contains($0) } }
 
     /// Returns whether anything shown changed.
     @discardableResult
     public mutating func update(_ next: TriggerHealth) -> Bool {
         let before = (health?.problems ?? [], badge)
         health = next
-        if next.problems.isEmpty { seen = [] }
+        seen.formIntersection(next.problems)
         return before != (next.problems, badge)
     }
 
-    /// The menu was opened: what it showed has been seen.
-    public mutating func acknowledge() {
-        seen = health?.problems ?? []
+    /// A menu showing `shown` was opened and closed: those have been seen, and only those
+    /// still current (one that appeared while it was open was not in it).
+    public mutating func acknowledge(_ shown: [String]) {
+        seen.formUnion(Set(shown).intersection(health?.problems ?? []))
     }
 }

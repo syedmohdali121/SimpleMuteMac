@@ -8,6 +8,17 @@ let quick = args.contains("--quick")
 let keepApp = args.contains("--keep-app")
 let names = args.filter { !$0.hasPrefix("--") }
 
+// Run by ./e2e.sh before it quits SimpleMuteMac: quitting unmutes, so never mid-call.
+if args.contains("--preflight") {
+    let busy = InputDevice.all().filter { $0.running && !$0.uid.hasPrefix("CADefaultDeviceAggregate") }
+    guard busy.isEmpty else {
+        print("✖ \(busy.map(\.name).joined(separator: ", ")) in use: a call may be going on, and the tests would quit")
+        print("  SimpleMuteMac, which unmutes. End it, or run ./e2e.sh --force.")
+        exit(3)
+    }
+    exit(0)
+}
+
 if args.contains("--list") {
     for s in Scenarios.all { print("\(s.name.padding(toLength: 16, withPad: " ", startingAt: 0)) \(s.summary)") }
     exit(0)
@@ -28,7 +39,7 @@ do {
     print("✖ \(error)"); exit(2)
 }
 let originalInput = InputDevice.defaultInput
-var failed = 0, skipped = 0
+var failed = 0, skipped = 0, knownIssues = 0
 for scenario in chosen {
     let context = Context(quick: quick)
     context.reset()
@@ -37,6 +48,11 @@ for scenario in chosen {
     var status = "✔"
     do {
         try scenario.run(context)
+        if !context.failures.isEmpty { status = "✖"; failed += 1 }
+    } catch let known as KnownIssue {
+        status = known.reproduced ? "!" : "✔"
+        if known.reproduced { knownIssues += 1 }
+        context.note((known.reproduced ? "known issue, still there: " : "no longer reproduces: ") + known.what)
         if !context.failures.isEmpty { status = "✖"; failed += 1 }
     } catch let skip as Skip {
         status = "–"; skipped += 1
@@ -57,7 +73,8 @@ for scenario in chosen {
     }
 }
 if let originalInput, InputDevice.defaultInput?.uid != originalInput.uid { _ = InputDevice.setDefaultInput(originalInput) }
-say("\(chosen.count - failed - skipped) passed, \(failed) failed, \(skipped) skipped")
+say("\(chosen.count - failed - skipped - knownIssues) passed, \(failed) failed, \(skipped) skipped"
+    + (knownIssues > 0 ? ", \(knownIssues) known issue(s)" : ""))
 
 if !keepApp, let state = AppProcess.running() { _ = AppProcess.signal(state.pid, SIGTERM) }
 let out = URL(fileURLWithPath: "dist/e2e/report.txt")

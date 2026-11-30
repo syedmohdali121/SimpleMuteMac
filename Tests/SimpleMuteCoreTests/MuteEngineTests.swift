@@ -326,6 +326,28 @@ final class MuteEngineTests: XCTestCase {
         XCTAssertFalse(laterBackend.devices[1]!.muted)
     }
 
+    /// Review, round 1: a mute found already on (Teams had written it) still stays, and the
+    /// kept mute is applied again: every input muted, and a level-only mute guarded.
+    func testRelaunchMidCallKeepsAMuteThatPredatesTheBaselineAndGuardsItAgain() {
+        var teams = FakeDevice(uid: "built-in", muteSettable: true, hasWritableVolume: true)
+        teams.muted = true
+        teams.capturing = true
+        var levelOnly = FakeDevice(uid: "usb", muteSettable: false, hasWritableVolume: true)
+        levelOnly.volume = 0
+        levelOnly.capturing = true
+        var other = FakeDevice(uid: "headset", muteSettable: true, hasWritableVolume: true)
+        other.capturing = true
+        let (engine, backend) = engine([1: teams, 2: levelOnly, 3: other])
+
+        XCTAssertTrue(engine.restore(from: ["built-in": MuteEngine.Baseline(muted: true, volume: 0.7),
+                                            "usb": MuteEngine.Baseline(muted: false, volume: 0.6)]))
+        XCTAssertTrue(backend.devices[1]!.muted, "never opened mid-call")
+        XCTAssertEqual(backend.devices[2]!.volume, 0)
+        XCTAssertTrue(backend.guarded.contains(2), "the level-only mute is guarded again")
+        XCTAssertTrue(backend.devices[3]!.muted, "an input in use that the old mute did not cover")
+        XCTAssertEqual(engine.baseline["usb"]?.volume, 0.6, "the saved level survives, for the unmute")
+    }
+
     func testBaselineIsPublishedForPersistence() {
         var published: [String: MuteEngine.Baseline] = [:]
         let (engine, _) = engine([

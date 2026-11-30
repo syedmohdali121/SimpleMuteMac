@@ -59,8 +59,11 @@ enum Hook {
     }
 
     static func state() throws -> State { try send(["do": "state"]) }
-    @discardableResult static func menu() throws -> State { try send(["do": "menu"]) }
-    @discardableResult static func shortcut() throws -> State { try send(["do": "shortcut"]) }
+    /// When the last thing that could change the mute was done: silence is measured from
+    /// here, so audio that leaked while the change was on its way is counted.
+    static var lastAction = Date()
+    @discardableResult static func menu() throws -> State { lastAction = Date(); return try send(["do": "menu"]) }
+    @discardableResult static func shortcut() throws -> State { lastAction = Date(); return try send(["do": "shortcut"]) }
     static func notify(_ name: String) throws { _ = try send(["do": "notify", "name": name]) }
 }
 

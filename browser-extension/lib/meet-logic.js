@@ -189,6 +189,11 @@
         if (command.unreadable >= MAX_UNREADABLE) return finish("noCall");
         return armVerify();
       }
+      // The user's real gesture on the microphone, toward what Meet now shows: theirs, even
+      // when it matches what our clicks were to show. The command gives way, or its verify
+      // would click the user back. Asked on the verify too: the click can land just as it
+      // fires.
+      if (page.takeGesture(real)) return userTookOver(real);
       if (real === command.expected) {
         // Every click has landed.
         ours = null;
@@ -200,10 +205,6 @@
         }
         return click(); // a newer command wants it back
       }
-      // Not ours landing: the user's real gesture on the microphone, toward what Meet now
-      // shows. The command gives way, or its verify would click the user back. Asked on
-      // the verify too: the click can land just as it fires.
-      if (page.takeGesture(real)) return userTookOver(real);
       if (!timedOut) return; // a click is still on its way
       // The last click did not land; a late repaint of it is still ours (see `ours`).
       see(real);
@@ -223,6 +224,9 @@
       const request = command.request;
       if (command.timer !== null) clearTimer(command.timer);
       command = null;
+      // The gesture proves our click had shown: nothing of ours is still on its way, and a
+      // later change (a host's mute) must not be taken for it and clicked back.
+      ours = null;
       confirmed = true;
       lastTarget = real;
       // The gesture was made while Meet showed the other state, so our click had shown it,
@@ -296,6 +300,12 @@
       if (queued) {
         ack(queued.request, "superseded");
         queued = null;
+      }
+      // A change the user made before this request arrived belongs to the request before it:
+      // said under that one, then this newer one applies.
+      if (command && page.visible()) {
+        const real = page.readMuted();
+        if (real !== null && page.takeGesture(real)) userTookOver(real);
       }
       lastTarget = target;
       lastRequest = request;
