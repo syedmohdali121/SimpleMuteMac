@@ -25,8 +25,8 @@ TuanBT; its earlier history is in that repository.
 - After an update, Settings opens on **About** ("Updated to …"), or on **Permissions** with
   a note if macOS stopped allowing Accessibility or Input Monitoring.
 - Releases publish `update.json` and its signature alongside the `.dmg`, `.zip` and `.pkg`:
-  `release.yml` leaves a draft, and `ReleaseUtils/publish-update.sh` builds every file from
-  the tagged commit on the maintainer's Mac, signs it, and publishes it.
+  `release.yml` only creates a draft with the notes, and `ReleaseUtils/publish-update.sh`
+  builds every file from the tagged commit on the maintainer's Mac, signs it, and publishes it.
 
 ## [0.7.0] - 2026-11-30
 

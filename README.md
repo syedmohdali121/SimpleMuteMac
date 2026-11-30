@@ -460,7 +460,7 @@ raises the patch version (0.3.0 → 0.3.1). What changed in each version is in
 [CHANGELOG.md](CHANGELOG.md).
 
 Releasing: push a `vX.Y.Z` tag on `main`. `release.yml` checks it and leaves a draft
-release with its notes. Then, on the Mac that holds the update key,
+release with its notes; nothing is built in CI. Then, on the Mac that holds the update key,
 `./ReleaseUtils/publish-update.sh vX.Y.Z` builds the `.dmg`, `.zip` and `.pkg` from a clean
 checkout of that tag (it must be on `main`), signs the zip for the updater (the keychain asks
 first), replaces the draft's files with these, and publishes the release.

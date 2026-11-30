@@ -1,11 +1,11 @@
 #!/bin/bash
 # Builds, signs and publishes a release from the reviewed commit.
 #   ./ReleaseUtils/publish-update.sh vX.Y.Z
-# release.yml leaves a draft for the tag. This runs on the Mac holding the update key
-# (make-update-key.swift), which never goes to CI. It builds the .dmg, .zip and .pkg itself
-# from a clean checkout of the tag's commit, which must be on main, signs that zip for the
-# updater, replaces the draft's files with these, and publishes. Nothing CI built, or anyone
-# uploaded to the draft, is signed or shipped.
+# release.yml leaves a draft for the tag, with its notes and no files. This runs on the Mac
+# holding the update key (make-update-key.swift), which never goes to CI. It builds the
+# .dmg, .zip and .pkg from a clean checkout of the tag's commit, which must be on main, signs
+# that zip for the updater, uploads these (removing anything else found on the draft), and
+# publishes. Only what is built here is signed or shipped.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 TAG="${1:?usage: publish-update.sh vX.Y.Z}"
