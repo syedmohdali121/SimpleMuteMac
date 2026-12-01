@@ -11,6 +11,13 @@ TuanBT; its earlier history is in that repository.
 
 ## [Unreleased]
 
+## [1.0.1] - 2026-12-01
+
+### Fixed
+- The Google Meet extension from the Microsoft Edge Add-ons store can connect to the app.
+  Until now only the copy installed with **Load unpacked** could, as a store gives the
+  extension its own ID.
+
 ## [1.0.0] - 2026-12-01
 
 The first public release. 0.8.0 and 0.9.0 were never published as downloads; what they

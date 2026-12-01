@@ -6,8 +6,11 @@ public enum BridgeEndpoint {
     public static let hostName = "io.github.syedmohdali121.simplemutemac"
 
     /// Extensions allowed to reach the app: the unpacked one, pinned by the `key` in its
-    /// manifest. Store IDs are added when it is published.
-    public static let extensionIDs = ["geghhhjeichbmidiecodcecehlgndcbp"]
+    /// manifest, and each store's copy, whose ID the store assigns.
+    public static let extensionIDs = [
+        "geghhhjeichbmidiecodcecehlgndcbp", // Load unpacked
+        "dpmnjppcjnhkegcndjiokmhlefbkadel", // Microsoft Edge Add-ons
+    ]
 
     public static func isAllowed(origin: String) -> Bool {
         extensionIDs.contains { origin == "chrome-extension://\($0)/" }

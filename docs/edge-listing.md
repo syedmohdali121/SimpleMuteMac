@@ -6,10 +6,11 @@ Not linked from the site.
 
 **Package:** `./ReleaseUtils/package-extension.sh` → `dist/SimpleMuteMac-extension-<version>.zip`.
 
-**After approval:** Edge assigns the extension its own ID. Add it to
-`BridgeEndpoint.extensionIDs` (`Sources/SimpleMuteCore/BridgeEndpoint.swift`) and release, or
-the app's native messaging host will not accept the store copy. Then point the README's
-Google Meet instructions at the store.
+**Extension ID:** Edge assigns the ID when the product is created, before publishing (Partner
+Center › Extension overview › Extension identity › CRX ID). The Edge one,
+`dpmnjppcjnhkegcndjiokmhlefbkadel`, is in `BridgeEndpoint.extensionIDs` from 1.0.1; publish
+an app release with a store's ID before submitting there, so reviewers can test it. Once the
+listing is live, point the README's Google Meet instructions at the store.
 
 ## Listing
 
