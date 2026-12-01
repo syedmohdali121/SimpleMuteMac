@@ -382,8 +382,8 @@ its folder and copies the folder's path. In the browser, open the Extensions pag
 **Load unpacked**, and pick that folder (⌘⇧G, then paste the path). Reload any Meet tab
 that was already open: a browser only adds an extension to pages opened after it. Once is
 enough: SimpleMuteMac keeps the folder up to date, and Settings says when to reload the
-extension to pick up an update. An Edge Add-ons listing is planned; until it is
-announced, Load unpacked is the way to install it. Moving to the store copy later? Remove
+extension to pick up an update. Its Edge Add-ons listing is in review; until it is
+published, Load unpacked is the way to install it. Moving to the store copy later? Remove
 the unpacked one first (Extensions › Remove) and reload any open Meet tab: with both
 installed, each tries to keep Meet in step.
 
@@ -456,7 +456,8 @@ last five report zips are kept in its Reports folder.
 
 What SimpleMuteMac does not do yet, or cannot do on macOS. Apart from microphones that can't
 be silenced at all (below), muting works in every case here; these are about the extras
-around it.
+around it. Known bugs and planned work are
+[open issues](https://github.com/syedmohdali121/SimpleMuteMac/issues).
 
 - **Not signed with an Apple Developer ID.** SimpleMuteMac has its own certificate rather
   than Apple's notarization, so macOS asks you to clear the quarantine flag once (see
@@ -465,15 +466,17 @@ around it.
   updater does not update such a build.
 - **One meeting app kept in step at a time.** In calls in two apps at once, the one that
   joined most recently has its Mute button kept in step; the microphone mute still covers
-  both. See *What if I am in calls in two of these apps at once?*
+  both. See *What if I am in calls in two of these apps at once?* and
+  [#26](https://github.com/syedmohdali121/SimpleMuteMac/issues/26).
 - **A mute inside Teams within about a second and a half of unmuting with the shortcut can
-  be undone.** Press it again after a moment.
+  be undone.** Press it again after a moment
+  ([#23](https://github.com/syedmohdali121/SimpleMuteMac/issues/23)).
 - **Meeting sync reads English labels** in Zoom, WhatsApp and Google Meet. With another
   language those apps may not be kept in step.
 - **Google Meet is the only web meeting site kept in step,** and only in Chromium browsers
   (Edge, Chrome, Brave, Arc). Other sites, Safari and Firefox are still covered by the
-  microphone mute. The extension is installed with **Load unpacked** until it is in the
-  Edge Add-ons store.
+  microphone mute. The extension is installed with **Load unpacked** while its Edge
+  Add-ons listing is in review.
 - **A Meet tab in the background** takes a mute, but Meet shows it only once the tab is in
   front again.
 - **Some microphones cannot be silenced**, or cannot be confirmed silent, such as virtual

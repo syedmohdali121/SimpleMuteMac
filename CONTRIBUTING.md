@@ -4,13 +4,21 @@ Thanks for helping. Bug reports, fixes and new ideas are all welcome.
 
 ## Reporting a bug
 
-Open **Settings › Troubleshooting**, choose a span that covers when it happened, click
+Check the [open issues](https://github.com/syedmohdali121/SimpleMuteMac/issues) first; if
+it is there, add what you saw to it. Otherwise open **Settings › Troubleshooting**, choose a span that covers when it happened, click
 **Save Zip**, then **Open Issue…**, and attach the zip to the issue it opens. Say what
 happened, when, and what you expected. The zip has the log for that span and your settings,
 with your home folder, your name and Bluetooth addresses taken out where they can be found;
 look it over before posting.
 
 For a security problem, don't open an issue: see [SECURITY.md](SECURITY.md).
+
+## Picking something to work on
+
+[Open issues](https://github.com/syedmohdali121/SimpleMuteMac/issues) are labelled by area:
+`meeting-sync`, `browser-extension`, `audio-devices` and `e2e-tests`; `good first issue`
+marks small ones. Anything labelled `deferred` needs a design first, so comment on the issue
+before starting.
 
 ## Building and testing
 
