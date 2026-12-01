@@ -25,9 +25,9 @@ no analytics and no telemetry. The only traffic is to GitHub, described below.</
       it downloads the release's signature and the release itself. Those requests carry the
       app's version, as browsers carry theirs, and GitHub sees them as it sees any visit.</li>
   <li><strong>Reports:</strong> Settings › Troubleshooting › Open Issue… opens a new GitHub issue
-      in your browser with the app and macOS versions filled in. Nothing is sent until you
-      submit it, and the diagnostics zip is never uploaded: you attach it yourself, if you
-      want to.</li>
+      in your browser. Its link carries the app and macOS versions and the zip's file name,
+      so GitHub receives those when the page opens; nothing is published until you submit.
+      The diagnostics zip itself is never uploaded: you attach it yourself, if you want to.</li>
   <li><strong>Logs</strong> stay on your Mac, in <code>~/Library/Logs/SimpleMuteMac</code>: device
       names, mute states, settings and times, never audio or anything you type. A file not
       written to for a week is deleted, and the oldest sooner once they pass 20 MB together.
