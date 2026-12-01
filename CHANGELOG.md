@@ -11,6 +11,11 @@ TuanBT; its earlier history is in that repository.
 
 ## [Unreleased]
 
+### Added
+- Install with Homebrew: `brew install --cask syedmohdali121/tap/simplemutemac`. The cask
+  is in SimpleMuteMac's own tap, opens without the quarantine step, and is updated with
+  every release.
+
 ## [1.0.2] - 2026-12-01
 
 ### Fixed

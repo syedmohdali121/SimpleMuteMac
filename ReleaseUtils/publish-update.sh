@@ -4,8 +4,9 @@
 # release.yml leaves a draft for the tag, with its notes and no files. This runs on the Mac
 # holding the update key (make-update-key.swift), which never goes to CI. It builds the
 # .dmg, .zip and .pkg from a clean checkout of the tag's commit, which must be on main, signs
-# that zip for the updater, uploads these (removing anything else found on the draft), and
-# publishes. Only what is built here is signed or shipped.
+# that zip for the updater, uploads these (removing anything else found on the draft),
+# publishes, and points the Homebrew cask at the new dmg. Only what is built here is signed
+# or shipped.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 TAG="${1:?usage: publish-update.sh vX.Y.Z}"
@@ -57,3 +58,13 @@ ACTUAL="$(gh release view "$TAG" -R "$REPO" --json assets --jq '.assets[].name' 
 }
 gh release edit "$TAG" -R "$REPO" --draft=false --latest
 echo "Published $TAG."
+
+# The Homebrew cask, from the dmg just uploaded. A failure here leaves the release published;
+# it says how to finish by hand. SKIP_TAP=1 leaves the cask alone.
+if [[ -z "${SKIP_TAP:-}" ]]; then
+    "$WORK/src/ReleaseUtils/update-homebrew-tap.sh" "$VERSION" "$BUILD" "$STEM.dmg" || {
+        echo "⚠️  The Homebrew cask was not updated. Once the dmg is downloadable, run:"
+        echo "   curl -fsSLO https://github.com/$REPO/releases/download/$TAG/${STEM##*/}.dmg \\"
+        echo "     && ./ReleaseUtils/update-homebrew-tap.sh $VERSION $BUILD ${STEM##*/}.dmg"
+    }
+fi
