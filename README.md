@@ -482,9 +482,6 @@ around it.
 - **Diagnostics are not anonymised.** Report a problem takes out your home folder, your
   name and Bluetooth addresses where it can find them, but look the zip over before you
   post it.
-- **Not yet tried in a real call with another person**, with AirPods connected mid-call,
-  or across sleep mid-call. Each piece is covered by automated tests on a real Mac; these
-  are the checks still done by hand.
 
 ## Requirements
 

@@ -320,26 +320,33 @@ final class AudioController: AudioBackend {
     /// aggregate (made by macOS for one app, or in Audio MIDI Setup) has no controls of
     /// its own: it is silent when every device inside it that has inputs is, and one it
     /// cannot account for is not.
-    private func confirmedSilent(_ id: UInt32, depth: Int = 0) -> Bool {
-        switch Self.isAggregate(id) {
+    private func confirmedSilent(_ id: UInt32) -> Bool {
+        Self.confirmedSilent(id, known: Set(cache.keys))
+    }
+
+    /// The same, off the main thread: `known` is the devices the cache held, taken there.
+    /// `mute`: the device's mute as already read, so a log line and its verdict agree.
+    private static func confirmedSilent(_ id: UInt32, known: Set<UInt32>, depth: Int = 0,
+                                        mute: Bool?? = nil) -> Bool {
+        switch isAggregate(id) {
         case nil: return false
         case true?:
-            guard depth == 0, let inside = Self.objects(id, kAudioAggregateDevicePropertyActiveSubDeviceList)
+            guard depth == 0, let inside = objects(id, kAudioAggregateDevicePropertyActiveSubDeviceList)
             else { return false }
             var inputs: [UInt32] = []
             for member in inside {
-                guard let hasInput = Self.streams(member, kAudioDevicePropertyScopeInput) else { return false }
+                guard let hasInput = streams(member, kAudioDevicePropertyScopeInput) else { return false }
                 if hasInput { inputs.append(member) }
             }
-            return !inputs.isEmpty && inputs.allSatisfy { cache[$0] != nil && confirmedSilent($0, depth: 1) }
+            return !inputs.isEmpty && inputs.allSatisfy { known.contains($0) && confirmedSilent($0, known: known, depth: 1) }
         case false?: break
         }
-        if Self.readMute(id) == true { return true }
-        if let level = Self.readLevel(id, Self.mainLevel), level <= 0.0001 { return true }
+        if (mute ?? readMute(id)) == true { return true }
+        if let level = readLevel(id, mainLevel), level <= 0.0001 { return true }
         let channels = inputChannels(id)
-        let levels = channels > 0 ? (1...channels).map { Self.readLevel(id, Self.channelLevel($0)) } : []
+        let levels = channels > 0 ? (1...channels).map { readLevel(id, channelLevel($0)) } : []
         if !levels.isEmpty, levels.allSatisfy({ $0 != nil }) { return levels.allSatisfy { $0! <= 0.0001 } }
-        if let level = Self.readLevel(id, Self.virtualMainLevel), level <= 0.0001 { return true }
+        if let level = readLevel(id, virtualMainLevel), level <= 0.0001 { return true }
         return false
     }
 
@@ -353,7 +360,7 @@ final class AudioController: AudioBackend {
     /// list: each is listened to, so red never outlives what proved it.
     private func confirmationControls(_ id: UInt32) -> [AudioObjectPropertyAddress] {
         var controls = [Self.mainLevel, Self.virtualMainLevel]
-        let channels = inputChannels(id)
+        let channels = Self.inputChannels(id)
         if channels > 0 { controls += (1...channels).map(Self.channelLevel) }
         var addresses = controls.map(volumeAddress).filter { address in
             var address = address
@@ -368,7 +375,7 @@ final class AudioController: AudioBackend {
     }
 
     /// How many input channels the device has, from its input stream configuration.
-    private func inputChannels(_ id: UInt32) -> UInt32 {
+    private static func inputChannels(_ id: UInt32) -> UInt32 {
         var address = AudioObjectPropertyAddress(mSelector: kAudioDevicePropertyStreamConfiguration,
                                                  mScope: kAudioDevicePropertyScopeInput,
                                                  mElement: kAudioObjectPropertyElementMain)
@@ -1005,15 +1012,21 @@ final class AudioController: AudioBackend {
         let deaf = engine.deafDevices
         let verbose = Settings.verboseLoggingUntil != nil
         let epoch = snapshotEpoch
+        let known = Set(cache.keys)
         snapshotQueue.asyncAfter(deadline: .now() + delay) { [weak self] in
             let read: [SnapshotFormat.Device] = devices.map { device in
                 let id = device.info.id
+                // Read once, for what the line shows and for its verdict alike.
+                let mute = Self.readMute(id)
+                // Silence judged as the icon judges it, every channel and every device inside
+                // an aggregate, so the log's ⚠︎ and the icon agree.
                 return SnapshotFormat.Device(
                     id: id, name: device.name, uid: device.info.uid,
-                    mute: Self.readMute(id), volume: Self.readVolume(id, device.volumeTargets),
+                    mute: mute, volume: Self.readVolume(id, device.volumeTargets),
                     muteSettable: device.info.muteSettable, volumeWritable: device.info.hasWritableVolume,
                     capturing: capturing.contains(id), ignoresWrites: deaf.contains(device.info.uid),
-                    hasBaseline: baseline[device.info.uid] != nil)
+                    hasBaseline: baseline[device.info.uid] != nil,
+                    confirmedSilent: Self.confirmedSilent(id, known: known, mute: .some(mute)))
             }
             DispatchQueue.main.async {
                 guard let self else { return }

@@ -19,10 +19,14 @@ public enum SnapshotFormat {
         public let capturing: Bool
         public let ignoresWrites: Bool
         public let hasBaseline: Bool
+        /// Whether the device's controls prove it silent, as the menu bar icon decides it:
+        /// every input channel, and every device inside an aggregate. nil: judged from
+        /// `mute` and `volume` alone.
+        public let confirmedSilent: Bool?
 
         public init(id: UInt32, name: String, uid: String, mute: Bool?, volume: Float?,
                     muteSettable: Bool, volumeWritable: Bool, capturing: Bool,
-                    ignoresWrites: Bool, hasBaseline: Bool) {
+                    ignoresWrites: Bool, hasBaseline: Bool, confirmedSilent: Bool? = nil) {
             self.id = id
             self.name = name
             self.uid = uid
@@ -33,9 +37,10 @@ public enum SnapshotFormat {
             self.capturing = capturing
             self.ignoresWrites = ignoresWrites
             self.hasBaseline = hasBaseline
+            self.confirmedSilent = confirmedSilent
         }
 
-        var silent: Bool { mute == true || (volume.map { $0 <= 0.0001 } ?? false) }
+        var silent: Bool { confirmedSilent ?? (mute == true || (volume.map { $0 <= 0.0001 } ?? false)) }
     }
 
     /// One reading, with what makes it trustworthy or not, so every place it is written
