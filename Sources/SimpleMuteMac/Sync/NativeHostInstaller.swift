@@ -5,14 +5,19 @@ import SimpleMuteCore
 /// user has, so the SimpleMuteMac extension can reach the app. A browser only reads its own
 /// folder, and only for the extension IDs listed, so nothing else can start the relay.
 enum NativeHostInstaller {
-    /// Each browser's profile root, under ~/Library/Application Support.
-    static let browsers: [(name: String, root: String)] = [
-        ("Microsoft Edge", "Microsoft Edge"),
-        ("Google Chrome", "Google/Chrome"),
-        ("Chromium", "Chromium"),
-        ("Brave", "BraveSoftware/Brave-Browser"),
-        ("Arc", "Arc/User Data"),
+    /// Each browser's profile root, under ~/Library/Application Support, and its bundle ID.
+    static let browsers: [(name: String, root: String, bundleID: String)] = [
+        ("Microsoft Edge", "Microsoft Edge", "com.microsoft.edgemac"),
+        ("Google Chrome", "Google/Chrome", "com.google.Chrome"),
+        ("Chromium", "Chromium", "org.chromium.Chromium"),
+        ("Brave", "BraveSoftware/Brave-Browser", "com.brave.Browser"),
+        ("Arc", "Arc/User Data", "company.thebrowser.Browser"),
     ]
+
+    /// Whether `bundleID` is one of the browsers above.
+    static func isBrowser(_ bundleID: String?) -> Bool {
+        browsers.contains { $0.bundleID == bundleID }
+    }
 
     private static var support: URL {
         FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support")

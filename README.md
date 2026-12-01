@@ -364,7 +364,9 @@ its folder and copies the folder's path. In the browser, open the Extensions pag
 that was already open: a browser only adds an extension to pages opened after it. Once is
 enough: SimpleMuteMac keeps the folder up to date, and Settings says when to reload the
 extension to pick up an update. An Edge Add-ons listing is planned; until it is
-announced, Load unpacked is the way to install it.
+announced, Load unpacked is the way to install it. Moving to the store copy later? Remove
+the unpacked one first (Extensions › Remove) and reload any open Meet tab: with both
+installed, each tries to keep Meet in step.
 
 **With the Meet tab in the background** (another tab in front of it in its window), Meet
 still takes the press but does not show it until you look at the tab again. SimpleMuteMac

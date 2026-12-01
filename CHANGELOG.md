@@ -17,6 +17,9 @@ TuanBT; its earlier history is in that repository.
 - The Google Meet extension from the Microsoft Edge Add-ons store can connect to the app.
   Until now only the copy installed with **Load unpacked** could, as a store gives the
   extension its own ID.
+- A browser opened for the first time after SimpleMuteMac started can reach it too: the
+  extension's connection is set up when the browser starts, not only when SimpleMuteMac
+  does.
 
 ## [1.0.0] - 2026-12-01
 

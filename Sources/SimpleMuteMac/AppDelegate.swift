@@ -684,6 +684,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         } else {
             NativeHostInstaller.uninstall()
         }
+        // A browser opened for the first time after SimpleMuteMac started has no profile folder
+        // at launch, so no host: an extension from its store could not connect until the
+        // next launch. Registered again when one starts, and once more when it has had time
+        // to create its folder.
+        NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didLaunchApplicationNotification, object: nil, queue: .main
+        ) { note in
+            let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
+            guard NativeHostInstaller.isBrowser(app?.bundleIdentifier), Settings.syncs(.meet) else { return }
+            NativeHostInstaller.install()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 20) {
+                if Settings.syncs(.meet) { NativeHostInstaller.install() }
+            }
+        }
         bridge.onMessage = { [weak self] id, browser, message in
             self?.meet.received(message, from: id, browser: browser)
         }
