@@ -1,0 +1,61 @@
+name: Bug report
+description: Something SimpleMuteMac did wrong, or didn't do.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting it. The fastest way is from the app: **Settings › Troubleshooting**,
+        choose a span that covers when it happened, **Save Zip**, then **Open Issue…**.
+        For a security problem, please don't open an issue: see [SECURITY.md](https://github.com/syedmohdali121/SimpleMuteMac/blob/main/SECURITY.md).
+  - type: input
+    id: version
+    attributes:
+      label: SimpleMuteMac version
+      description: Settings › About.
+      placeholder: "1.0.3 (build 15)"
+    validations:
+      required: true
+  - type: input
+    id: macos
+    attributes:
+      label: macOS version
+      placeholder: "macOS 26.1"
+    validations:
+      required: true
+  - type: dropdown
+    id: app
+    attributes:
+      label: Meeting app or browser involved
+      options:
+        - None
+        - Microsoft Teams
+        - Zoom
+        - WhatsApp
+        - Google Meet (browser extension)
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What you did, what you saw, and what you expected instead.
+    validations:
+      required: true
+  - type: input
+    id: when
+    attributes:
+      label: When?
+      description: Date and time, as near as you can. The log is matched by time.
+    validations:
+      required: true
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnostics
+      description: |
+        Drag the zip from **Settings › Troubleshooting › Save Zip** here. It holds device
+        names, mute states, settings and times from the span you chose, with your home folder,
+        your name and Bluetooth addresses taken out where they can be found. Issues are
+        public: look it over first.
