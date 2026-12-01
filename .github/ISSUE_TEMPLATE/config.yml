@@ -1,6 +1,4 @@
 # Blank issues stay open: the app's Report a problem opens one with its details filled in.
+# Security reports: GitHub lists its own "Report a security vulnerability" entry here,
+# because private vulnerability reporting is on.
 blank_issues_enabled: true
-contact_links:
-  - name: Report a security problem
-    url: https://github.com/syedmohdali121/SimpleMuteMac/security/advisories/new
-    about: Privately, please, not as a public issue. See SECURITY.md.
