@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Privacy — SimpleMuteMac</title>
+<link rel="icon" href="icon.png">
+<style>
+body { font: 16px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; max-width: 720px; margin: 40px auto; padding: 0 20px; color: #1d1d1f; }
+h1 { font-size: 1.8rem; } h2 { font-size: 1.2rem; margin-top: 1.8em; }
+a { color: #0066cc; }
+@media (prefers-color-scheme: dark) { body { background: #111; color: #e8e8ed; } a { color: #4da3ff; } }
+</style>
+</head>
+<body>
+<h1>Privacy</h1>
+<p>SimpleMuteMac and its browser extension collect nothing about you. There is no account,
+no analytics and no telemetry. The only traffic is to GitHub, described below.</p>
+
+<h2>The app</h2>
+<ul>
+  <li>It never listens to your microphone. It mutes the device; it does not record from it.</li>
+  <li><strong>Updates:</strong> it asks GitHub Releases whether there is a newer version, once
+      a day (switch it off in Settings › About) and when you click Check Now. When there is,
+      it downloads the release's signature and the release itself. Those requests carry the
+      app's version, as browsers carry theirs, and GitHub sees them as it sees any visit.</li>
+  <li><strong>Reports:</strong> Settings › Troubleshooting › Open Issue… opens a new GitHub issue
+      in your browser. Its link carries the app and macOS versions and the zip's file name,
+      so GitHub receives those when the page opens; nothing is published until you submit.
+      The diagnostics zip itself is never uploaded: you attach it yourself, if you want to.</li>
+  <li><strong>Logs</strong> stay on your Mac, in <code>~/Library/Logs/SimpleMuteMac</code>: device
+      names, mute states, settings and times, never audio or anything you type. A file not
+      written to for a week is deleted, and the oldest sooner once they pass 20 MB together.
+      The last five diagnostics zips you saved are kept in its Reports folder until you
+      delete them.</li>
+  <li>Accessibility is used only to press and read the Mute button in Microsoft Teams, Zoom
+      and WhatsApp. Input Monitoring, only if you choose a single key, is used only to notice
+      that key.</li>
+</ul>
+
+<h2>The browser extension</h2>
+<ul>
+  <li>It runs only on <code>https://meet.google.com</code>, where it reads and presses Meet's
+      microphone button.</li>
+  <li>It talks only to SimpleMuteMac on the same Mac, through the browser's native messaging.
+      It makes no network requests of its own, and stores nothing.</li>
+  <li>Permissions: <code>nativeMessaging</code> (to reach the app) and <code>alarms</code>
+      (to reconnect when the app starts later).</li>
+</ul>
+
+<h2>Questions</h2>
+<p>Open an issue on <a href="https://github.com/syedmohdali121/SimpleMuteMac">GitHub</a>. The
+source of both is public, under the MIT licence.</p>
+<p><a href="./">← SimpleMuteMac</a></p>
+</body>
+</html>

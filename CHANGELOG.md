@@ -2,15 +2,33 @@
 
 All notable changes to SimpleMuteMac are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
-[Semantic Versioning](https://semver.org/spec/v2.0.0.html): until 1.0.0, a new feature
-raises the minor version and a fix raises the patch version.
+[Semantic Versioning](https://semver.org/spec/v2.0.0.html): a change that breaks how you
+use it raises the major version, a new feature the minor version, and a fix the patch
+version.
 
 SimpleMuteMac began as a fork of [MacMute](https://github.com/TuanBT/MacMute) 1.2.9 by
 TuanBT; its earlier history is in that repository.
 
 ## [Unreleased]
 
-## [0.9.0] - 2026-11-30
+## [1.0.0] - 2026-12-01
+
+The first public release. 0.8.0 and 0.9.0 were never published as downloads; what they
+added is listed under them below and arrives here for anyone coming from 0.7.0.
+
+### Added
+- **Updates from inside the app** (0.8.0): a daily check, a signed download, and
+  **Install and Relaunch** when no microphone is in use.
+- **Report a problem** (0.9.0): a diagnostics zip of the span you choose, with personal
+  details taken out where they can be found, and a new GitHub issue to attach it to.
+- **Verbose logging** (0.9.0), and one log file per launch kept for a week.
+- `CONTRIBUTING.md` and `SECURITY.md`; a Known limitations section and an architecture
+  overview in the README; a refreshed web page.
+
+### Changed
+- The repository is public, so update checks work (they failed while it was private).
+
+## [0.9.0] - 2026-11-30 (not published as a download; included in 1.0.0)
 
 ### Added
 - **Report a problem** in Settings › Troubleshooting saves a diagnostics zip covering the
@@ -38,7 +56,7 @@ TuanBT; its earlier history is in that repository.
 - The end-to-end tests log to `dist/e2e/logs/`, no longer into your own logs, and their
   verbose logging switch no longer touches yours.
 
-## [0.8.0] - 2026-11-30
+## [0.8.0] - 2026-11-30 (not published as a download; included in 1.0.0)
 
 ### Added
 - Updates from inside the app. SimpleMuteMac checks GitHub once a day (on by default;

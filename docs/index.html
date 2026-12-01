@@ -4,15 +4,15 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>SimpleMuteMac — Global microphone mute hotkey for macOS</title>
-<meta name="description" content="Free, open-source macOS menu bar app that mutes your microphone from any app with one global hotkey. Device-level mute for Microsoft Teams, Zoom, Google Meet, Slack and Discord, plus optional push-to-talk.">
+<meta name="description" content="Free, open-source macOS menu bar app that mutes your microphone from any app with one global hotkey. Device-level mute for every app, with the Mute button kept in step in Microsoft Teams, Zoom, WhatsApp and Google Meet, plus optional push-to-talk.">
 <link rel="canonical" href="https://syedmohdali121.github.io/SimpleMuteMac/">
 <link rel="icon" href="icon.png">
 
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://syedmohdali121.github.io/SimpleMuteMac/">
 <meta property="og:title" content="SimpleMuteMac — Global microphone mute hotkey for macOS">
-<meta property="og:description" content="One shortcut mutes your mic from any app. Device-level, works with Teams, Zoom, Meet, Slack and Discord. Free and open source.">
-<meta property="og:image" content="https://syedmohdali121.github.io/SimpleMuteMac/menu.jpg">
+<meta property="og:description" content="One shortcut mutes your mic from any app. Device-level, and keeps Teams, Zoom, WhatsApp and Google Meet in step. Free and open source.">
+<meta property="og:image" content="https://syedmohdali121.github.io/SimpleMuteMac/images/menu.png">
 <meta name="twitter:card" content="summary_large_image">
 
 <script type="application/ld+json">
@@ -23,10 +23,10 @@
   "description": "Free, open-source macOS menu bar app that mutes your microphone from any app with one global hotkey. Mutes at the CoreAudio device level, so it covers Microsoft Teams, Zoom, Google Meet, Slack, Discord and FaceTime at once, and offers optional push-to-talk.",
   "applicationCategory": "UtilitiesApplication",
   "applicationSubCategory": "Menu bar utility",
-  "operatingSystem": "macOS 13.0 or later",
+  "operatingSystem": "macOS 13.0 or later, Apple silicon",
   "url": "https://syedmohdali121.github.io/SimpleMuteMac/",
   "downloadUrl": "https://github.com/syedmohdali121/SimpleMuteMac/releases/latest",
-  "softwareVersion": "1.2.1",
+  "softwareVersion": "1.0.0",
   "license": "https://opensource.org/licenses/MIT",
   "isAccessibleForFree": true,
   "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
@@ -35,9 +35,10 @@
     "Global microphone mute hotkey that works from any app",
     "Device-level mute through CoreAudio, covering every application at once",
     "Optional push-to-talk and push-to-mute by holding the shortcut",
-    "Presses the Mute button inside Microsoft Teams so others see you muted",
+    "Keeps the Mute button in step in Microsoft Teams, Zoom, WhatsApp and Google Meet, both ways",
+    "Updates itself from signed releases, never during a call",
     "Menu bar icon showing whether the microphone is live, idle or muted",
-    "Restores every microphone on quit, on crash and on next launch"
+    "Restores every microphone on quit, and on the next launch after a crash"
   ]
 }
 </script>
@@ -65,12 +66,12 @@
     {
       "@type": "Question",
       "name": "Is SimpleMuteMac free?",
-      "acceptedAnswer": { "@type": "Answer", "text": "Yes — free, open source, MIT licensed. No account, no subscription and no analytics. Its only network request is a daily check for updates, which you can switch off." }
+      "acceptedAnswer": { "@type": "Answer", "text": "Yes — free, open source, MIT licensed. No account, no subscription and no analytics. Its only network traffic is checking GitHub for updates and downloading one you install." }
     },
     {
       "@type": "Question",
       "name": "What permissions does SimpleMuteMac need?",
-      "acceptedAnswer": { "@type": "Answer", "text": "Muting needs none at all. Accessibility is only used to press and read the Mute button inside Microsoft Teams; deny it and everything else still works, you simply lose the in-app indicator. SimpleMuteMac never asks for microphone access, because it silences the device rather than listening to it." }
+      "acceptedAnswer": { "@type": "Answer", "text": "Muting needs none at all. Accessibility is only used to press and read the Mute button inside Microsoft Teams, Zoom and WhatsApp, and Input Monitoring only for the optional single-key mute; deny them and everything else still works, you simply lose the in-app indicator. SimpleMuteMac never asks for microphone access, because it silences the device rather than listening to it." }
     }
   ]
 }
@@ -150,7 +151,7 @@ p { margin: 0 0 14px; }
 .card span { color: var(--muted); font-size: .93rem; }
 
 figure { margin: 0; }
-figure img { width: 100%; height: auto; border-radius: var(--radius); border: 1px solid var(--line); }
+figure img { display: block; margin: 0 auto; max-width: 100%; height: auto; }
 figcaption { color: var(--muted); font-size: .86rem; text-align: center; margin-top: 10px; }
 
 .faq p { color: var(--muted); }
@@ -170,7 +171,8 @@ footer a { color: var(--muted); }
     <a class="btn primary" href="https://github.com/syedmohdali121/SimpleMuteMac/releases/latest">Download for macOS</a>
     <a class="btn ghost" href="https://github.com/syedmohdali121/SimpleMuteMac">View on GitHub</a>
   </div>
-  <p class="req">macOS 13 or later · MIT licensed · no account, no telemetry</p>
+  <p class="req">macOS 13 or later on Apple silicon · MIT licensed · no account, no telemetry</p>
+  <p class="req">On an Intel Mac, <a href="https://github.com/syedmohdali121/SimpleMuteMac#build-from-source">build it from source</a>.</p>
 </header>
 
 <div class="wrap">
@@ -192,19 +194,22 @@ footer a { color: var(--muted); }
   <h2>What it does</h2>
   <div class="grid">
     <div class="card"><strong>Works from any app</strong><span>Press <kbd>⌃</kbd><kbd>⌥</kbd><kbd>⌘</kbd><kbd>M</kbd> — or your own combination — without finding the right window first.</span></div>
-    <div class="card"><strong>Mutes every microphone</strong><span>Not just the system default, because apps like Teams can quietly pick a different input device.</span></div>
+    <div class="card"><strong>Mutes every microphone</strong><span>Not just the system default, because apps like Teams can quietly pick a different input device. One that can't be silenced at all turns the icon amber.</span></div>
     <div class="card"><strong>Hold to Talk</strong><span>Optional. Hold the shortcut and the mic only changes while the key is down: push-to-talk when muted, push-to-mute when live.</span></div>
-    <div class="card"><strong>Teams indicator sync</strong><span>Presses the real Mute button inside Teams, so other participants see you muted rather than merely hearing silence.</span></div>
-    <div class="card"><strong>In step with every call</strong><span>A Teams call joins with its own mute state, and you can change it inside Teams at any time. SimpleMuteMac matches the microphone to Teams as the call starts and whenever Teams changes, and hands it back when the call ends — the shortcut never needs pressing twice, and no meeting leaves a mute behind.</span></div>
+    <div class="card"><strong>Meeting app sync</strong><span>Presses the real Mute button in Teams, Zoom and WhatsApp, and in Google Meet through a browser extension, so others see you muted rather than merely hearing silence.</span></div>
+    <div class="card"><strong>In step with your call</strong><span>Mute or unmute inside the meeting app and the microphone follows. A call that joins muted mutes you; one that joins live while you are muted is muted to match. With calls in two apps, the one joined last is kept in step. When the call ends the microphone is handed back.</span></div>
+    <div class="card"><strong>Single key</strong><span>Optional. Tap Right <kbd>⌥</kbd> or Right <kbd>⌘</kbd> alone to mute; with another key it stays an ordinary modifier.</span></div>
+    <div class="card"><strong>Updates itself</strong><span>Checks once a day and installs when you click, never during a call. Only releases signed with SimpleMuteMac's key are installed.</span></div>
     <div class="card"><strong>Honest menu bar icon</strong><span>Shows whether something is listening, whether you are live, and whether you are muted — in colour while an app is capturing, quietly in monochrome once nothing is.</span></div>
-    <div class="card"><strong>Safe by construction</strong><span>Restores every microphone on quit, on crash signals, and on the next launch. About 4 ms from keypress to silence.</span></div>
+    <div class="card"><strong>Safe by construction</strong><span>Restores every microphone when it quits, and on the next launch after a crash or force-quit. About 4 ms from keypress to silence.</span></div>
   </div>
 </section>
 
 <section>
   <figure>
-    <img src="menu.jpg" alt="The SimpleMuteMac menu open in the macOS menu bar during a Microsoft Teams call, showing microphone status and settings" width="1408" height="650">
-    <figcaption>The whole app: a menu bar icon that tells the truth about your microphone.</figcaption>
+    <img src="images/menu.png" alt="The SimpleMuteMac menu while muted: status, meeting sync, Unmute with its shortcut, Sound, Launch at Login, Settings" width="460">
+    <img src="images/settings.png" alt="SimpleMuteMac Settings, General pane: the mute shortcut, single key, Hold to Talk and Launch at Login" width="560" style="margin-top:18px">
+    <figcaption>The menu, and Settings. The icon only shows while a microphone is in use or muted.</figcaption>
   </figure>
 </section>
 
@@ -221,10 +226,10 @@ footer a { color: var(--muted); }
   <p>Teams does have one — hold <kbd>⌥</kbd><kbd>Space</kbd> once you enable <em>Keyboard shortcut to unmute</em> in Settings › Privacy. So do Zoom and Google Meet. All three share a limit: they only respond while their own window is in front. SimpleMuteMac's works from wherever you actually are, and mutes the device rather than the app.</p>
 
   <h3>Is it free?</h3>
-  <p>Yes — free, open source, MIT licensed. No account, no subscription and no analytics. Its only network request is a daily check for updates, which you can switch off.</p>
+  <p>Yes — free, open source, MIT licensed. No account, no subscription and no analytics. Its only network traffic is checking GitHub for updates and downloading one you install. See the <a href="privacy.html">privacy notes</a>.</p>
 
   <h3>What permissions does it need?</h3>
-  <p>Muting needs none at all. <strong>Accessibility</strong> is only used to press and read the Mute button inside Teams; deny it and everything else still works, you simply lose the in-app indicator. SimpleMuteMac never asks for microphone access, because it silences the device rather than listening to it.</p>
+  <p>Muting needs none at all. <strong>Accessibility</strong> is only used to press and read the Mute button inside Teams, Zoom and WhatsApp, and <strong>Input Monitoring</strong> only for the optional single key; deny them and everything else still works. SimpleMuteMac never asks for microphone access, because it silences the device rather than listening to it. See the <a href="privacy.html">privacy notes</a>.</p>
 
   <p style="margin-top:22px"><a href="https://github.com/syedmohdali121/SimpleMuteMac#faq">More answers in the README →</a></p>
 </section>
@@ -232,7 +237,7 @@ footer a { color: var(--muted); }
 </div>
 
 <footer class="wrap">
-  <p>SimpleMuteMac is <a href="https://github.com/syedmohdali121/SimpleMuteMac">open source</a> under the <a href="https://github.com/syedmohdali121/SimpleMuteMac/blob/main/LICENSE">MIT licence</a>, by <a href="https://github.com/TuanBT">TuanBT</a>.</p>
+  <p>SimpleMuteMac is <a href="https://github.com/syedmohdali121/SimpleMuteMac">open source</a> under the <a href="https://github.com/syedmohdali121/SimpleMuteMac/blob/main/LICENSE">MIT licence</a>, by <a href="https://github.com/syedmohdali121">Syed Mohammad Ali</a>, based on <a href="https://github.com/TuanBT/MacMute">MacMute</a> by TuanBT. <a href="privacy.html">Privacy</a></p>
 </footer>
 
 </body>
