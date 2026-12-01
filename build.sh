@@ -55,10 +55,13 @@ fi
 # than to each build). Otherwise ad-hoc, which changes on every build, so macOS asks
 # you to re-approve them after each update. Create the identity once with
 # ./ReleaseUtils/make-local-signing-identity.sh; it never leaves this Mac.
-# SIGN_IDENTITY=- forces ad-hoc, which release packaging always uses.
+# SIGN_IDENTITY=- forces ad-hoc; a 40-character SHA-1 signs with exactly that certificate
+# (release packaging pins one).
 IDENTITY="${SIGN_IDENTITY:-SimpleMuteMac Local Signing}"
 SIGN="-"
-if [[ "$IDENTITY" != "-" ]]; then
+if [[ "$IDENTITY" =~ ^[0-9A-Fa-f]{40}$ ]]; then
+    SIGN="$IDENTITY"
+elif [[ "$IDENTITY" != "-" ]]; then
     # An identity needs its private key as well; a certificate alone cannot sign. The
     # SHA-1 picks out exactly one, whatever else shares the name.
     HASH=$(security find-identity -p codesigning 2>/dev/null \
