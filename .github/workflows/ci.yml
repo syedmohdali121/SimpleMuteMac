@@ -8,40 +8,43 @@ on:
 
 permissions:
   contents: read
-  pull-requests: read
 
 jobs:
   # Decides on a cheap Linux runner whether the macOS build is needed. A pull request that
   # changes only documentation skips it; a skipped job still satisfies the required "build"
-  # check. Pushes to main, manual runs, and any doubt (the file list not reading) build.
+  # check. Pushes to main, manual runs, and any doubt (this job failing, the diff not
+  # reading) build.
   changes:
     runs-on: ubuntu-latest
     outputs:
       code: ${{ steps.files.outputs.code }}
     steps:
+      # For a pull request this is the merge commit being tested; its first parent is the base.
+      - uses: actions/checkout@v5
+        if: github.event_name == 'pull_request'
+        with:
+          fetch-depth: 2
       - id: files
         env:
-          GH_TOKEN: ${{ github.token }}
           EVENT: ${{ github.event_name }}
-          PR: ${{ github.event.pull_request.number }}
         run: |
           code=true
-          if [[ "$EVENT" == "pull_request" ]] && files=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR/files" \
-                --paginate --jq '.[] | .filename, (.previous_filename // empty)'); then
+          if [[ "$EVENT" == "pull_request" ]] \
+              && git diff --name-only --no-renames -z HEAD^1 HEAD > "$RUNNER_TEMP/files"; then
             code=false
-            while IFS= read -r f; do
+            while IFS= read -r -d '' f; do
               case "$f" in
                 *.md|docs/*|assets/*|.github/ISSUE_TEMPLATE/*) ;;
                 *) code=true; echo "builds for: $f"; break ;;
               esac
-            done <<< "$files"
+            done < "$RUNNER_TEMP/files"
           fi
           echo "code=$code" >> "$GITHUB_OUTPUT"
           echo "code=$code"
 
   build:
     needs: changes
-    if: needs.changes.outputs.code == 'true'
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.code != 'false') }}
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v5

@@ -28,7 +28,7 @@ body:
     attributes:
       label: Meeting app or browser involved
       options:
-        - None
+        - No meeting app involved
         - Microsoft Teams
         - Zoom
         - WhatsApp
@@ -55,7 +55,8 @@ body:
     attributes:
       label: Diagnostics
       description: |
-        Drag the zip from **Settings › Troubleshooting › Save Zip** here. It holds device
-        names, mute states, settings and times from the span you chose, with your home folder,
-        your name and Bluetooth addresses taken out where they can be found. Issues are
-        public: look it over first.
+        Drag the zip from **Settings › Troubleshooting › Save Zip** here. It holds the log
+        from the span you chose; your current settings and input devices, read when you saved
+        it; and, when the span starts mid-launch, that launch's first line and its last device
+        listing from before the span. Your home folder, account name and Bluetooth addresses
+        are taken out where they can be found. Issues are public: look it over first.
