@@ -1,0 +1,74 @@
+# Contributing to SimpleMuteMac
+
+Thanks for helping. Bug reports, fixes and new ideas are all welcome.
+
+## Reporting a bug
+
+Open **Settings › Troubleshooting**, choose a span that covers when it happened, click
+**Save Zip**, then **Open Issue…**, and attach the zip to the issue it opens. Say what
+happened, when, and what you expected. The zip has the log for that span and your settings,
+with your home folder, your name and Bluetooth addresses taken out where they can be found;
+look it over before posting.
+
+For a security problem, don't open an issue: see [SECURITY.md](SECURITY.md).
+
+## Building and testing
+
+You need macOS 13 or later and Xcode's command line tools (Swift 5.9 or later). No Apple
+Developer account is needed.
+
+```bash
+swift test                                      # unit tests (SimpleMuteCore)
+node --test browser-extension/tests/*.test.js   # the extension's logic
+./build.sh                                      # dist/SimpleMuteMac.app
+```
+
+CI runs those three on every pull request.
+
+**End-to-end tests.** `./e2e.sh` runs the app for real on your Mac: real key presses,
+audio actually recorded from the microphone, solo Zoom and Teams meetings when those are
+installed and signed in, and Google Meet in Playwright's Chromium. It quits and restarts
+your copy of SimpleMuteMac, and won't start while a microphone is in use. It needs
+Microphone and Accessibility permission for your terminal. See
+[Tests/E2E/README.md](Tests/E2E/README.md). `./e2e.sh --list` shows the scenarios, and
+`./e2e.sh <scenario>` runs only those: run the ones your change touches.
+
+**Permissions while developing.** Each ad-hoc build is a new app to macOS, so Accessibility
+and Input Monitoring have to be granted again after every rebuild. Create a local signing
+identity once to avoid that (it never leaves your Mac):
+`./ReleaseUtils/make-local-signing-identity.sh`.
+
+## Where things are
+
+| Path | What it holds |
+|---|---|
+| `Sources/SimpleMuteCore` | The decisions: the mute engine, meeting sync coordination, shortcut rules, update checks. No CoreAudio or AppKit, so it is unit-tested. |
+| `Sources/SimpleMuteMac` | The app: CoreAudio devices (`AudioController`), menu bar and Settings, meeting app adapters (`Sync/`), the updater, logging and diagnostics. |
+| `Sources/SimpleMuteBridge` | The native messaging host that relays the browser extension to the app. |
+| `browser-extension/` | The Google Meet extension (Manifest V3). See its [README](browser-extension/README.md). |
+| `Tests/SimpleMuteCoreTests` | Unit tests. |
+| `Tests/E2E` | The end-to-end harness and the Meet stand-in page. |
+| `ReleaseUtils/` | Packaging and release signing. |
+
+Logic that can be tested without a device belongs in `SimpleMuteCore`, with tests.
+
+## Pull requests
+
+- One change per pull request, with tests for what it adds or fixes.
+- Update `CHANGELOG.md` under **Unreleased** ([Keep a Changelog](https://keepachangelog.com)).
+  Write it for users: what changed for them, not how.
+- Update the README when behaviour you can see changes.
+- Versions follow [Semantic Versioning](https://semver.org); the maintainer sets the version
+  when releasing.
+- Keep comments to what the code can't say: why, and what was measured.
+
+## Releasing (maintainer)
+
+Tag `vX.Y.Z` on `main`; the Release workflow checks the tag against `VERSION` and
+`CHANGELOG.md` and leaves a draft. Then, on the Mac holding the update key,
+`./ReleaseUtils/publish-update.sh vX.Y.Z` builds, signs and publishes it.
+
+## Credit
+
+SimpleMuteMac began as a fork of [MacMute](https://github.com/TuanBT/MacMute) by TuanBT,
+used under the MIT License; its copyright notice is kept in [LICENSE](LICENSE).

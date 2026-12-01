@@ -19,6 +19,12 @@
 Press <kbd>⌃</kbd><kbd>⌥</kbd><kbd>⌘</kbd><kbd>M</kbd> from any app and your mic goes quiet — no need to
 find the right window first.
 
+<p align="center">
+  <img src="docs/images/menu.png" width="420" alt="The SimpleMuteMac menu while muted: status, meeting sync, Unmute with its shortcut, Sound, Launch at Login, Settings">
+  &nbsp;
+  <img src="docs/images/settings.png" width="380" alt="SimpleMuteMac Settings, General pane: the mute shortcut, single key, Hold to Talk and Launch at Login">
+</p>
+
 SimpleMuteMac is a free, open-source menu bar app that gives macOS the global microphone mute
 hotkey it never shipped with. It mutes the audio device itself, so a single shortcut
 covers every app at once and keeps working while you are looking at something else.
@@ -420,11 +426,82 @@ they can be found, which is not a guarantee: look it over before posting it publ
 The logs themselves are in `~/Library/Logs/SimpleMuteMac`, one file per launch, each kept for a
 week after it was last written.
 
+## Known limitations
+
+What SimpleMuteMac does not do yet, or cannot do on macOS. Muting the microphone itself works
+in every case below; these are about the extras around it.
+
+- **Signed ad-hoc, not with an Apple Developer ID.** macOS asks you to clear the quarantine
+  flag once (see [Install](#install)), and after every update it asks again for
+  Accessibility and Input Monitoring, as each version is a new app to it.
+- **Apple silicon only** for the downloads. On an Intel Mac, build from source; the in-app
+  updater does not update such a build.
+- **One meeting app kept in step at a time.** In calls in two apps at once, the one that
+  joined most recently has its Mute button kept in step; the microphone mute still covers
+  both. See *What if I am in calls in two of these apps at once?*
+- **A mute inside Teams within about a second and a half of unmuting with the shortcut can
+  be undone.** Press it again after a moment.
+- **Meeting sync reads English labels** in Zoom, WhatsApp and Google Meet. With another
+  language those apps may not be kept in step.
+- **Google Meet is the only web meeting site kept in step,** and only in Chromium browsers
+  (Edge, Chrome, Brave, Arc). Other sites, Safari and Firefox are still covered by the
+  microphone mute. The extension is installed with **Load unpacked** until it is in the
+  Edge Add-ons store.
+- **A Meet tab in the background** takes a mute, but Meet shows it only once the tab is in
+  front again.
+- **Some microphones cannot be silenced**, or cannot be confirmed silent, such as virtual
+  devices with neither a mute nor a level. While muted, the icon turns amber when a
+  microphone in use does not confirm it is silent.
+- **Diagnostics are not anonymised.** Report a problem takes out your home folder, your
+  name and Bluetooth addresses where it can find them, but look the zip over before you
+  post it.
+- **Not yet tried in a real call with another person**, with AirPods connected mid-call,
+  or across sleep mid-call. Each piece is covered by automated tests on a real Mac; these
+  are the checks still done by hand.
+
 ## Requirements
 
 - macOS 13 or later
 - **Accessibility** permission — for Teams, Zoom and WhatsApp mute button sync (muting itself needs no permission)
 - For Google Meet: the SimpleMuteMac extension in Edge, Chrome, Brave or Arc
+
+## How it works
+
+```mermaid
+flowchart LR
+    keys["Shortcut / single key<br/>menu / Settings"] --> app
+    subgraph app["SimpleMuteMac (menu bar app)"]
+        engine["Mute engine<br/>(SimpleMuteCore)"]
+        audio["Audio controller<br/>CoreAudio devices"]
+        sync["Sync engine"]
+        ui["Menu bar icon<br/>Settings"]
+        updater["Updater"]
+        engine --> audio
+        engine --> sync
+        engine --> ui
+    end
+    audio --> mics["Every input device<br/>(mute, or level to zero)"]
+    sync -->|Accessibility| desktop["Teams, Zoom, WhatsApp<br/>(their own Mute button)"]
+    sync -->|"local socket"| host["SimpleMuteBridge<br/>(native messaging host)"]
+    host --> ext["Browser extension"] --> meet["Google Meet tab"]
+    updater -->|"signed release"| gh["GitHub Releases"]
+```
+
+- **Muting** happens on the devices themselves, through CoreAudio: every input device, so
+  whatever app is recording is silenced. The decisions (what to mute, what to put back,
+  what a device that ignores its mute needs) live in `SimpleMuteCore`, which has no
+  CoreAudio in it and is unit-tested against devices that misbehave.
+- **Meeting sync** keeps the meeting app's own Mute button in step, both ways: through
+  Accessibility for the desktop apps, and through a browser extension for Google Meet. The
+  extension talks only to SimpleMuteMac on this Mac, through the browser's native messaging
+  and a socket only your account can open.
+- **Updates** come from GitHub Releases, and a release is installed only if it is signed with
+  SimpleMuteMac's update key.
+
+Source layout: `Sources/SimpleMuteCore` (logic), `Sources/SimpleMuteMac` (the app),
+`Sources/SimpleMuteBridge` (the native messaging host), `browser-extension/`, and
+`Tests/` (unit tests, and the end-to-end harness). [CONTRIBUTING.md](CONTRIBUTING.md) has
+more.
 
 ## Build from source
 
@@ -461,16 +538,21 @@ instead:
 
 ## Versioning
 
-SimpleMuteMac follows [Semantic Versioning](https://semver.org). Until 1.0.0, a release
-with new features raises the minor version (0.2.0 → 0.3.0) and a release with only fixes
-raises the patch version (0.3.0 → 0.3.1). What changed in each version is in
-[CHANGELOG.md](CHANGELOG.md).
+SimpleMuteMac follows [Semantic Versioning](https://semver.org): a release that changes how
+you use it in a way that breaks what you had raises the major version (1.x → 2.0.0), one
+with new features the minor version (1.0.0 → 1.1.0), and one with only fixes the patch
+version (1.0.0 → 1.0.1). What changed in each version is in [CHANGELOG.md](CHANGELOG.md).
 
 Releasing: push a `vX.Y.Z` tag on `main`. `release.yml` checks it and leaves a draft
 release with its notes; nothing is built in CI. Then, on the Mac that holds the update key,
 `./ReleaseUtils/publish-update.sh vX.Y.Z` builds the `.dmg`, `.zip` and `.pkg` from a clean
 checkout of that tag (it must be on `main`), signs the zip for the updater (the keychain asks
 first), replaces the draft's files with these, and publishes the release.
+
+## Contributing and security
+
+Bug reports and pull requests are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md). To
+report a security problem, please don't open an issue; see [SECURITY.md](SECURITY.md).
 
 ## License
 
