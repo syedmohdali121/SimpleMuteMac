@@ -223,6 +223,20 @@ final class LoggingTests: XCTestCase {
         XCTAssertEqual(lines[2], "    [2] Mic 2 uid=uid2 mute=n/a volume=1.000 muteSettable=true volumeWritable=true")
     }
 
+    func testWarningsFollowTheIconsSilenceCheckWhenGiven() {
+        // The first readable level at zero, yet another channel live: not silent.
+        let firstLevelZero = SnapshotFormat.Device(id: 3, name: "USB Mic", uid: "u3", mute: false, volume: 0,
+                                                   muteSettable: true, volumeWritable: true, capturing: true,
+                                                   ignoresWrites: false, hasBaseline: false, confirmedSilent: false)
+        XCTAssertFalse(SnapshotFormat.hasWarning([firstLevelZero], appMuted: false), "no false SILENT WHILE LIVE")
+        XCTAssertTrue(SnapshotFormat.flags(firstLevelZero, appMuted: true).contains(SnapshotFormat.liveWhileMuted))
+        // An aggregate with no controls of its own, every device inside it silent: silent.
+        let aggregate = SnapshotFormat.Device(id: 4, name: "Aggregate", uid: "agg", mute: nil, volume: nil,
+                                              muteSettable: false, volumeWritable: false, capturing: true,
+                                              ignoresWrites: false, hasBaseline: false, confirmedSilent: true)
+        XCTAssertFalse(SnapshotFormat.hasWarning([aggregate], appMuted: true), "no false LIVE WHILE MUTED")
+    }
+
     func testWarningsAndSignatures() {
         let live = device(1, capturing: true, mute: false)
         XCTAssertTrue(SnapshotFormat.hasWarning([live], appMuted: true))

@@ -11,10 +11,17 @@ TuanBT; its earlier history is in that repository.
 
 ## [Unreleased]
 
+## [1.0.3] - 2026-12-02
+
 ### Added
 - Install with Homebrew: `brew install --cask syedmohdali121/tap/simplemutemac`. The cask
   is in SimpleMuteMac's own tap, opens without the quarantine step, and is updated with
   every release.
+
+### Fixed
+- The log's ⚠︎ mismatch lines now judge a microphone silent the way the menu bar icon
+  does, by every input channel and every device inside an aggregate, so the log no longer
+  says "silent while live" (or "live while muted") where the icon rightly does not.
 
 ## [1.0.2] - 2026-12-01
 
