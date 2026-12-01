@@ -76,7 +76,9 @@ Tag `vX.Y.Z` on `main`; the Release workflow checks the tag against `VERSION` an
 with the "SimpleMuteMac Release Signing" certificate (created once with
 `ReleaseUtils/make-release-signing-identity.sh`), the same for every release so macOS keeps
 users' permissions across updates; the update manifest is signed with the separate update
-key.
+key. It then points the Homebrew cask in
+[syedmohdali121/homebrew-tap](https://github.com/syedmohdali121/homebrew-tap) at the new dmg
+(`ReleaseUtils/update-homebrew-tap.sh`; `SKIP_TAP=1` skips it).
 
 ## Credit
 

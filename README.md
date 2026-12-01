@@ -112,6 +112,17 @@ The Accessibility API is the remaining way to keep that indicator in sync.
 
 ## Install
 
+**With [Homebrew](https://brew.sh):**
+
+```bash
+brew install --cask syedmohdali121/tap/simplemutemac
+```
+
+That installs it into Applications, ready to open: skip to step 3 below. Remove it with
+`brew uninstall --cask simplemutemac`, adding `--zap` to remove its settings and logs too.
+
+**Or download it:**
+
 1. Download the `.dmg` from the [latest release](https://github.com/syedmohdali121/SimpleMuteMac/releases/latest)
    and drag **SimpleMuteMac** into Applications.
 
@@ -251,6 +262,9 @@ new one has started; if it fails to, the old one is put back and opened. If Simp
 cannot write to the folder it is in, it says so and links to the release instead. The
 update key never leaves the maintainer's Mac: GitHub, or anyone with access to the
 repository, cannot sign an update.
+
+Installed with Homebrew? It updates itself the same way, so `brew upgrade` leaves it alone;
+`brew upgrade --cask --greedy simplemutemac` updates it through Homebrew instead.
 
 ### What permissions does it need?
 
@@ -555,7 +569,8 @@ Releasing: push a `vX.Y.Z` tag on `main`. `release.yml` checks it and leaves a d
 release with its notes; nothing is built in CI. Then, on the Mac that holds the update key,
 `./ReleaseUtils/publish-update.sh vX.Y.Z` builds the `.dmg`, `.zip` and `.pkg` from a clean
 checkout of that tag (it must be on `main`), signs the zip for the updater (the keychain asks
-first), replaces the draft's files with these, and publishes the release.
+first), replaces the draft's files with these, publishes the release, and points the
+[Homebrew cask](https://github.com/syedmohdali121/homebrew-tap) at the new dmg.
 
 ## Contributing and security
 
