@@ -20,7 +20,14 @@ WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 gh repo clone "$TAP_REPO" "$WORK/tap" -- -q
 cd "$WORK/tap"
-[[ "$BRANCH" == "main" ]] || git checkout -q -b "$BRANCH"
+if [[ "$BRANCH" != "main" ]]; then
+    # Carry on from an earlier run's branch, or start one from main.
+    if git ls-remote --exit-code --heads origin "$BRANCH" >/dev/null 2>&1; then
+        git fetch -q origin "$BRANCH" && git checkout -q -b "$BRANCH" FETCH_HEAD
+    else
+        git checkout -q -b "$BRANCH"
+    fi
+fi
 
 sed -i '' -E "s/^  version \"[^\"]*\"$/  version \"$VERSION,$BUILD\"/; s/^  sha256 \"[0-9a-f]{64}\"$/  sha256 \"$SHA\"/" "$CASK"
 grep -qx "  version \"$VERSION,$BUILD\"" "$CASK" && grep -qx "  sha256 \"$SHA\"" "$CASK" \

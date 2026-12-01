@@ -118,8 +118,11 @@ The Accessibility API is the remaining way to keep that indicator in sync.
 brew install --cask syedmohdali121/tap/simplemutemac
 ```
 
-That installs it into Applications, ready to open: skip to step 3 below. Remove it with
-`brew uninstall --cask simplemutemac`, adding `--zap` to remove its settings and logs too.
+That installs it into Applications, ready to open: skip to step 3 below. Homebrew checks
+the download against the SHA-256 in [the tap](https://github.com/syedmohdali121/homebrew-tap)
+and clears the quarantine flag for you; the update-key signature is checked by the in-app
+updater, not by Homebrew. Remove it with `brew uninstall --cask simplemutemac`, adding
+`--zap` to remove its settings and logs too.
 
 **Or download it:**
 
@@ -263,8 +266,10 @@ cannot write to the folder it is in, it says so and links to the release instead
 update key never leaves the maintainer's Mac: GitHub, or anyone with access to the
 repository, cannot sign an update.
 
-Installed with Homebrew? It updates itself the same way, so `brew upgrade` leaves it alone;
-`brew upgrade --cask --greedy simplemutemac` updates it through Homebrew instead.
+Installed with Homebrew? It updates itself the same way, and that is the better way: it
+refuses while a microphone is in use or a mute is on. `brew upgrade` can update it too
+when it is behind the latest release, but it quits SimpleMuteMac to do so, and quitting
+gives your microphone back. Run `brew upgrade` with no call going on.
 
 ### What permissions does it need?
 

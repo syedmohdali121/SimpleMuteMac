@@ -64,7 +64,7 @@ echo "Published $TAG."
 if [[ -z "${SKIP_TAP:-}" ]]; then
     "$WORK/src/ReleaseUtils/update-homebrew-tap.sh" "$VERSION" "$BUILD" "$STEM.dmg" || {
         echo "⚠️  The Homebrew cask was not updated. Once the dmg is downloadable, run:"
-        echo "   curl -sLO https://github.com/$REPO/releases/download/$TAG/${STEM##*/}.dmg"
-        echo "   ./ReleaseUtils/update-homebrew-tap.sh $VERSION $BUILD ${STEM##*/}.dmg"
+        echo "   curl -fsSLO https://github.com/$REPO/releases/download/$TAG/${STEM##*/}.dmg \\"
+        echo "     && ./ReleaseUtils/update-homebrew-tap.sh $VERSION $BUILD ${STEM##*/}.dmg"
     }
 fi
