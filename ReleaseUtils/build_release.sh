@@ -30,19 +30,35 @@ fi
 echo "🧹 Cleaning dist/"
 rm -rf dist
 
-# Always ad-hoc: a release must never ship signed with a contributor's local
-# development identity.
-if [[ "${1:-}" == "--bump" ]]; then
-    SIGN_IDENTITY=- ./build.sh --release
-else
-    SIGN_IDENTITY=- ./build.sh
-fi
-# Read whole first: with pipefail, grep -q stopping early can fail codesign with SIGPIPE.
-SIGNATURE="$(codesign -dv dist/SimpleMuteMac.app 2>&1)"
-if [[ "$SIGNATURE" != *"Signature=adhoc"* ]]; then
-    echo "❌ dist/SimpleMuteMac.app is not ad-hoc signed; refusing to package it"
+# Always the release certificate: the same one for every release, so macOS keeps
+# Accessibility and Input Monitoring across updates. Never ad-hoc (a new app to macOS each
+# time) and never a contributor's local development identity.
+# Pinned by fingerprint, not by name: another certificate with the same name would sign a
+# release macOS takes for a new app, and every user would grant permissions again.
+# Replacing the certificate (if it is lost) means changing this pin on purpose.
+RELEASE_IDENTITY="SimpleMuteMac Release Signing"
+RELEASE_SHA1="5CFD82685CB4AB67054328AA203F452110368F3C"
+IDENTITIES="$(security find-identity -p codesigning 2>/dev/null)"
+if [[ "$IDENTITIES" != *"$RELEASE_SHA1 \"$RELEASE_IDENTITY\""* ]]; then
+    echo "❌ The release certificate ($RELEASE_SHA1) is not in this keychain; refusing to build a release."
+    echo "   On the maintainer's Mac it is created once: ./ReleaseUtils/make-release-signing-identity.sh"
     exit 1
 fi
+if [[ "${1:-}" == "--bump" ]]; then
+    SIGN_IDENTITY="$RELEASE_SHA1" ./build.sh --release
+else
+    SIGN_IDENTITY="$RELEASE_SHA1" ./build.sh
+fi
+# Read whole first: with pipefail, grep -q stopping early can fail codesign with SIGPIPE.
+for code in dist/SimpleMuteMac.app dist/SimpleMuteMac.app/Contents/MacOS/SimpleMuteBridge; do
+    SIGNATURE="$(codesign -dvv "$code" 2>&1)"
+    REQUIREMENT="$(codesign -d -r- "$code" 2>&1)"
+    LEAF="certificate leaf = H\"$(echo "$RELEASE_SHA1" | tr 'A-F' 'a-f')\""
+    if [[ "$SIGNATURE" != *"Authority=$RELEASE_IDENTITY"* || "$REQUIREMENT" != *"$LEAF"* ]]; then
+        echo "❌ $code is not signed with \"$RELEASE_IDENTITY\"; refusing to package it"
+        exit 1
+    fi
+done
 
 VERSION=$(tr -d '[:space:]' < VERSION)
 BUILD=$(tr -d '[:space:]' < BUILD)

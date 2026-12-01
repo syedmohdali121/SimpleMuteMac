@@ -11,6 +11,13 @@ TuanBT; its earlier history is in that repository.
 
 ## [Unreleased]
 
+## [1.0.2] - 2026-12-01
+
+### Fixed
+- Updates keep Accessibility and Input Monitoring. Releases are now signed with
+  SimpleMuteMac's own certificate, the same every time, so macOS recognises each new version
+  as the same app. Updating to 1.0.2 asks one last time; after that, never again.
+
 ## [1.0.1] - 2026-12-01
 
 ### Fixed

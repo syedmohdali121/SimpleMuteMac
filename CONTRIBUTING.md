@@ -72,7 +72,11 @@ Logic that can be tested without a device belongs in `SimpleMuteCore`, with test
 
 Tag `vX.Y.Z` on `main`; the Release workflow checks the tag against `VERSION` and
 `CHANGELOG.md` and leaves a draft. Then, on the Mac holding the update key,
-`./ReleaseUtils/publish-update.sh vX.Y.Z` builds, signs and publishes it.
+`./ReleaseUtils/publish-update.sh vX.Y.Z` builds, signs and publishes it. The app is signed
+with the "SimpleMuteMac Release Signing" certificate (created once with
+`ReleaseUtils/make-release-signing-identity.sh`), the same for every release so macOS keeps
+users' permissions across updates; the update manifest is signed with the separate update
+key.
 
 ## Credit
 
