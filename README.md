@@ -63,7 +63,9 @@ The Accessibility API is the remaining way to keep that indicator in sync.
   push-to-mute while live. Teams, Zoom and Meet each ship something similar, but only
   while their window has focus; this one does not care what you are looking at
 - **Mutes every microphone** — not just the system default, because apps like Teams can pick
-  a different input device
+  a different input device. A microphone with neither a mute nor a level to turn down
+  (some virtual devices) can't be silenced by any app; while muted, the icon turns amber
+  when one in use does not confirm it is silent
 - **Teams, Zoom and WhatsApp mute sync** — presses the real Mute button inside Teams, Zoom's
   **Meeting › Mute audio** and WhatsApp's **Call › Mute Microphone**, and presses again if
   the app does not follow. With some USB
@@ -219,12 +221,13 @@ Accessibility API instead.
 Three things, and each is checkable rather than a matter of taste: it mutes at the device
 level so no app can talk over it, it presses the Teams Mute button so people see you muted
 instead of merely hearing nothing, and it is MIT-licensed with no account and no telemetry.
-The only network request it makes is the daily check for updates, which you can switch
-off.
+Its only network traffic is checking GitHub for updates (daily, which you can switch off,
+or when you click **Check Now**) and downloading one you install.
 
 ### Is it free?
 
-Yes — free, open source, MIT licensed. No account, no subscription, no analytics.
+Yes — free, open source, MIT licensed. No account, no subscription, no analytics. See the
+[privacy notes](https://syedmohdali121.github.io/SimpleMuteMac/privacy.html).
 
 ### How do updates work?
 
@@ -360,7 +363,8 @@ its folder and copies the folder's path. In the browser, open the Extensions pag
 **Load unpacked**, and pick that folder (⌘⇧G, then paste the path). Reload any Meet tab
 that was already open: a browser only adds an extension to pages opened after it. Once is
 enough: SimpleMuteMac keeps the folder up to date, and Settings says when to reload the
-extension to pick up an update. It will be in the Edge Add-ons store at the public launch.
+extension to pick up an update. An Edge Add-ons listing is planned; until it is
+announced, Load unpacked is the way to install it.
 
 **With the Meet tab in the background** (another tab in front of it in its window), Meet
 still takes the press but does not show it until you look at the tab again. SimpleMuteMac
@@ -423,13 +427,15 @@ The zip holds the log for that span, the launch details from before it, and a su
 settings, permissions and devices: device names, mute states, timestamps, never audio or
 anything you type. Your home folder, your name and Bluetooth addresses are taken out where
 they can be found, which is not a guarantee: look it over before posting it publicly.
-The logs themselves are in `~/Library/Logs/SimpleMuteMac`, one file per launch, each kept for a
-week after it was last written.
+The logs themselves are in `~/Library/Logs/SimpleMuteMac`, one file per launch: files not
+written to for a week are deleted, and the oldest sooner once they pass 20 MB together. The
+last five report zips are kept in its Reports folder.
 
 ## Known limitations
 
-What SimpleMuteMac does not do yet, or cannot do on macOS. Muting the microphone itself works
-in every case below; these are about the extras around it.
+What SimpleMuteMac does not do yet, or cannot do on macOS. Apart from microphones that can't
+be silenced at all (below), muting works in every case here; these are about the extras
+around it.
 
 - **Signed ad-hoc, not with an Apple Developer ID.** macOS asks you to clear the quarantine
   flag once (see [Install](#install)), and after every update it asks again for
