@@ -63,6 +63,7 @@ final class BridgeProtocolTests: XCTestCase {
 
     func testOnlyTheExtensionsOwnOriginIsAllowed() {
         XCTAssertTrue(BridgeEndpoint.isAllowed(origin: "chrome-extension://geghhhjeichbmidiecodcecehlgndcbp/"))
+        XCTAssertTrue(BridgeEndpoint.isAllowed(origin: "chrome-extension://dpmnjppcjnhkegcndjiokmhlefbkadel/"), "the Edge Add-ons copy")
         XCTAssertFalse(BridgeEndpoint.isAllowed(origin: "chrome-extension://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/"))
         XCTAssertFalse(BridgeEndpoint.isAllowed(origin: "chrome-extension://geghhhjeichbmidiecodcecehlgndcbp"))
         XCTAssertFalse(BridgeEndpoint.isAllowed(origin: ""))
