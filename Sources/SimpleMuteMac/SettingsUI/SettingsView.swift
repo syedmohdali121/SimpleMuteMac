@@ -475,9 +475,10 @@ struct PermissionsPane: View {
             if let updated = model.updated,
                (updated.lostAccessibility && !model.accessibilityAllowed)
                 || (updated.lostInputMonitoring && !model.inputMonitoringAllowed) {
-                AttentionRow(message: "Updated to \(updated.to). macOS asks again after each update, "
-                             + "because every version is signed on its own. Switch SimpleMuteMac "
-                             + "off and on again in each list below that needs it.")
+                AttentionRow(message: "Updated to \(updated.to), which macOS took for a new app, so it "
+                             + "asks again. In each list below that needs it, remove the old "
+                             + "SimpleMuteMac entry with –, then allow it again. From 1.0.2 on, "
+                             + "updates keep these permissions.")
             }
             SettingRow(title: "Input Monitoring",
                        caption: "For the single key: to tell it tapped alone from used in a "

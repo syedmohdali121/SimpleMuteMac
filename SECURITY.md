@@ -27,5 +27,5 @@ you, unless you'd rather not be named.
 - **Diagnostics:** a report that leaks more than its documentation says.
 
 Out of scope: problems that need an attacker already running code as your user (they could
-mute or unmute the microphone directly), and the Gatekeeper prompt that comes with ad-hoc
-signing.
+mute or unmute the microphone directly), and the Gatekeeper prompt that comes with not being
+notarized by Apple.

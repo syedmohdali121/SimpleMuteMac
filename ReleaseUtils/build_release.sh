@@ -30,19 +30,29 @@ fi
 echo "🧹 Cleaning dist/"
 rm -rf dist
 
-# Always ad-hoc: a release must never ship signed with a contributor's local
-# development identity.
-if [[ "${1:-}" == "--bump" ]]; then
-    SIGN_IDENTITY=- ./build.sh --release
-else
-    SIGN_IDENTITY=- ./build.sh
-fi
-# Read whole first: with pipefail, grep -q stopping early can fail codesign with SIGPIPE.
-SIGNATURE="$(codesign -dv dist/SimpleMuteMac.app 2>&1)"
-if [[ "$SIGNATURE" != *"Signature=adhoc"* ]]; then
-    echo "❌ dist/SimpleMuteMac.app is not ad-hoc signed; refusing to package it"
+# Always the release certificate: the same one for every release, so macOS keeps
+# Accessibility and Input Monitoring across updates. Never ad-hoc (a new app to macOS each
+# time) and never a contributor's local development identity.
+RELEASE_IDENTITY="SimpleMuteMac Release Signing"
+if ! security find-identity -p codesigning 2>/dev/null | grep -qF "\"$RELEASE_IDENTITY\""; then
+    echo "❌ No \"$RELEASE_IDENTITY\" in this keychain; refusing to build a release."
+    echo "   On the maintainer's Mac it is created once: ./ReleaseUtils/make-release-signing-identity.sh"
     exit 1
 fi
+if [[ "${1:-}" == "--bump" ]]; then
+    SIGN_IDENTITY="$RELEASE_IDENTITY" ./build.sh --release
+else
+    SIGN_IDENTITY="$RELEASE_IDENTITY" ./build.sh
+fi
+# Read whole first: with pipefail, grep -q stopping early can fail codesign with SIGPIPE.
+for code in dist/SimpleMuteMac.app dist/SimpleMuteMac.app/Contents/MacOS/SimpleMuteBridge; do
+    SIGNATURE="$(codesign -dvv "$code" 2>&1)"
+    REQUIREMENT="$(codesign -d -r- "$code" 2>&1)"
+    if [[ "$SIGNATURE" != *"Authority=$RELEASE_IDENTITY"* || "$REQUIREMENT" != *"certificate leaf"* ]]; then
+        echo "❌ $code is not signed with \"$RELEASE_IDENTITY\"; refusing to package it"
+        exit 1
+    fi
+done
 
 VERSION=$(tr -d '[:space:]' < VERSION)
 BUILD=$(tr -d '[:space:]' < BUILD)

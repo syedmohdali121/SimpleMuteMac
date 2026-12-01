@@ -115,7 +115,7 @@ The Accessibility API is the remaining way to keep that indicator in sync.
 1. Download the `.dmg` from the [latest release](https://github.com/syedmohdali121/SimpleMuteMac/releases/latest)
    and drag **SimpleMuteMac** into Applications.
 
-2. **Clear the quarantine flag.** SimpleMuteMac is signed ad-hoc rather than with a paid Apple
+2. **Clear the quarantine flag.** SimpleMuteMac is signed with its own certificate rather than with a paid Apple
    Developer ID, so macOS blocks it until you do. Run this once in Terminal:
 
    ```bash
@@ -131,10 +131,10 @@ The Accessibility API is the remaining way to keep that indicator in sync.
    in those apps, and SimpleMuteMac following what you do there. Allow it later from
    **Settings › Permissions**.
 
-   The ad-hoc signature changes on every release, so after an update macOS asks for these
-   again: the updated app opens **Settings › Permissions** when it notices. Switch
-   SimpleMuteMac off and on in the list, or remove the old entry and grant it again. The same goes for
-   **Input Monitoring** if you use a single key. macOS does not always show its own
+   From 1.0.2 on, updates keep these permissions. Updating to 1.0.2 from an earlier
+   version asks once more: the updated app opens **Settings › Permissions** when it
+   notices. Remove the old SimpleMuteMac entry with **–** and allow it again. The same goes
+   for **Input Monitoring** if you use a single key. macOS does not always show its own
    prompt for Input Monitoring; if SimpleMuteMac is not in that list, add it with **+**
    and choose **Quit & Reopen**.
 
@@ -439,9 +439,9 @@ What SimpleMuteMac does not do yet, or cannot do on macOS. Apart from microphone
 be silenced at all (below), muting works in every case here; these are about the extras
 around it.
 
-- **Signed ad-hoc, not with an Apple Developer ID.** macOS asks you to clear the quarantine
-  flag once (see [Install](#install)), and after every update it asks again for
-  Accessibility and Input Monitoring, as each version is a new app to it.
+- **Not signed with an Apple Developer ID.** SimpleMuteMac has its own certificate rather
+  than Apple's notarization, so macOS asks you to clear the quarantine flag once (see
+  [Install](#install)).
 - **Apple silicon only** for the downloads. On an Intel Mac, build from source; the in-app
   updater does not update such a build.
 - **One meeting app kept in step at a time.** In calls in two apps at once, the one that
@@ -536,9 +536,9 @@ It needs a microphone, so CI does not run it.
 
 Each ad-hoc build is a new app to macOS, so Accessibility and Input Monitoring have to
 be granted again after every rebuild. To avoid that while developing, create a local
-self-signed signing identity once; `build.sh` uses it when present, it never leaves
-your Mac, and release packaging (`ReleaseUtils/build_release.sh`) always signs ad-hoc
-instead:
+self-signed signing identity once; `build.sh` uses it when present, and it never leaves
+your Mac. Releases are signed with a separate release certificate that only the
+maintainer's Mac holds (`ReleaseUtils/build_release.sh` refuses anything else):
 
 ```bash
 ./ReleaseUtils/make-local-signing-identity.sh

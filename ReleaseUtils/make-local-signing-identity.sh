@@ -14,6 +14,7 @@ set -euo pipefail
 umask 077
 
 NAME="${SIGN_IDENTITY:-SimpleMuteMac Local Signing}"
+DAYS="${DAYS:-3650}"
 KEYCHAIN="${KEYCHAIN:-$HOME/Library/Keychains/login.keychain-db}"
 if security find-identity -p codesigning "$KEYCHAIN" 2>/dev/null | grep -qF "\"$NAME\""; then
     echo "==> \"$NAME\" already exists"
@@ -30,7 +31,7 @@ trap 'rm -rf "$TMP"' EXIT
 PASS=$(openssl rand -hex 16)
 
 # The key is written encrypted with PASS, never in the clear.
-openssl req -x509 -newkey rsa:2048 -days 3650 \
+openssl req -x509 -newkey rsa:2048 -days "$DAYS" \
     -keyout "$TMP/key.pem" -passout "pass:$PASS" -out "$TMP/cert.pem" -subj "/CN=$NAME" \
     -addext "extendedKeyUsage=critical,codeSigning" \
     -addext "keyUsage=critical,digitalSignature" \
@@ -46,4 +47,4 @@ openssl pkcs12 -export $LEGACY -inkey "$TMP/key.pem" -passin "pass:$PASS" \
 security import "$TMP/id.p12" -k "$KEYCHAIN" \
     -P "$PASS" -x -T /usr/bin/codesign
 
-echo "==> \"$NAME\" created. Run ./build.sh, then grant permissions one last time."
+echo "==> \"$NAME\" created (valid $DAYS days)."

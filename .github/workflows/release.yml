@@ -53,21 +53,21 @@ jobs:
           ### Install
 
           1. Download the `.dmg`, open it and drag **SimpleMuteMac** into Applications.
-          2. **macOS blocks the first launch**: SimpleMuteMac is signed ad-hoc rather than
-             with a paid Apple Developer ID. Either run
+          2. **macOS blocks the first launch**: SimpleMuteMac is signed with its own
+             certificate rather than with a paid Apple Developer ID. Either run
              `xattr -cr /Applications/SimpleMuteMac.app` once in Terminal, or open the app,
              let it be blocked, then click **Open Anyway** in
              **System Settings › Privacy & Security**.
           3. Muting needs no permission. Optional ones, under
              **System Settings › Privacy & Security**:
-             - **Accessibility**, to keep the Mute button in Microsoft Teams in sync.
+             - **Accessibility**, to keep the Mute button in Teams, Zoom and WhatsApp in sync.
              - **Input Monitoring**, only if you choose a single key (Right Option or Right
                Command) to mute. If SimpleMuteMac is not in that list, add it with **+**
                and choose **Quit & Reopen**.
 
-             The ad-hoc signature changes with every release, so after an update macOS asks
-             for these again: SimpleMuteMac opens Settings › Permissions when it notices.
-             Switch it off and on in each list, or remove the old entry and grant it again.
+             From 1.0.2 on, updates keep these permissions. Coming from an earlier version,
+             macOS asks once more: SimpleMuteMac opens Settings › Permissions, where you
+             remove the old entry with – and allow it again.
 
           Already have 0.8.0 or later? **Settings › About › Check Now** installs this for you.
           NOTES
