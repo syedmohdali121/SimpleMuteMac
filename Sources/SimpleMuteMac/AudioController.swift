@@ -325,7 +325,9 @@ final class AudioController: AudioBackend {
     }
 
     /// The same, off the main thread: `known` is the devices the cache held, taken there.
-    private static func confirmedSilent(_ id: UInt32, known: Set<UInt32>, depth: Int = 0) -> Bool {
+    /// `mute`: the device's mute as already read, so a log line and its verdict agree.
+    private static func confirmedSilent(_ id: UInt32, known: Set<UInt32>, depth: Int = 0,
+                                        mute: Bool?? = nil) -> Bool {
         switch isAggregate(id) {
         case nil: return false
         case true?:
@@ -339,7 +341,7 @@ final class AudioController: AudioBackend {
             return !inputs.isEmpty && inputs.allSatisfy { known.contains($0) && confirmedSilent($0, known: known, depth: 1) }
         case false?: break
         }
-        if readMute(id) == true { return true }
+        if (mute ?? readMute(id)) == true { return true }
         if let level = readLevel(id, mainLevel), level <= 0.0001 { return true }
         let channels = inputChannels(id)
         let levels = channels > 0 ? (1...channels).map { readLevel(id, channelLevel($0)) } : []
@@ -1014,15 +1016,17 @@ final class AudioController: AudioBackend {
         snapshotQueue.asyncAfter(deadline: .now() + delay) { [weak self] in
             let read: [SnapshotFormat.Device] = devices.map { device in
                 let id = device.info.id
+                // Read once, for what the line shows and for its verdict alike.
+                let mute = Self.readMute(id)
                 // Silence judged as the icon judges it, every channel and every device inside
                 // an aggregate, so the log's ⚠︎ and the icon agree.
                 return SnapshotFormat.Device(
                     id: id, name: device.name, uid: device.info.uid,
-                    mute: Self.readMute(id), volume: Self.readVolume(id, device.volumeTargets),
+                    mute: mute, volume: Self.readVolume(id, device.volumeTargets),
                     muteSettable: device.info.muteSettable, volumeWritable: device.info.hasWritableVolume,
                     capturing: capturing.contains(id), ignoresWrites: deaf.contains(device.info.uid),
                     hasBaseline: baseline[device.info.uid] != nil,
-                    confirmedSilent: Self.confirmedSilent(id, known: known))
+                    confirmedSilent: Self.confirmedSilent(id, known: known, mute: .some(mute)))
             }
             DispatchQueue.main.async {
                 guard let self else { return }
