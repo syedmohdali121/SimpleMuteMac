@@ -1169,6 +1169,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             forceUnmute: { [weak self] in self?.forceUnmute() },
             showLog: { [weak self] in self?.showLog() },
             setVerboseLogging: { [weak self] on in self?.setVerboseLogging(on) },
+            setShowInDock: { [weak self] on in self?.setShowInDock(on) },
             report: { [weak self] window, done in self?.reportProblem(window, done: done) },
             requestAccessibility: { [weak self] in self?.requestAccessibility() },
             setSync: { [weak self] app, on in
@@ -1224,6 +1225,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         endHold()
         configureSingleKey()
         windows.showSettings(pane: pane)
+    }
+
+    private func setShowInDock(_ on: Bool) {
+        Settings.showInDock = on
+        Log.write("show in Dock: \(on)")
+        windows.applyDockPolicy()
     }
 
     private func showWelcome() {
@@ -1546,6 +1553,8 @@ extension AppDelegate {
             updater.install(simulating: simulation) { [weak self] problem in self?.lastInstallProblem = problem ?? "" }
         case "setVerbose":
             setVerboseLogging(command["on"] as? Bool ?? false)
+        case "setShowInDock":
+            setShowInDock(command["on"] as? Bool ?? false)
         case "log":
             // The harness writes a line as the app would, for the export to find.
             Log.write(command["message"] as? String ?? "")
@@ -1584,6 +1593,7 @@ extension AppDelegate {
             "unconfirmed": state.unconfirmedInputs, "badge": state.triggerBadge,
             "triggerProblems": triggerHealth.problems,
             "platform": state.activePlatformName ?? "", "shortcutRegistered": shortcutRegistered,
+            "inDock": NSApp.activationPolicy() == .regular,
             "trusted": AX.isTrusted, "devices": devices,
             "shortcut": ["keyCode": shortcut.keyCode, "modifiers": shortcut.modifiers],
             "singleKey": Settings.singleKey?.rawValue ?? "", "holdToTalk": Settings.holdToTalk,

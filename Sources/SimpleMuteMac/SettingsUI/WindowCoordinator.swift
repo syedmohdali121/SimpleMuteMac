@@ -19,6 +19,16 @@ final class WindowCoordinator: NSObject, NSWindowDelegate {
 
     var isWelcomeOpen: Bool { welcomeWindow != nil }
 
+    /// Puts the app in the Dock or takes it out, as `DockPolicy` says for now: at launch,
+    /// when a window closes, and when Show in Dock changes. Opening a window makes it a
+    /// Dock app itself (`present`).
+    func applyDockPolicy() {
+        let wanted: NSApplication.ActivationPolicy =
+            DockPolicy.wanted(showInDock: Settings.showInDock, windowOpen: hasOpenWindow) == .regular
+            ? .regular : .accessory
+        if NSApp.activationPolicy() != wanted { NSApp.setActivationPolicy(wanted) }
+    }
+
     private static let settingsWidth: CGFloat = 700
 
     // MARK: - Settings
@@ -227,8 +237,6 @@ final class WindowCoordinator: NSObject, NSWindowDelegate {
             paneObserver = nil
         }
         if window === welcomeWindow { welcomeWindow = nil }
-        if settingsWindow == nil && welcomeWindow == nil {
-            NSApp.setActivationPolicy(.accessory)
-        }
+        applyDockPolicy()
     }
 }

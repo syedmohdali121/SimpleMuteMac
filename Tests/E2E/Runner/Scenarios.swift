@@ -123,9 +123,26 @@ enum Scenarios {
         Scenario(name: "sleep-wake", summary: "sleep and wake notifications while muted", run: sleepWake),
         Scenario(name: "quit-restores", summary: "quit while muted in a call: the microphone is given back", run: quitRestores),
         Scenario(name: "crash-recovers", summary: "killed while muted: mid-call relaunch keeps the mute; after the call, gives it back", run: crashRecovers),
+        Scenario(name: "dock", summary: "Show in Dock: in the Dock with no window open while on, out of it when off", run: dock),
         Scenario(name: "logs", summary: "a log file per launch, old ones pruned, compact and verbose snapshots, a redacted diagnostics zip", run: logs),
         Scenario(name: "update", summary: "a signed update from a local feed: bad ones refused, never mid-call, rollback, relaunch as new", run: update),
     ]
+
+    /// Show in Dock, read both from the app and from the Dock itself through Accessibility.
+    /// The e2e copy opens no windows, so what is seen is the setting alone.
+    static func dock(_ c: Context) throws {
+        guard Keys.trusted else { throw Skip(reason: "this terminal needs Accessibility") }
+        let inDock = { (try? Hook.state().raw["inDock"] as? Bool) ?? nil }
+        let dockLists = { AXApp.dockLists("SimpleMuteMac") }
+        defer { _ = try? Hook.send(["do": "setShowInDock", "on": false]) }
+        c.expect(inDock() == false, "a menu bar app at the start, with no window open")
+        _ = try Hook.send(["do": "setShowInDock", "on": true])
+        c.expect(waitFor(3) { inDock() == true }, "Show in Dock on: not a Dock app")
+        c.expect(waitFor(5) { dockLists() }, "Show in Dock on: the Dock does not list SimpleMuteMac")
+        _ = try Hook.send(["do": "setShowInDock", "on": false])
+        c.expect(waitFor(3) { inDock() == false }, "Show in Dock off: still a Dock app")
+        c.expect(waitFor(5) { !dockLists() }, "Show in Dock off: the Dock still lists SimpleMuteMac")
+    }
 
     static func idleCPU(_ c: Context) throws {
         let pid = try c.state.pid

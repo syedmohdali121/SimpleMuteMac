@@ -75,6 +75,13 @@ enum Settings {
 
     static var syncedApps: Set<MeetingApp> { Set(MeetingApp.allCases.filter(syncs)) }
 
+    /// The app stays in the Dock while it runs, not only while one of its windows is open.
+    /// Off by default.
+    static var showInDock: Bool {
+        get { UserDefaults.standard.bool(forKey: "showInDock") }
+        set { UserDefaults.standard.set(newValue, forKey: "showInDock") }
+    }
+
     /// The first-run welcome has been shown, so it is not shown again on its own.
     static var welcomeSeen: Bool {
         get { UserDefaults.standard.bool(forKey: welcomeSeenKey) }

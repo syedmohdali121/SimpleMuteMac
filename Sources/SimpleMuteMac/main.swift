@@ -16,5 +16,7 @@ Log.write("===== SimpleMuteMac \(AppInfo.versionString) on macOS \(system), "
 let application = NSApplication.shared
 let delegate = AppDelegate()
 application.delegate = delegate
-application.setActivationPolicy(.accessory)
+// A menu bar app, unless Show in Dock is on: set before the run loop, so it never flashes
+// into the Dock and out again. WindowCoordinator keeps it right from then on.
+application.setActivationPolicy(Settings.showInDock ? .regular : .accessory)
 application.run()

@@ -24,6 +24,7 @@ final class SettingsModel: ObservableObject {
         var forceUnmute: () -> Void
         var showLog: () -> Void
         var setVerboseLogging: (Bool) -> Void
+        var setShowInDock: (Bool) -> Void
         /// Saves the diagnostics zip for a span of time.
         var report: (DiagnosticsWindow, @escaping (Result<Diagnostics.Report, Error>) -> Void) -> Void
         var requestAccessibility: () -> Void
@@ -68,6 +69,7 @@ final class SettingsModel: ObservableObject {
     @Published private(set) var singleKeyHold = false
     @Published private(set) var sound: Feedback.Pack?
     @Published private(set) var launchAtLogin = false
+    @Published private(set) var showInDock = false
     @Published private(set) var inputMonitoringAllowed = false
     @Published private(set) var accessibilityAllowed = false
     @Published private(set) var meetingApps: [SyncController.AppStatus] = []
@@ -103,6 +105,7 @@ final class SettingsModel: ObservableObject {
         set(\.singleKeyHold, Settings.singleKeyHold)
         set(\.sound, Settings.soundEnabled ? Settings.soundPack : nil)
         set(\.launchAtLogin, LaunchAtLogin.isEnabled)
+        set(\.showInDock, Settings.showInDock)
         set(\.inputMonitoringAllowed, SingleKeyMonitor.hasPermission)
         set(\.accessibilityAllowed, AX.isTrusted)
         set(\.meetingApps, status.meetingApps)
@@ -180,6 +183,11 @@ final class SettingsModel: ObservableObject {
 
     func previewSound() {
         actions.previewSound(sound ?? Settings.soundPack)
+    }
+
+    func setShowInDock(_ on: Bool) {
+        showInDock = on
+        actions.setShowInDock(on)
     }
 
     func setLaunchAtLogin(_ enabled: Bool) {

@@ -166,6 +166,17 @@ struct AXApp {
         @discardableResult func press() -> Bool { AXUIElementPerformAction(element, kAXPressAction as CFString) == .success }
     }
 
+    /// Whether the Dock shows a tile for `title`: its tiles are the children of its lists.
+    static func dockLists(_ title: String) -> Bool {
+        guard let dock = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.dock").first
+        else { return false }
+        let lists = (value(AXUIElementCreateApplication(dock.processIdentifier), kAXChildrenAttribute)
+                     as? [AXUIElement]) ?? []
+        return lists.contains { list in
+            ((value(list, kAXChildrenAttribute) as? [AXUIElement]) ?? []).contains { string($0, kAXTitleAttribute) == title }
+        }
+    }
+
     fileprivate static func value(_ element: AXUIElement, _ attribute: String) -> CFTypeRef? {
         var value: CFTypeRef?
         return AXUIElementCopyAttributeValue(element, attribute as CFString, &value) == .success ? value : nil
