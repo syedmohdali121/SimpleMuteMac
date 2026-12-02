@@ -12,8 +12,12 @@
 <meta property="og:url" content="https://syedmohdali121.github.io/SimpleMuteMac/">
 <meta property="og:title" content="SimpleMuteMac — Global microphone mute hotkey for macOS">
 <meta property="og:description" content="One shortcut mutes your mic from any app. Device-level, and keeps Teams, Zoom, WhatsApp and Google Meet in step. Free and open source.">
-<meta property="og:image" content="https://syedmohdali121.github.io/SimpleMuteMac/images/menu.png">
+<meta property="og:image" content="https://syedmohdali121.github.io/SimpleMuteMac/images/og.png">
+<meta property="og:image:width" content="2400">
+<meta property="og:image:height" content="1260">
+<meta property="og:image:alt" content="SimpleMuteMac: one shortcut to mute your mic from anywhere on macOS. Download for macOS.">
 <meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:image" content="https://syedmohdali121.github.io/SimpleMuteMac/images/og.png">
 
 <script type="application/ld+json">
 {
@@ -26,7 +30,7 @@
   "operatingSystem": "macOS 13.0 or later, Apple silicon",
   "url": "https://syedmohdali121.github.io/SimpleMuteMac/",
   "downloadUrl": "https://github.com/syedmohdali121/SimpleMuteMac/releases/latest",
-  "softwareVersion": "1.0.0",
+  "softwareVersion": "1.1.0",
   "license": "https://opensource.org/licenses/MIT",
   "isAccessibleForFree": true,
   "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
@@ -134,6 +138,16 @@ pre {
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace; margin: 0;
 }
 code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+.copyable { display: flex; gap: 10px; align-items: stretch; }
+.copyable pre { flex: 1; min-width: 0; }
+.copy {
+  flex: none; font: 600 .85rem/1 -apple-system, BlinkMacSystemFont, sans-serif; cursor: pointer;
+  color: var(--ink); background: var(--panel); border: 1px solid var(--line);
+  border-radius: var(--radius); padding: 0 16px; min-width: 76px;
+}
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.copy:hover { border-color: var(--accent); }
+.copy.done { color: var(--accent); }
 kbd {
   background: var(--panel); border: 1px solid var(--line); border-bottom-width: 2px;
   border-radius: 6px; padding: 1px 6px; font-size: .85em;
@@ -186,6 +200,7 @@ footer a { color: var(--muted); }
   <h2>Install</h2>
   <p>With <a href="https://brew.sh">Homebrew</a>, ready to open:</p>
   <pre><code>brew install --cask syedmohdali121/tap/simplemutemac</code></pre>
+  <p class="req" style="margin-top:8px">If macOS asks for your password because <em>git-credential-osxkeychain wants to use “github.com”</em>, click <strong>Deny</strong>: the install carries on. Homebrew checks with GitHub whether any non-Homebrew tap is private, and needs no password for a public one.</p>
   <p style="margin-top:14px">Or download the <code>.dmg</code> from the <a href="https://github.com/syedmohdali121/SimpleMuteMac/releases/latest">latest release</a>, open it, and drag <strong>SimpleMuteMac</strong> into Applications. Then clear the quarantine flag once:</p>
   <pre><code>xattr -cr /Applications/SimpleMuteMac.app</code></pre>
   <p style="margin-top:14px" class="req">SimpleMuteMac is signed with its own certificate rather than with a paid Apple Developer ID, so macOS blocks the first launch until you do this. Rather not touch Terminal? Open SimpleMuteMac, let it be blocked, then go to <strong>System Settings &rsaquo; Privacy &amp; Security</strong> and click <strong>Open Anyway</strong>.</p>
@@ -269,5 +284,50 @@ footer a { color: var(--muted); }
   <p>SimpleMuteMac is <a href="https://github.com/syedmohdali121/SimpleMuteMac">open source</a> under the <a href="https://github.com/syedmohdali121/SimpleMuteMac/blob/main/LICENSE">MIT licence</a>, by <a href="https://github.com/syedmohdali121">Syed Mohammad Ali</a>, based on <a href="https://github.com/TuanBT/MacMute">MacMute</a> by TuanBT. <a href="privacy.html">Privacy</a></p>
 </footer>
 
+<script>
+// A Copy button beside each command. The page works without it; it only saves selecting
+// the text. The result is also announced, for screen readers.
+const status = document.createElement("p");
+status.className = "sr-only";
+status.setAttribute("role", "status");
+document.body.append(status);
+for (const pre of document.querySelectorAll("pre")) {
+  const box = document.createElement("div");
+  box.className = "copyable";
+  pre.replaceWith(box);
+  box.append(pre);
+  const command = pre.innerText.trim();
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "copy";
+  button.textContent = "Copy";
+  button.setAttribute("aria-label", `Copy: ${command}`);
+  let reset = null;
+  let attempt = 0;
+  button.addEventListener("click", async () => {
+    const mine = ++attempt;
+    clearTimeout(reset);
+    let ok = true;
+    try {
+      await navigator.clipboard.writeText(command);
+    } catch {
+      ok = false;
+    }
+    if (mine !== attempt) return; // a newer click decides what is shown
+    button.textContent = ok ? "Copied" : "Select it";
+    button.classList.toggle("done", ok);
+    // The announcement is shared by every button: this one is only cleared if no other
+    // button has said something since.
+    const said = ok ? `Copied: ${command}` : `Could not copy ${command}: select it and copy it.`;
+    status.textContent = said;
+    reset = setTimeout(() => {
+      button.textContent = "Copy";
+      button.classList.remove("done");
+      if (status.textContent === said) status.textContent = "";
+    }, 1800);
+  });
+  box.append(button);
+}
+</script>
 </body>
 </html>

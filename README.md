@@ -125,6 +125,11 @@ and clears the quarantine flag for you; the update-key signature is checked by t
 updater, not by Homebrew. Remove it with `brew uninstall --cask simplemutemac`, adding
 `--zap` to remove its settings and logs too.
 
+If macOS asks for your password because *git-credential-osxkeychain wants to use
+"github.com" in your keychain*, click **Deny**: the install carries on. Homebrew asks that
+of every tap outside its own, to check with GitHub whether the tap is private; it needs no
+password for a public one.
+
 **Or download it:**
 
 1. Download the `.dmg` from the [latest release](https://github.com/syedmohdali121/SimpleMuteMac/releases/latest)
