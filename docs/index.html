@@ -153,6 +153,11 @@ p { margin: 0 0 14px; }
 figure { margin: 0; }
 figure img { display: block; margin: 0 auto; max-width: 100%; height: auto; }
 figcaption { color: var(--muted); font-size: .86rem; text-align: center; margin-top: 10px; }
+.shots { display: flex; flex-wrap: wrap; justify-content: center; gap: 26px 30px; margin-top: 30px; }
+.shots figure { flex: 0 1 340px; display: flex; flex-direction: column; align-items: center; }
+.shots figure a { display: flex; align-items: center; justify-content: center; height: 340px; }
+.shots figure img { max-height: 340px; max-width: 100%; width: auto; }
+@media (max-width: 600px) { .shots figure a { height: auto; } }
 
 .faq p { color: var(--muted); }
 footer { border-top: 1px solid var(--line); padding: 28px 0 60px; color: var(--muted); font-size: .9rem; text-align: center; }
@@ -208,11 +213,33 @@ footer a { color: var(--muted); }
 </section>
 
 <section>
+  <h2>See it</h2>
   <figure>
-    <img src="images/menu.png" alt="The SimpleMuteMac menu while muted: status, meeting sync, Unmute with its shortcut, Sound, Launch at Login, Settings" width="460">
-    <img src="images/settings.png" alt="SimpleMuteMac Settings, General pane: the mute shortcut, single key, Hold to Talk and Launch at Login" width="560" style="margin-top:18px">
-    <figcaption>The menu, and Settings. The icon only shows while a microphone is in use or muted.</figcaption>
+    <img src="images/icon-states.png" alt="The menu bar icon's four states: a green mic while an app is listening, a red crossed mic when muted, an amber crossed mic when a microphone in use can't confirm it is silent, and a monochrome crossed mic when muted with nothing listening" width="600">
+    <figcaption>The menu bar icon. It shows while a microphone is in use, while you are muted, or with a warning or an update; otherwise it stays out of the way.</figcaption>
   </figure>
+  <div class="shots">
+    <figure>
+      <a href="images/menu.png"><img src="images/menu.png" alt="The SimpleMuteMac menu while muted in a Zoom meeting: Muted, In a Zoom meeting · in sync, Unmute with its shortcut, Sound, Launch at Login, Settings" width="443"></a>
+      <figcaption>The menu, muted in a Zoom meeting that shows muted too.</figcaption>
+    </figure>
+    <figure>
+      <a href="images/welcome.png"><img src="images/welcome.png" alt="The welcome window: the mute shortcut, an optional single key, Launch at Login, and meeting app sync with Accessibility allowed" width="500"></a>
+      <figcaption>First run: the shortcut, a single key, Launch at Login, meeting sync.</figcaption>
+    </figure>
+    <figure>
+      <a href="images/settings.png"><img src="images/settings.png" alt="SimpleMuteMac Settings, General pane: the mute shortcut, single key, Hold to Talk and Launch at Login" width="600"></a>
+      <figcaption>Settings › General: the shortcut, a single key, Hold to Talk.</figcaption>
+    </figure>
+    <figure>
+      <a href="images/meeting-apps.png"><img src="images/meeting-apps.png" alt="Settings › Meeting Apps: switches for Teams, Zoom (in a meeting · in sync) and WhatsApp, and under Browser, Web meetings and the browser extension, connected to Microsoft Edge" width="600"></a>
+      <figcaption>Settings › Meeting Apps: Teams, Zoom, WhatsApp and web meetings.</figcaption>
+    </figure>
+    <figure>
+      <a href="images/troubleshooting.png"><img src="images/troubleshooting.png" alt="Settings › Troubleshooting: Force Unmute All, Report a problem with a span and Save Zip, Verbose logging, and the log folder" width="600"></a>
+      <figcaption>Settings › Troubleshooting: Force Unmute All, and a diagnostics zip to report a problem.</figcaption>
+    </figure>
+  </div>
 </section>
 
 <section class="faq">

@@ -20,7 +20,7 @@ Press <kbd>⌃</kbd><kbd>⌥</kbd><kbd>⌘</kbd><kbd>M</kbd> from any app and yo
 find the right window first.
 
 <p align="center">
-  <img src="docs/images/menu.png" width="420" alt="The SimpleMuteMac menu while muted: status, meeting sync, Unmute with its shortcut, Sound, Launch at Login, Settings">
+  <img src="docs/images/menu.png" width="330" alt="The SimpleMuteMac menu while muted in a Zoom meeting: Muted, In a Zoom meeting · in sync, Unmute with its shortcut, Sound, Launch at Login, Settings">
   &nbsp;
   <img src="docs/images/settings.png" width="380" alt="SimpleMuteMac Settings, General pane: the mute shortcut, single key, Hold to Talk and Launch at Login">
 </p>
@@ -155,12 +155,17 @@ updater, not by Homebrew. Remove it with `brew uninstall --cask simplemutemac`, 
 
 ## Menu bar icon
 
-The icon appears only while an app is using your microphone (recording from it, not just
-playing through a headset), and shows its real state:
+The icon appears while an app is using your microphone (recording from it, not just
+playing through a headset), while you are muted, or to show a warning or an update, and
+shows the microphone's real state:
+
+<p align="center">
+  <img src="docs/images/icon-states.png" width="600" alt="The menu bar icon's four states: a green mic while an app is listening, a red crossed mic when muted, an amber crossed mic when a microphone in use can't confirm it is silent, and a monochrome crossed mic when muted with nothing listening">
+</p>
 
 | Icon | Meaning |
 |---|---|
-| *(no icon)* | Nothing is listening |
+| *(no icon)* | Nothing is listening, you are not muted, and there is no warning or update to show |
 | Green mic | An app has your microphone open |
 | Red crossed mic | Muted, and every microphone in use confirms it is silent |
 | Amber crossed mic | Muted, but a microphone in use does not confirm it: it ignores the mute (some virtual devices do), or its mute cannot be read. The menu names it: "Muted, 1 input not confirmed: …" |
@@ -172,6 +177,10 @@ Launchpad or Finder. Launching it by hand opens Settings too; launching at login
 The first time you open it by hand, a short **welcome** comes up instead: the shortcut,
 an optional single key, Launch at Login, and meeting app sync. Show it again from
 **Settings › General › Welcome › Show Again**.
+
+<p align="center">
+  <img src="docs/images/welcome.png" width="380" alt="The welcome window: the mute shortcut, an optional single key, Launch at Login, and meeting app sync with Accessibility allowed">
+</p>
 
 Click the icon. The menu holds the mute itself and the two things worth changing between
 calls; everything set once and then left alone lives in **Settings…**
@@ -200,6 +209,10 @@ the menu bar icon is hidden. ⓘ buttons explain the less obvious settings.
 | **Permissions** | Whether Input Monitoring and Accessibility are allowed. **Open…** takes you to Input Monitoring in System Settings; **Allow…** asks for Accessibility, or opens its System Settings page if macOS has asked once already |
 | **Troubleshooting** | **Force Unmute All** clears the mute on every input device, whatever put it there, sets any input level left at zero back to full, and asks Teams to unmute — the escape hatch for a microphone that is silent with nothing in macOS to explain it. **Report a problem**: choose a span (last hour, today, the last 3 days or everything kept) and click **Save Zip**, then **Show Zip** and **Open Issue…** to attach it to a new GitHub issue. **Verbose logging** lists every device after each change, for reproducing a problem, and switches itself off after a day. **Log files › Show in Finder** reveals the logs: one file per launch, each kept for a week after it was last written, 20 MB at most together |
 | **About** | Version, **Check Now** for updates, with **Install and Relaunch** and the release notes once one is downloaded, and **Automatically check for updates** (on). Links to the source code, changelog and license |
+
+<p align="center">
+  <img src="docs/images/meeting-apps.png" width="380" alt="Settings › Meeting Apps: switches for Teams, Zoom (in a meeting · in sync) and WhatsApp, and under Browser, Web meetings and the browser extension, connected to Microsoft Edge">
+</p>
 
 ## FAQ
 
@@ -456,6 +469,10 @@ works, it plays the error tone and shows a warning, so the icon never claims a m
 that is gone.
 
 ### I was heard while muted — how do I report it?
+
+<p align="center">
+  <img src="docs/images/troubleshooting.png" width="380" alt="Settings › Troubleshooting: Force Unmute All, Report a problem with a span and Save Zip, Verbose logging, and the log folder">
+</p>
 
 Open **Settings › Troubleshooting**, choose a span under **Report a problem** that covers when
 it happened, and click **Save Zip**. SimpleMuteMac saves `SimpleMuteMac-diagnostics-….zip` in
