@@ -326,7 +326,7 @@ struct GeneralPane: View {
                 }
                 SettingRow(title: "Show in Dock",
                            caption: "Keeps SimpleMuteMac in the Dock while it runs.",
-                           info: "Off, it is in the Dock only while Settings is open. On, its icon stays "
+                           info: "Off, it is in the Dock only while Settings or the welcome is open. On, its icon stays "
                                + "there with the others; click it to open Settings. macOS adds an app "
                                + "to the Dock's recent apps only once it quits, and SimpleMuteMac keeps "
                                + "running in the menu bar, so this is the way to keep it in the Dock.") {

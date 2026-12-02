@@ -203,7 +203,7 @@ the menu bar icon is hidden. ⓘ buttons explain the less obvious settings.
 
 | Pane | What is there |
 |---|---|
-| **General** | **Mute shortcut**: click **Change…**, then press any key combination, with a live modifier preview; Esc cancels; **Reset** goes back to ⌃⌥⌘M, or tries it again if it could not be registered. ⌘W and ⌘Q cannot be bound. A red line says so if the shortcut could not be registered. **Single key**: None, Right Option or Right Command, tapped alone to mute or unmute; a row appears if it needs Input Monitoring. **Hold to Talk**: tap to toggle; hold to change the mic only while the key is down, for the shortcut and, separately, the single key. The single key is off by default: a modifier held while deciding on a shortcut would otherwise open a muted mic after 0.4 s. Also **Launch at Login**, **Show in Dock** (off: in the Dock only while Settings is open; on: there the whole time it runs), and **Welcome › Show Again** |
+| **General** | **Mute shortcut**: click **Change…**, then press any key combination, with a live modifier preview; Esc cancels; **Reset** goes back to ⌃⌥⌘M, or tries it again if it could not be registered. ⌘W and ⌘Q cannot be bound. A red line says so if the shortcut could not be registered. **Single key**: None, Right Option or Right Command, tapped alone to mute or unmute; a row appears if it needs Input Monitoring. **Hold to Talk**: tap to toggle; hold to change the mic only while the key is down, for the shortcut and, separately, the single key. The single key is off by default: a modifier held while deciding on a shortcut would otherwise open a muted mic after 0.4 s. Also **Launch at Login**, **Show in Dock** (off: in the Dock only while Settings or the welcome is open; on: there the whole time it runs), and **Welcome › Show Again** |
 | **Meeting Apps** | A switch each for **Teams**, **Zoom** and **WhatsApp**, all on, with whether each is running or in a meeting. Under **Browser**, a **Web meetings** switch (on) for Google Meet and the other supported sites, and the **Browser extension**: whether it is connected, and **Install…** to add it |
 | **Sound** | The feedback sound (Off, Click, Soft, Marimba, Chime); **Play** previews it |
 | **Permissions** | Whether Input Monitoring and Accessibility are allowed. **Open…** takes you to Input Monitoring in System Settings; **Allow…** asks for Accessibility, or opens its System Settings page if macOS has asked once already |
@@ -302,8 +302,9 @@ and there only looks for the meeting's microphone and leave buttons.
 ### Can SimpleMuteMac stay in the Dock?
 
 Yes: turn on **Settings › General › Show in Dock**, and its icon stays in the Dock for as long
-as it runs; click it to open Settings. Off (the default), it joins the Dock only while
-Settings is open, and lives in the menu bar otherwise. It cannot linger among the Dock's
+as it runs; click it to open Settings (or bring back the welcome, if that is open). Off
+(the default), it joins the Dock only while Settings or the welcome is open, and lives in
+the menu bar otherwise. It cannot linger among the Dock's
 recent apps the way an app you quit does: macOS adds an app there only when it quits, and
 SimpleMuteMac keeps running.
 

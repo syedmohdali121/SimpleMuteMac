@@ -1593,7 +1593,7 @@ extension AppDelegate {
             "unconfirmed": state.unconfirmedInputs, "badge": state.triggerBadge,
             "triggerProblems": triggerHealth.problems,
             "platform": state.activePlatformName ?? "", "shortcutRegistered": shortcutRegistered,
-            "inDock": NSApp.activationPolicy() == .regular,
+            "inDock": NSApp.activationPolicy() == .regular, "showInDock": Settings.showInDock,
             "trusted": AX.isTrusted, "devices": devices,
             "shortcut": ["keyCode": shortcut.keyCode, "modifiers": shortcut.modifiers],
             "singleKey": Settings.singleKey?.rawValue ?? "", "holdToTalk": Settings.holdToTalk,

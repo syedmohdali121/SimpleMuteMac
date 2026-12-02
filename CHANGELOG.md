@@ -16,7 +16,7 @@ TuanBT; its earlier history is in that repository.
 ### Added
 - **Show in Dock** in Settings › General: SimpleMuteMac's icon stays in the Dock for as long
   as it runs, and clicking it opens Settings. Off by default, as before: in the Dock only
-  while Settings is open.
+  while Settings or the welcome is open.
 
 ## [1.1.0] - 2026-12-02
 

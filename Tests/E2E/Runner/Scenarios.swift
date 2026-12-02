@@ -134,8 +134,17 @@ enum Scenarios {
         guard Keys.trusted else { throw Skip(reason: "this terminal needs Accessibility") }
         let inDock = { (try? Hook.state().raw["inDock"] as? Bool) ?? nil }
         let dockLists = { AXApp.dockLists("SimpleMuteMac") }
-        defer { _ = try? Hook.send(["do": "setShowInDock", "on": false]) }
-        c.expect(inDock() == false, "a menu bar app at the start, with no window open")
+        // The e2e copy shares the everyday app's settings: whatever was chosen there is
+        // put back afterwards.
+        let chosen = (try Hook.state().raw["showInDock"] as? Bool) ?? false
+        defer { _ = try? Hook.send(["do": "setShowInDock", "on": chosen]) }
+        _ = try Hook.send(["do": "setShowInDock", "on": false])
+        c.expect(waitFor(3) { inDock() == false }, "a menu bar app with Show in Dock off and no window open")
+        // A tile already there (kept in the Dock, or the everyday copy) would answer for
+        // this one.
+        guard waitFor(3, { !dockLists() }) else {
+            throw Skip(reason: "the Dock already shows a SimpleMuteMac tile (kept in the Dock?)")
+        }
         _ = try Hook.send(["do": "setShowInDock", "on": true])
         c.expect(waitFor(3) { inDock() == true }, "Show in Dock on: not a Dock app")
         c.expect(waitFor(5) { dockLists() }, "Show in Dock on: the Dock does not list SimpleMuteMac")
