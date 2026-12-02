@@ -37,6 +37,12 @@ failure, and reported as no longer reproducing once it is fixed.
 - **Google Meet** (`Tests/E2E/meet`): Playwright's own Chromium, headless, with the extension
   loaded and a stand-in Meet page served at `meet.google.com` (`fixture/meet.html`, built
   from what was measured on the real Meet). The real Meet stays on the manual checklist.
+- **A site that stops recording while muted** (`Tests/E2E/meet`, `scaler.e2e.js`): the
+  same, with a stand-in class page (`fixture/scaler.html`, built from a live class). The
+  site stops recording while muted, so
+  the page tells the runner when it would record (`@capture on|off`) and the runner records
+  or stops, so the app sees a muted class as the real one looks: nothing recording. Checks
+  that the call, the mute and the icon hold through that, and end when the class is left.
 - **Zoom and Teams** start a solo meeting through Accessibility, camera off, then end it,
   and quit the app if the test started it. They are skipped, not failed, when the app is
   not installed or not signed in.
@@ -75,4 +81,4 @@ Playwright and its browser are for these tests only; nothing here ships with the
 ## Still checked by hand
 
 Before a release: a real call in Teams, Zoom and WhatsApp; AirPods connected mid-call; a
-real sleep and wake while muted; the real Google Meet; how the icons look.
+real sleep and wake while muted; the real web meetings; how the icons look.

@@ -1,6 +1,6 @@
 const problems = {
   appNotRunning: "SimpleMuteMac is not running.",
-  notRegistered: "Not set up: open SimpleMuteMac › Settings › Meeting Apps and turn on Google Meet.",
+  notRegistered: "Not set up: open SimpleMuteMac › Settings › Meeting Apps and turn on Web meetings.",
   protocol: "This extension and SimpleMuteMac are different versions: update both.",
 };
 
@@ -20,6 +20,6 @@ chrome.runtime.sendMessage({ type: "status" }, (status) => {
   }
   const meetings = status.meetings ?? [];
   meeting.textContent = meetings.length === 0
-    ? "No Google Meet meeting."
-    : meetings.map((m) => `Google Meet: ${m.muted ? "muted" : "live"}${m.confirmed ? "" : " (tab in the background)"}`).join("\n");
+    ? "No meeting open."
+    : meetings.map((m) => `${m.site ?? "Google Meet"}: ${m.muted ? "muted" : "live"}${m.confirmed ? "" : " (tab in the background)"}`).join("\n");
 });

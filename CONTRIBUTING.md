@@ -35,7 +35,7 @@ CI runs those three on every pull request.
 
 **End-to-end tests.** `./e2e.sh` runs the app for real on your Mac: real key presses,
 audio actually recorded from the microphone, solo Zoom and Teams meetings when those are
-installed and signed in, and Google Meet in Playwright's Chromium. It won't start while a
+installed and signed in, and web meetings (Google Meet and another site) in Playwright's Chromium. It won't start while a
 microphone is in use. It quits any running SimpleMuteMac, and afterwards reopens
 `dist/SimpleMuteMac.app` if there is one, so run `./build.sh` first (or reopen your copy
 yourself). Permissions:
@@ -59,9 +59,9 @@ identity once to avoid that (it never leaves your Mac):
 | `Sources/SimpleMuteCore` | The decisions: the mute engine, meeting sync coordination, shortcut rules, update checks. No CoreAudio or AppKit, so it is unit-tested. |
 | `Sources/SimpleMuteMac` | The app: CoreAudio devices (`AudioController`), menu bar and Settings, meeting app adapters (`Sync/`), the updater, logging and diagnostics. |
 | `Sources/SimpleMuteBridge` | The native messaging host that relays the browser extension to the app. |
-| `browser-extension/` | The Google Meet extension (Manifest V3). See its [README](browser-extension/README.md). |
+| `browser-extension/` | The web meetings extension (Manifest V3): one entry per site in `lib/sites.js`. See its [README](browser-extension/README.md). |
 | `Tests/SimpleMuteCoreTests` | Unit tests. |
-| `Tests/E2E` | The end-to-end harness and the Meet stand-in page. |
+| `Tests/E2E` | The end-to-end harness and the stand-in meeting pages. |
 | `ReleaseUtils/` | Packaging and release signing. |
 
 Logic that can be tested without a device belongs in `SimpleMuteCore`, with tests.

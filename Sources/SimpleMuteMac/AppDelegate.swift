@@ -10,7 +10,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let audio = AudioController()
     /// The browser extension's way in.
     private let bridge = BrowserBridge()
-    /// Google Meet, through the extension.
+    /// Web meetings (Google Meet, Scaler, …), through the extension.
     private lazy var meet = BrowserSyncAdapter(bridge: bridge)
     /// The meeting apps whose own mute follows the microphone, and back.
     private lazy var sync = SyncController(
@@ -577,6 +577,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         sync.callStarted()
     }
 
+    /// A web meeting on a site that lets go of the microphone while muted (Scaler) is going
+    /// on. Nothing may be capturing, yet the call is not over: ending it would clear the
+    /// mute and hide the icon in the middle of a class.
+    private var callHeld: Bool { Settings.syncs(.meet) && meet.holdsCall }
+
+    /// Such a meeting started or ended. Joining one muted opens no microphone, so the call
+    /// starts here, from the tab's own state; leaving it ends the call once nothing captures.
+    private func callHoldChanged() {
+        if callHeld {
+            // An end already counting down is called off.
+            releaseToken += 1
+            if !sync.inCall {
+                Log.write("call started by a web meeting, with the microphone idle")
+                callBegan = ProcessInfo.processInfo.systemUptime
+                sync.callStarted()
+            }
+        } else if sync.inCall, !audio.isInputActive {
+            scheduleCallEnd()
+        }
+        render()
+    }
+
     /// Moves the microphone to where Teams is, which is the side other participants see.
     ///
     /// Teams used to be believed once per call, when it started, and pushed at
@@ -706,6 +728,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self?.windows.model.refresh()
             self?.render()
         }
+        meet.onHoldChange = { [weak self] in self?.callHoldChanged() }
         bridge.start()
     }
 
@@ -730,6 +753,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func armCallEnd(token: Int, clear: Int, after delay: TimeInterval) {
         DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
             guard let self, token == self.releaseToken else { return }
+            // Asked again when the web meeting ends (`callHoldChanged`).
+            guard !self.callHeld else { return Log.write("microphone idle, but a web meeting holds the call") }
             // The HAL is asked again: capture resuming may still be queued behind this.
             switch self.audio.recheckInputActivity() {
             case true?:
@@ -898,8 +923,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // mute as the microphone.
         let meeting = sync.coordinator.inMeeting
         return MuteIndicatorState(
-            isMicActive: audio.isInputActive, isMuted: muted,
-            activePlatformName: meeting.isEmpty ? nil : meeting.map(\.displayName).joined(separator: ", "),
+            isMicActive: audio.isInputActive || (callHeld && sync.inCall), isMuted: muted,
+            activePlatformName: meeting.isEmpty ? nil : meeting.map(sessionName).joined(separator: ", "),
             isSynced: !meeting.isEmpty && meeting.allSatisfy { sync.coordinator.seen[$0] == muted },
             unconfirmedInputs: audio.isMuted && audio.isInputActive ? audio.unconfirmedInputs : [],
             triggerBadge: triggerAlert.badge, updateBadge: updater.badge)
@@ -912,6 +937,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         windows.model.refresh()
     }
 
+    /// What the menu calls a meeting app's session: for web meetings, the site's name.
+    private func sessionName(_ app: MeetingApp) -> String {
+        app == .meet ? (meet.currentSite ?? "web") : app.displayName
+    }
+
     /// One line on the meeting apps: which is in a meeting, which are synced, or what
     /// is missing.
     private var meetingStatusText: String {
@@ -919,10 +949,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let status = sync.status
         let meeting = status.filter { $0.enabled && $0.inMeeting && $0.keptInStep }
         if !meeting.isEmpty {
-            let names = meeting.map(\.app.displayName).joined(separator: " and ")
+            let names = meeting.map { sessionName($0.app) }.joined(separator: " and ")
             let noun = meeting.allSatisfy { $0.app.sessionNoun == "call" } ? "call" : "meeting"
             if let off = meeting.first(where: { $0.agrees == false }) {
-                return "In a \(names) \(noun) · \(off.app.displayName) shows "
+                return "In a \(names) \(noun) · \(sessionName(off.app)) shows "
                     + (off.shows == true ? "muted" : "live")
             }
             return "In a \(names) \(noun)" + (meeting.allSatisfy { $0.agrees == true } ? " · in sync" : "")
@@ -1136,6 +1166,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             setSync: { [weak self] app, on in
                 Settings.setSyncs(app, on)
                 self?.sync.setEnabled(app, on)
+                if app == .meet { self?.callHoldChanged() }
                 if app.isBrowser {
                     if on {
                         NativeHostInstaller.install()

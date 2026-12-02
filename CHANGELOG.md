@@ -11,6 +11,21 @@ TuanBT; its earlier history is in that repository.
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-02
+
+### Added
+- A second web meeting site is kept in step through the browser extension, like Google
+  Meet: the shortcut mutes or unmutes the site's own microphone button, and a click on it
+  mutes or unmutes the microphone.
+- Sites that stop using the microphone while muted: a meeting on one keeps the call going
+  on its own. The icon and the mute stay, joining muted starts the call, and leaving ends
+  it.
+
+### Changed
+- Google Meet sync is now **Web meetings** in Settings, one switch for every supported site.
+  The extension keeps a table of sites, so more can be added the same way. The menu names
+  the site.
+
 ## [1.0.3] - 2026-12-02
 
 ### Added

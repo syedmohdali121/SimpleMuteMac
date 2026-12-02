@@ -1,8 +1,10 @@
 // node --test browser-extension/tests/*.test.js
 const test = require("node:test");
 const assert = require("node:assert/strict");
-require("../lib/meet-logic.js");
-const { pickMic, createController, VERIFY_MS, MAX_CLICKS, RECONCILE_MS, OWN_CLICK_MS } = globalThis.SimpleMuteMeet;
+require("../lib/mute-logic.js");
+require("../lib/sites.js");
+const { createController, VERIFY_MS, MAX_CLICKS, RECONCILE_MS, OWN_CLICK_MS } = globalThis.SimpleMuteWeb;
+const { pickMic } = globalThis.SimpleMuteSites;
 
 // A Meet page. `real` is Meet's mute, `shown` what its button says. A click flips `real`
 // (unless Meet ignores it); while visible Meet repaints at once, or only on paint() when

@@ -1,13 +1,13 @@
 # SimpleMuteMac browser extension
 
-Keeps Google Meet's own microphone button in step with
+Keeps the microphone button of a web meeting (Google Meet and others) in step with
 [SimpleMuteMac](../README.md), the macOS microphone mute app. A Manifest V3 extension for
 Chromium browsers: tested in Microsoft Edge; Chrome, Brave and Arc use the same code.
 
 ## How it talks to the app
 
 ```
-Meet tab (content/meet.js) ⇄ service worker (background.js)
+Meeting tab (content/page.js) ⇄ service worker (background.js)
   ⇄ native messaging ⇄ SimpleMuteBridge (in the app bundle) ⇄ Unix socket ⇄ SimpleMuteMac
 ```
 
@@ -17,7 +17,8 @@ Meet tab (content/meet.js) ⇄ service worker (background.js)
   for byte, to the running app over a socket only this user can open; the app accepts
   only that relay.
 - **Permissions:** `nativeMessaging`; `alarms`, to retry after the worker has gone idle
-  with the app not running; and a content script on `https://meet.google.com/*`. No host
+  with the app not running; and a content script on `https://meet.google.com/*` and
+  `https://www.scaler.com/*` (there it acts only on a live class page). No host
   permissions elsewhere, no storage, no network requests.
 - **Who can talk to whom:** the browser starts the relay only for the IDs in the host
   manifest. The relay refuses any other origin, and talks only to a socket owned by the
@@ -25,7 +26,8 @@ Meet tab (content/meet.js) ⇄ service worker (background.js)
   (checked through the connection's audit token), and only once it has named an allowed
   origin. Out of scope: other programs running as the same user. They can start the relay
   themselves, but they could equally mute or unmute the device through CoreAudio.
-- **The Meet page itself is not trusted.** Page scripts, and any other extension allowed
+- **The meeting page itself is not trusted.** Said here for Meet; the same holds on every
+  site, with its own button and, where it has one, its own mute key. Page scripts, and any other extension allowed
   on `meet.google.com`, can click or edit Meet's button. A change to live therefore counts
   as the user's only after a real gesture on the microphone made while Meet showed muted:
   a trusted click (`event.isTrusted`, which scripts cannot set) on Meet's visible
@@ -43,21 +45,37 @@ Meet tab (content/meet.js) ⇄ service worker (background.js)
   for the device).
 - **Protocol** (JSON, version 2; parsed strictly in `SimpleMuteCore/BridgeProtocol.swift`;
   an extension speaking another version is shown in Settings as needing a reload):
-  - extension → app: `hello`; `state` (a tab's mute, with its join time and the serial of
-    the last command it was given: `first`, `inApp`, `command` or `seen`); `snapshot`
+  - extension → app: `hello`; `state` (a tab's mute, with its join time, the serial of
+    the last command it was given, and, from 1.1.0, its `site` and `releasesMic`: `first`,
+    `inApp`, `command` or `seen`); `snapshot`
     (every tab, sent before any single tab's update after connecting); `left`; `bye`;
     `ack` (by request id); `checked`;
   - app → extension: `hello`, `setMute` (with its own request id and the app's serial),
     `cancel`, `check`.
 
-## How it handles Meet
+## Sites
 
-`lib/meet-logic.js` holds every decision, free of the DOM, and is tested with Node.
-`content/meet.js` only reads and clicks the page.
+`lib/sites.js` has one entry per site: its hosts, how to find and read its microphone
+button, what counts as being in a meeting, its own mute key if any, and whether it lets go
+of the microphone while muted. `content/page.js` picks the entry for the page and does the
+rest the same way everywhere.
 
-- The microphone is the `button[data-is-muted]` labelled as the microphone, else the
-  first one (the camera's has the attribute too). A meeting is a page with a *Leave call*
-  button; the pre-join screen has none.
+- **Google Meet:** the microphone is the `button[data-is-muted]` labelled as the
+  microphone, else the first one (the camera's has the attribute too). A meeting is a page
+  with a *Leave call* button; the pre-join screen has none. ⌘D is its mute key.
+- **The others:** described in their entries. A site that stops recording while muted sets
+  `releasesMic`; its states carry it, and the app keeps the call going while such a tab is
+  in its meeting.
+
+**Adding a site:** an entry in `lib/sites.js`, its host in `manifest.json`, cases in
+`tests/sites.test.js`, a stand-in page and script under `Tests/E2E/meet`, and the docs. A
+new host is a new permission, so the store copy goes through review again.
+
+## How it handles a meeting
+
+`lib/mute-logic.js` holds every decision, free of the DOM, and is tested with Node.
+`content/page.js` only reads and clicks the page. Worked out on Meet, as below; the same
+rules apply to every site.
 - **Commands are never a blind toggle.** The script reads Meet's button, clicks only if it
   shows otherwise, and reads it back. If Meet still shows otherwise, it clicks again, up to
   three times, then gives up. A click stays accounted for until Meet shows it, even after
@@ -78,7 +96,7 @@ node --test browser-extension/tests/*.test.js
 
 Load the folder unpacked (Extensions › Developer mode › Load unpacked). The `key` in
 `manifest.json` pins its ID to `geghhhjeichbmidiecodcecehlgndcbp`, which is the ID the app
-allows. Reload the extension after changing it, then reload any Meet tab: Chromium does not
+allows. Reload the extension after changing it, then reload any meeting tab: Chromium does not
 add a reloaded extension's content script to pages already open. The app bundles a copy of
 this folder, with `version_name` stamped to the app's build, and keeps it at
 `~/Library/Application Support/SimpleMuteMac/BrowserExtension`. Settings says when a

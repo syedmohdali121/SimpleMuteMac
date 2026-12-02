@@ -8,7 +8,7 @@ public enum MeetingApp: String, CaseIterable, Codable, Sendable {
         case .teams: return "Teams"
         case .zoom: return "Zoom"
         case .whatsapp: return "WhatsApp"
-        case .meet: return "Google Meet"
+        case .meet: return "Web meetings"
         }
     }
 
@@ -17,7 +17,7 @@ public enum MeetingApp: String, CaseIterable, Codable, Sendable {
     public var sessionNoun: String { self == .whatsapp ? "call" : "meeting" }
 
     /// Whether the app showing live says anything about a microphone muted by something
-    /// else. WhatsApp and Google Meet neither write their mute into the device nor react to
+    /// else. WhatsApp and web meetings (Google Meet, Scaler) neither write their mute into the device nor react to
     /// the device's, so they show live whatever happened to the device.
     public var vouchesForDevice: Bool {
         switch self {

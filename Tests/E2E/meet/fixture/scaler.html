@@ -1,0 +1,41 @@
+<!doctype html>
+<!-- A stand-in for a Scaler live class: only what the extension reads, as captured in Edge on
+     2026-12-02. The microphone is an icon-only link whose data-cy names what a click does
+     ("meetings-mute-audio-button" while live); a class has its end-call link. Like Scaler,
+     it stops recording while muted: window.smmCapture, which the e2e script provides, is
+     told when recording would start or stop. ?muted joins muted. -->
+<html><head><title>Live | Scaler fixture | Scaler Academy</title>
+<style>a { display: inline-block; width: 56px; height: 56px; margin: 8px; background: #333; }</style></head>
+<body>
+<div class="control-panel__actions" id="controls">
+  <a id="mic" class="tappable btn btn-icon m-btn control-panel__action btn-large"><i></i></a>
+  <a id="cam" class="tappable btn btn-icon m-btn control-panel__action btn-large m-btn--default"
+     data-cy="meetings-camera-close-button"><i class="icon-camera"></i></a>
+  <a id="leave" class="tappable btn btn-icon m-btn dropdown__title btn-large btn-danger"
+     data-cy="meetings-end-call-button"><i class="icon-call-end"></i></a>
+</div>
+<script>
+  const mic = document.getElementById("mic");
+  const isMuted = () => mic.dataset.cy === "meetings-unmute-audio-button";
+  function show(muted) {
+    mic.dataset.cy = muted ? "meetings-unmute-audio-button" : "meetings-mute-audio-button";
+    mic.classList.toggle("btn-danger", muted);
+    mic.classList.toggle("audio-indicator", !muted);
+    mic.classList.toggle("m-btn--default", !muted);
+    mic.firstElementChild.className = muted ? "icon-mic-off" : "icon-mic";
+  }
+  mic.addEventListener("click", () => {
+    const muted = !isMuted();
+    show(muted);
+    window.smmCapture(!muted);
+  });
+  document.getElementById("leave").addEventListener("click", () => {
+    const live = !isMuted();
+    document.getElementById("controls").remove();
+    if (live) window.smmCapture(false);
+  });
+  const joinMuted = new URLSearchParams(location.search).has("muted");
+  show(joinMuted);
+  if (!joinMuted) window.smmCapture(true);
+</script>
+</body></html>
