@@ -243,6 +243,21 @@ test("hidden, on a site that keeps its button current: a click of ours on its wa
   assert.equal(h.page.clicks, 1, "the page not showing our click yet does not make it click again");
 });
 
+test("hidden, on a site that keeps its button current: a click seen landing is no longer ours", () => {
+  const h = joined({ readsWhileHidden: true, muted: true });
+  h.page.hide();
+  h.controller.evaluate();
+  h.controller.setMute(1, 1, false);
+  assert.equal(h.page.real, false, "unmuted in the background");
+  h.controller.evaluate(); // the page shows our click: it has landed
+  h.page.real = true; // then the site mutes itself
+  h.advance(1000);
+  h.take();
+  h.controller.setMute(2, 2, true);
+  assert.equal(h.page.clicks, 1, "already muted: a click would turn it live");
+  assert.equal(h.page.real, true);
+});
+
 test("hidden in the middle of a command: the click is taken to have landed", () => {
   const h = joined({ autoPaint: false });
   h.controller.setMute(1, 1, true);

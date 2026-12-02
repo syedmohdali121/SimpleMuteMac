@@ -147,6 +147,15 @@
       }
     }
 
+    // The button read while hidden, on a site that keeps it current then (else null). A
+    // click of ours it shows has landed, and stops being expected: otherwise it would keep
+    // later readings from counting for the rest of OWN_CLICK_MS.
+    function readHidden() {
+      const fresh = page.readHidden ? page.readHidden() : null;
+      if (fresh !== null && ours && now() <= ours.until && fresh === ours.expected) ours = null;
+      return fresh;
+    }
+
     function armVerify() {
       if (command.timer !== null) clearTimer(command.timer);
       command.timer = setTimer(() => {
@@ -268,6 +277,7 @@
       }
       if (!visible) {
         stopReconcile();
+        readHidden();
         // Whatever happens while hidden is only seen once the tab is visible again.
         if (confirmed) {
           confirmed = false;
@@ -368,7 +378,7 @@
       // A site that keeps its button current while hidden is read rather than assumed: the
       // user or the site may have changed it since. Not while a click of ours may still be
       // on its way, which a stale page would not show yet.
-      const fresh = page.readHidden ? page.readHidden() : null;
+      const fresh = readHidden();
       if (fresh !== null && fresh !== assumed && !(ours && now() <= ours.until)) {
         assumed = fresh;
         report(causeOf(fresh, false));
