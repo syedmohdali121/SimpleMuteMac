@@ -155,8 +155,9 @@ updater, not by Homebrew. Remove it with `brew uninstall --cask simplemutemac`, 
 
 ## Menu bar icon
 
-The icon appears only while an app is using your microphone (recording from it, not just
-playing through a headset), and shows its real state:
+The icon appears while an app is using your microphone (recording from it, not just
+playing through a headset), while you are muted, or to show a warning or an update, and
+shows the microphone's real state:
 
 <p align="center">
   <img src="docs/images/icon-states.png" width="600" alt="The menu bar icon's four states: a green mic while an app is listening, a red crossed mic when muted, an amber crossed mic when a microphone in use can't confirm it is silent, and a monochrome crossed mic when muted with nothing listening">
@@ -164,7 +165,7 @@ playing through a headset), and shows its real state:
 
 | Icon | Meaning |
 |---|---|
-| *(no icon)* | Nothing is listening |
+| *(no icon)* | Nothing is listening, you are not muted, and there is no warning or update to show |
 | Green mic | An app has your microphone open |
 | Red crossed mic | Muted, and every microphone in use confirms it is silent |
 | Amber crossed mic | Muted, but a microphone in use does not confirm it: it ignores the mute (some virtual devices do), or its mute cannot be read. The menu names it: "Muted, 1 input not confirmed: …" |
