@@ -1,13 +1,16 @@
 // node --test browser-extension/tests/*.test.js
 const test = require("node:test");
 const assert = require("node:assert/strict");
-require("../lib/meet-logic.js");
-const { pickMic, createController, VERIFY_MS, MAX_CLICKS, RECONCILE_MS, OWN_CLICK_MS } = globalThis.SimpleMuteMeet;
+require("../lib/mute-logic.js");
+require("../lib/sites.js");
+const { createController, VERIFY_MS, MAX_CLICKS, RECONCILE_MS, OWN_CLICK_MS } = globalThis.SimpleMuteWeb;
+const { pickMic } = globalThis.SimpleMuteSites;
 
 // A Meet page. `real` is Meet's mute, `shown` what its button says. A click flips `real`
 // (unless Meet ignores it); while visible Meet repaints at once, or only on paint() when
 // `autoPaint` is off; while hidden it repaints when shown again, as measured in Edge.
-function fakePage({ inCall = true, muted = false, visible = true, follows = true, autoPaint = true } = {}) {
+function fakePage({ inCall = true, muted = false, visible = true, follows = true, autoPaint = true,
+                   readsWhileHidden = false } = {}) {
   const page = {
     inCall, visible, real: muted, shown: muted, clicks: 0, follows, autoPaint, gesture: false, gestureFrom: null,
     api: {
@@ -23,6 +26,8 @@ function fakePage({ inCall = true, muted = false, visible = true, follows = true
       inCall: () => page.inCall,
       visible: () => page.visible,
       readMuted: () => (page.inCall ? page.shown : null),
+      // A site whose button stays current while hidden: what it really shows.
+      readHidden: () => (readsWhileHidden && page.inCall ? page.real : null),
       click: () => {
         if (!page.inCall) return false;
         page.clicks += 1;
@@ -211,6 +216,46 @@ test("hidden: a change made by something else shows as a first reading once visi
   h.controller.evaluate();
   h.advance(RECONCILE_MS);
   assert.deepEqual(h.take(), ["first muted"], "an observation, not a change made in Meet");
+});
+
+test("hidden, on a site that keeps its button current: a command reads it before clicking", () => {
+  const h = joined({ readsWhileHidden: true });
+  h.page.hide();
+  h.controller.evaluate();
+  h.take();
+  h.page.real = true; // muted in the page just before the tab was hidden
+  h.controller.setMute(1, 1, true);
+  assert.equal(h.page.clicks, 0, "already muted: clicking would turn it live");
+  assert.deepEqual(h.take(), ["inApp muted assumed", "command muted assumed #1", "ack #1 unconfirmed"]);
+  h.controller.setMute(2, 2, false);
+  assert.equal(h.page.clicks, 1);
+  assert.equal(h.page.real, false);
+});
+
+test("hidden, on a site that keeps its button current: a click of ours on its way is not re-read", () => {
+  const h = joined({ readsWhileHidden: true, follows: false });
+  h.page.hide();
+  h.controller.evaluate();
+  h.controller.setMute(1, 1, true);
+  assert.equal(h.page.clicks, 1);
+  h.take();
+  h.controller.setMute(2, 2, true);
+  assert.equal(h.page.clicks, 1, "the page not showing our click yet does not make it click again");
+});
+
+test("hidden, on a site that keeps its button current: a click seen landing is no longer ours", () => {
+  const h = joined({ readsWhileHidden: true, muted: true });
+  h.page.hide();
+  h.controller.evaluate();
+  h.controller.setMute(1, 1, false);
+  assert.equal(h.page.real, false, "unmuted in the background");
+  h.controller.evaluate(); // the page shows our click: it has landed
+  h.page.real = true; // then the site mutes itself
+  h.advance(1000);
+  h.take();
+  h.controller.setMute(2, 2, true);
+  assert.equal(h.page.clicks, 1, "already muted: a click would turn it live");
+  assert.equal(h.page.real, true);
 });
 
 test("hidden in the middle of a command: the click is taken to have landed", () => {

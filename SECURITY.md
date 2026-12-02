@@ -23,7 +23,7 @@ you, unless you'd rather not be named.
 - **The browser bridge:** the native messaging host (`SimpleMuteBridge`) and the app's
   socket accepting anything other than the SimpleMuteMac extension and relay.
 - **The browser extension:** anything beyond its stated permissions, or a page other than
-  Google Meet reaching it.
+  a meeting page of a site it supports reaching it.
 - **Diagnostics:** a report that leaks more than its documentation says.
 
 Out of scope: problems that need an attacker already running code as your user (they could

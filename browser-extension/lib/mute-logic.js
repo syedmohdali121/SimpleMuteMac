@@ -1,5 +1,7 @@
-// What the Meet content script decides, kept free of the DOM so it can be tested with Node.
-// Loaded before content/meet.js in the same isolated world, as globalThis.SimpleMuteMeet.
+// What the content script decides for a web meeting, kept free of the DOM so it can be
+// tested with Node. Loaded before lib/sites.js and content/page.js in the same isolated
+// world, as globalThis.SimpleMuteWeb. "Meet" below stands for any site in lib/sites.js:
+// the rules were worked out on Google Meet and hold for the others.
 //
 // Measured in Edge (SPEC, Phase 4 Meet investigation): Meet's button shows a click within
 // about 25 ms while the tab is visible. In a hidden tab a click still takes effect, but Meet
@@ -11,8 +13,8 @@
 //   that made it: its repaint is filed as a command, never as the user.
 // - A change to live counts as the user's only right after a real gesture on Meet's
 //   microphone control, made while Meet showed muted: a trusted click on that button or
-//   ⌘D, which scripts cannot fake (content/meet.js). The next change, either way, uses it
-//   up. Otherwise a change to live is an observation, which the app answers by muting Meet
+//   the site's own mute key (⌘D on Meet), which scripts cannot fake (content/page.js).
+//   The next change, either way, uses it up. Otherwise a change to live is an observation, which the app answers by muting Meet
 //   back to a muted microphone. A change to muted is always followed: muting cannot
 //   expose anyone.
 // - A click of ours that lands against the newest command is clicked back, not followed.
@@ -30,17 +32,9 @@
   // Verification attempts that find no button before the command is given up.
   const MAX_UNREADABLE = 3;
 
-  // Meet's microphone control among the elements carrying data-is-muted: the one labelled as
-  // the microphone, else the first, since the camera's comes after it. More than one
-  // labelled so is not Meet's page as measured (a script may have added one): none is used.
-  function pickMic(elements) {
-    const label = (el) => el.getAttribute("aria-label") || "";
-    const labelled = elements.filter((el) => /microphone/i.test(label(el)));
-    if (labelled.length > 1) return null;
-    return labelled[0] || elements[0] || null;
-  }
-
   // page: { inCall(), visible(), readMuted() -> true | false | null, click() -> bool,
+  //         readHidden() -> true | false | null (optional): the button read while the tab
+  //         is hidden, for a site that keeps it current then; null where it does not,
   //         takeGesture(toMuted) -> bool: whether the user just acted on the microphone
   //         control to move it this way. Used up by the first change away from what
   //         Meet showed then; a read still showing that leaves it, as Meet may not have
@@ -151,6 +145,15 @@
         queued = null;
         setMute(request, serial, target);
       }
+    }
+
+    // The button read while hidden, on a site that keeps it current then (else null). A
+    // click of ours it shows has landed, and stops being expected: otherwise it would keep
+    // later readings from counting for the rest of OWN_CLICK_MS.
+    function readHidden() {
+      const fresh = page.readHidden ? page.readHidden() : null;
+      if (fresh !== null && ours && now() <= ours.until && fresh === ours.expected) ours = null;
+      return fresh;
     }
 
     function armVerify() {
@@ -274,6 +277,7 @@
       }
       if (!visible) {
         stopReconcile();
+        readHidden();
         // Whatever happens while hidden is only seen once the tab is visible again.
         if (confirmed) {
           confirmed = false;
@@ -371,6 +375,14 @@
         command = { request, serial, target, clicks: 0, expected: real, timer: null, unreadable: 0 };
         return click();
       }
+      // A site that keeps its button current while hidden is read rather than assumed: the
+      // user or the site may have changed it since. Not while a click of ours may still be
+      // on its way, which a stale page would not show yet.
+      const fresh = readHidden();
+      if (fresh !== null && fresh !== assumed && !(ours && now() <= ours.until)) {
+        assumed = fresh;
+        report(causeOf(fresh, false));
+      }
       lastSerial = serial;
       if (assumed !== target) {
         if (!page.click()) return ack(request, "noCall");
@@ -434,5 +446,5 @@
     };
   }
 
-  root.SimpleMuteMeet = { pickMic, createController, VERIFY_MS, MAX_CLICKS, RECONCILE_MS, OWN_CLICK_MS };
+  root.SimpleMuteWeb = { createController, VERIFY_MS, MAX_CLICKS, RECONCILE_MS, OWN_CLICK_MS };
 })(globalThis);

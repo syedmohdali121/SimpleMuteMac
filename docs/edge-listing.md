@@ -16,23 +16,25 @@ listing is live, point the README's Google Meet instructions at the store.
 
 - **Name:** SimpleMuteMac
 - **Category:** Productivity
-- **Short description:** Keeps Google Meet's mute in step with SimpleMuteMac, the macOS
-  microphone mute app. Talks only to the app on this Mac.
+- **Short description:** Keeps the mute of Google Meet and other web meetings in step with
+  SimpleMuteMac, the macOS mic mute app. (The manifest's description: Chromium allows 132
+  characters.)
 - **Description:**
 
-  > Press one shortcut anywhere on your Mac to mute your microphone, and see Google Meet
-  > show you muted too.
+  > Press one shortcut anywhere on your Mac to mute your microphone, and see Google Meet or
+  > your other web meetings show you muted too.
   >
-  > This extension is the Google Meet half of SimpleMuteMac, a free, open-source macOS menu
+  > This extension is the web meetings half of SimpleMuteMac, a free, open-source macOS menu
   > bar app that mutes your microphone from any app. SimpleMuteMac mutes the device
-  > itself; the extension presses Meet's own microphone button so the other participants
-  > see you muted, and follows a mute you make in Meet (its button or ⌘D) back to the app.
+  > itself; the extension presses the meeting's own microphone button so the other
+  > participants see you muted, and follows a mute you make there (its button, or ⌘D in
+  > Meet) back to the app.
   >
   > It needs the SimpleMuteMac app (macOS 13 or later), from
   > https://github.com/syedmohdali121/SimpleMuteMac. Without it, the extension does
   > nothing.
   >
-  > Private by design: the extension runs only on meet.google.com and talks only to
+  > Private by design: the extension runs only on the meeting sites it supports and talks only to
   > SimpleMuteMac on the same Mac, through the browser's native messaging. It makes no
   > network requests, collects nothing and stores nothing.
 
@@ -50,5 +52,13 @@ listing is live, point the README's Google Meet instructions at the store.
   extension's whole purpose; it has no other channel.
 - **alarms:** to try reconnecting to the app after the browser has put the extension's
   service worker to sleep, for when SimpleMuteMac starts after the browser.
-- **Content script on https://meet.google.com/\***: to read and press Meet's microphone
-  button. It runs on no other site.
+- **Content scripts on https://meet.google.com/\* and https://www.scaler.com/\***: to read
+  and press the meeting's microphone button (on Scaler, only on a live class page). They run
+  on no other site.
+
+## Updates
+
+- **1.1.0:** adds the `www.scaler.com` content script, a new site permission, so
+  it goes through review again. Submit it only after the first listing is approved, with
+  the notes: "Adds live classes on www.scaler.com alongside Google Meet: the same
+  microphone button, read and pressed the same way."

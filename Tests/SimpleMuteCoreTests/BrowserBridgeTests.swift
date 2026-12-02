@@ -45,10 +45,28 @@ final class BridgeProtocolTests: XCTestCase {
         XCTAssertNil(In.parse(["type": "ack", "tab": 7, "serial": 3, "result": "shown"]), "version 1's ack has no request")
     }
 
+    /// A site and whether it lets go of the microphone are optional, so an extension from
+    /// before 1.1.0 still parses; present, they must be well formed.
+    func testSiteFields() {
+        XCTAssertEqual(In.parse(["type": "state", "tab": 7, "muted": true, "cause": "first",
+                                 "site": "Scaler", "releasesMic": true]),
+                       .state(State(tab: 7, muted: true, site: "Scaler", releasesMic: true), cause: .first))
+        XCTAssertEqual(In.parse(["type": "snapshot", "tabs": [["tab": 1, "muted": false, "site": "Google Meet", "releasesMic": false]]]),
+                       .snapshot([State(tab: 1, muted: false, site: "Google Meet")]))
+        XCTAssertNil(In.parse(["type": "state", "tab": 7, "muted": true, "cause": "first", "releasesMic": 1]))
+        XCTAssertNil(In.parse(["type": "state", "tab": 7, "muted": true, "cause": "first", "site": 3]))
+        XCTAssertNil(In.parse(["type": "state", "tab": 7, "muted": true, "cause": "first", "site": ""]))
+        XCTAssertNil(In.parse(["type": "state", "tab": 7, "muted": true, "cause": "first", "site": "Sc\naler"]))
+        XCTAssertNil(In.parse(["type": "state", "tab": 7, "muted": true, "cause": "first",
+                               "site": String(repeating: "x", count: 41)]))
+    }
+
     func testOutgoingObjects() {
         XCTAssertEqual(BridgeProtocol.Outgoing.setMute(tab: 7, request: 12, serial: 3, muted: true).object as NSDictionary,
                        ["type": "setMute", "tab": 7, "request": 12, "serial": 3, "muted": true])
         XCTAssertEqual(BridgeProtocol.Outgoing.hello(appVersion: "x").object["v"] as? Int, BridgeProtocol.version)
+        XCTAssertEqual(BridgeProtocol.Outgoing.hello(appVersion: "x").object["hold"] as? Bool, true,
+                       "without it, the extension keeps tabs that release the microphone from the app")
     }
 
     /// A reading from a tab that has not yet seen the latest command sent to it keeps its
@@ -149,6 +167,23 @@ final class BrowserSessionsTests: XCTestCase {
         XCTAssertEqual(sessions.restore(1, tabs), [], "the same again changes nothing")
         XCTAssertEqual(sessions.restore(1, []), [.seen(muted: nil)])
         XCTAssertEqual(sessions.restore(1, []), [])
+    }
+
+    /// A tab on a site that lets go of the microphone while muted holds the call for as long
+    /// as it is in its meeting, whichever tab is kept in step.
+    func testATabThatReleasesTheMicHoldsTheCall() {
+        _ = sessions.state(a, muted: true, cause: .first, confirmed: true, site: "Scaler", releasesMic: true)
+        XCTAssertTrue(sessions.holdsCall)
+        XCTAssertEqual(sessions.currentSite, "Scaler")
+        _ = sessions.state(b, muted: false, cause: .first, confirmed: true, site: "Google Meet")
+        XCTAssertTrue(sessions.holdsCall, "a newer Meet tab does not end the class")
+        XCTAssertEqual(sessions.currentSite, "Google Meet")
+        _ = sessions.remove(a)
+        XCTAssertFalse(sessions.holdsCall)
+        _ = sessions.restore(2, [BridgeProtocol.TabState(tab: 10, muted: true, site: "Scaler", releasesMic: true)])
+        XCTAssertTrue(sessions.holdsCall)
+        _ = sessions.removeConnection(2)
+        XCTAssertFalse(sessions.holdsCall)
     }
 
     func testTabsAreCountedPerConnection() {

@@ -72,10 +72,11 @@ The Accessibility API is the remaining way to keep that indicator in sync.
   microphones Teams matches the device's mute by itself, and then it is left to do so
   rather than pressed into flickering back. Each app can be switched off in
   **Settings › Meeting Apps** (requires Accessibility permission)
-- **Google Meet sync, through a browser extension** — in Edge, Chrome, Brave or Arc, the
-  extension presses Meet's own microphone button and follows a mute made in Meet (its
-  button or ⌘D). It talks only to SimpleMuteMac on this Mac, through the browser's native
-  messaging: no network, no open port. See *Does it work with Google Meet?*
+- **Web meetings sync, through a browser extension** — Google Meet and other web meeting
+  sites, in Edge, Chrome, Brave or Arc: the extension presses the site's own microphone
+  button and follows a mute made there (its button, or ⌘D in Meet). It talks only to
+  SimpleMuteMac on this Mac, through the browser's native messaging: no network, no open
+  port. See *Does it work with Google Meet?* and *Other web meetings*
 - **Follows the meeting app, both ways** — the app is read for as long as the call has the
   microphone open: mute or unmute inside Teams, Zoom or WhatsApp — its button, its own shortcut, a
   headset it listens to — and the microphone follows, instead of the app showing you live
@@ -194,7 +195,7 @@ the menu bar icon is hidden. ⓘ buttons explain the less obvious settings.
 | Pane | What is there |
 |---|---|
 | **General** | **Mute shortcut**: click **Change…**, then press any key combination, with a live modifier preview; Esc cancels; **Reset** goes back to ⌃⌥⌘M, or tries it again if it could not be registered. ⌘W and ⌘Q cannot be bound. A red line says so if the shortcut could not be registered. **Single key**: None, Right Option or Right Command, tapped alone to mute or unmute; a row appears if it needs Input Monitoring. **Hold to Talk**: tap to toggle; hold to change the mic only while the key is down, for the shortcut and, separately, the single key. The single key is off by default: a modifier held while deciding on a shortcut would otherwise open a muted mic after 0.4 s. Also **Launch at Login**, and **Welcome › Show Again** |
-| **Meeting Apps** | A switch each for **Teams**, **Zoom** and **WhatsApp**, all on, with whether each is running or in a meeting. Under **Browser**, a **Google Meet** switch (on) and the **Browser extension**: whether it is connected, and **Install…** to add it |
+| **Meeting Apps** | A switch each for **Teams**, **Zoom** and **WhatsApp**, all on, with whether each is running or in a meeting. Under **Browser**, a **Web meetings** switch (on) for Google Meet and the other supported sites, and the **Browser extension**: whether it is connected, and **Install…** to add it |
 | **Sound** | The feedback sound (Off, Click, Soft, Marimba, Chime); **Play** previews it |
 | **Permissions** | Whether Input Monitoring and Accessibility are allowed. **Open…** takes you to Input Monitoring in System Settings; **Allow…** asks for Accessibility, or opens its System Settings page if macOS has asked once already |
 | **Troubleshooting** | **Force Unmute All** clears the mute on every input device, whatever put it there, sets any input level left at zero back to full, and asks Teams to unmute — the escape hatch for a microphone that is silent with nothing in macOS to explain it. **Report a problem**: choose a span (last hour, today, the last 3 days or everything kept) and click **Save Zip**, then **Show Zip** and **Open Issue…** to attach it to a new GitHub issue. **Verbose logging** lists every device after each change, for reproducing a problem, and switches itself off after a day. **Log files › Show in Finder** reveals the logs: one file per launch, each kept for a week after it was last written, 20 MB at most together |
@@ -281,8 +282,9 @@ checked for whether another key went down, never stored or logged, and nothing i
 blocked or changed. Deny it and the shortcut still works.
 SimpleMuteMac never asks for microphone access, because it silences the device rather than
 listening to it. The browser extension asks only for **native messaging**, to reach the
-app, and **alarms**, to try again when the app starts later; it runs only on
-`meet.google.com`.
+app, and **alarms**, to try again when the app starts later. It runs only on the web
+meeting sites it supports (listed in the [privacy policy](https://syedmohdali121.github.io/SimpleMuteMac/privacy.html)),
+and there only looks for the meeting's microphone and leave buttons.
 
 ### Does it work with AirPods, USB microphones and Bluetooth headsets?
 
@@ -410,6 +412,23 @@ else lands on Meet's microphone button, and that unmute is followed. Only allow
 extensions you trust onto `meet.google.com`. A program already running as you could start the relay itself, but it could just as
 well mute or unmute the microphone directly, so the bridge adds no way in.
 
+### Other web meetings
+
+From 1.1.0 the extension keeps a list of sites, Google Meet first, and handles each the same
+way: the shortcut mutes or unmutes the site's own microphone button, a click on that button
+mutes or unmutes the microphone, and an unmute is only taken as yours right after you click
+it. Settings › Meeting Apps › **Web meetings** switches them all on or off, and the menu
+names the site you are in.
+
+Some sites stop using the microphone while you are muted, so to macOS a muted meeting looks
+like no call at all. While a tab on such a site is in its meeting, SimpleMuteMac keeps the
+call going anyway: the icon stays (muted), the mute is kept, and the shortcut still unmutes
+the site. Joining muted starts the call too. Leaving the meeting ends it, and the mute is
+cleared a few seconds later, as after any call.
+
+Want a site added? [Ask for
+one](https://github.com/syedmohdali121/SimpleMuteMac/issues/new?template=feature_request.yml).
+
 ### What if I am in calls in two of these apps at once?
 
 The shortcut still mutes the microphone for all of them. Only the app SimpleMuteMac
@@ -473,9 +492,11 @@ around it. Known bugs and planned work are
   ([#23](https://github.com/syedmohdali121/SimpleMuteMac/issues/23)).
 - **Meeting sync reads English labels** in Zoom, WhatsApp and Google Meet. With another
   language those apps may not be kept in step.
-- **Google Meet is the only web meeting site kept in step,** and only in Chromium browsers
-  (Edge, Chrome, Brave, Arc). Other sites, Safari and Firefox are still covered by the
-  microphone mute. The extension is installed with **Load unpacked** while its Edge
+- **Only the web meeting sites the extension lists are kept in step** (Google Meet, and the
+  others in its site list), and only in Chromium browsers (Edge, Chrome, Brave, Arc). Other
+  sites, Safari and Firefox are still covered by the microphone mute. The Edge Add-ons copy
+  covers Google Meet only until its next update is approved; the copy SimpleMuteMac
+  installs (Load unpacked) has every site. The extension is installed with **Load unpacked** while its Edge
   Add-ons listing is in review.
 - **A Meet tab in the background** takes a mute, but Meet shows it only once the tab is in
   front again.
@@ -490,7 +511,7 @@ around it. Known bugs and planned work are
 
 - macOS 13 or later
 - **Accessibility** permission — for Teams, Zoom and WhatsApp mute button sync (muting itself needs no permission)
-- For Google Meet: the SimpleMuteMac extension in Edge, Chrome, Brave or Arc
+- For web meetings: the SimpleMuteMac extension in Edge, Chrome, Brave or Arc
 
 ## How it works
 
@@ -510,7 +531,7 @@ flowchart LR
     audio --> mics["Every input device<br/>(mute, or level to zero)"]
     sync -->|Accessibility| desktop["Teams, Zoom, WhatsApp<br/>(their own Mute button)"]
     sync -->|"local socket"| host["SimpleMuteBridge<br/>(native messaging host)"]
-    host --> ext["Browser extension"] --> meet["Google Meet tab"]
+    host --> ext["Browser extension"] --> meet["Web meeting tab"]
     updater -->|"signed release"| gh["GitHub Releases"]
 ```
 
@@ -519,7 +540,8 @@ flowchart LR
   what a device that ignores its mute needs) live in `SimpleMuteCore`, which has no
   CoreAudio in it and is unit-tested against devices that misbehave.
 - **Meeting sync** keeps the meeting app's own Mute button in step, both ways: through
-  Accessibility for the desktop apps, and through a browser extension for Google Meet. The
+  Accessibility for the desktop apps, and through a browser extension for web meetings
+  (one entry per site in `browser-extension/lib/sites.js`). The
   extension talks only to SimpleMuteMac on this Mac, through the browser's native messaging
   and a socket only your account can open.
 - **Updates** come from GitHub Releases, and a release is installed only if it is signed with
@@ -549,7 +571,7 @@ the shortcut and single key as real key presses, an outside unmute, switching in
 mid-call, quitting and crashing while muted, idle CPU, the amber and badge states, an
 update served from this Mac (refused when tampered with, never mid-call, rolled back on
 failure, relaunched as the new version), Google
-Meet (Playwright's Chromium against a stand-in page), and solo Zoom and Teams meetings when
+Meet and a site that stops recording while muted (Playwright's Chromium against stand-in pages), and solo Zoom and Teams meetings when
 those apps are installed and signed in. See [Tests/E2E/README.md](Tests/E2E/README.md).
 It needs a microphone, so CI does not run it.
 

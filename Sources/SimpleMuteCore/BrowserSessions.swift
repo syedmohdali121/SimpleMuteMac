@@ -1,8 +1,8 @@
 import Foundation
 
-/// Meet tabs in a meeting, across every connected browser, and which one is kept in step:
-/// the one that joined most recently, as for apps. Only that tab's readings reach the
-/// coordinator; the others keep their own mute.
+/// Tabs in a web meeting (Google Meet, Scaler, …), across every connected browser, and which
+/// one is kept in step: the one that joined most recently, as for apps. Only that tab's
+/// readings reach the coordinator; the others keep their own mute.
 public struct BrowserSessions: Sendable {
     public struct Tab: Hashable, Sendable {
         public let connection: Int
@@ -27,6 +27,8 @@ public struct BrowserSessions: Sendable {
     private struct Session: Sendable {
         var muted: Bool
         var confirmed: Bool
+        var site: String?
+        var releasesMic: Bool
         /// When it joined, as the browser reports it; tabs never told are ordered as they
         /// arrive, after every known time.
         let order: Double
@@ -47,20 +49,30 @@ public struct BrowserSessions: Sendable {
         current.flatMap { sessions[$0] }.map { ($0.muted, $0.confirmed) }
     }
 
+    /// The site of the tab kept in step, if it said.
+    public var currentSite: String? { current.flatMap { sessions[$0]?.site } }
+
+    /// A tab is in a meeting on a site that lets go of the microphone while muted: the call
+    /// goes on whether or not anything is capturing.
+    public var holdsCall: Bool { sessions.values.contains(where: \.releasesMic) }
+
     private var nextOrder: Double { (sessions.values.map(\.order).max() ?? 0) + 1 }
 
     public mutating func state(_ tab: Tab, muted: Bool, cause: BridgeProtocol.Cause, confirmed: Bool,
-                               joined: Double? = nil) -> [Event] {
+                               joined: Double? = nil, site: String? = nil, releasesMic: Bool = false) -> [Event] {
         let before = current
         guard var session = sessions[tab] else {
             // A tab never heard from is a tab that joined, whatever it says caused it. It is
             // kept in step only if it joined after the one that is.
-            sessions[tab] = Session(muted: muted, confirmed: confirmed, order: joined ?? nextOrder)
+            sessions[tab] = Session(muted: muted, confirmed: confirmed, site: site, releasesMic: releasesMic,
+                                    order: joined ?? nextOrder)
             return current == before ? [] : firstReading()
         }
         let changed = session.muted != muted
         session.muted = muted
         session.confirmed = confirmed
+        session.site = site
+        session.releasesMic = releasesMic
         sessions[tab] = session
         guard current == tab else { return [] }
         switch cause {
@@ -82,7 +94,8 @@ public struct BrowserSessions: Sendable {
         var order = nextOrder
         for state in tabs {
             sessions[Tab(connection: connection, tab: state.tab)] =
-                Session(muted: state.muted, confirmed: state.confirmed, order: state.joined ?? order)
+                Session(muted: state.muted, confirmed: state.confirmed, site: state.site,
+                        releasesMic: state.releasesMic, order: state.joined ?? order)
             order += 1
         }
         if current == nil { return before == nil ? [] : [.seen(muted: nil)] }

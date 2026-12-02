@@ -40,8 +40,11 @@ no analytics and no telemetry. The only traffic is to GitHub, described below.</
 
 <h2>The browser extension</h2>
 <ul>
-  <li>It runs only on <code>https://meet.google.com</code>, where it reads and presses Meet's
-      microphone button.</li>
+  <li>It runs only on <code>https://meet.google.com</code> and <code>https://www.scaler.com</code>
+      (every page of each, as both are single-page sites). There it watches the page for the
+      meeting's microphone and leave buttons, notes a click on the microphone button, and
+      reads and presses that button; on Scaler only on a live class page. Nothing else on
+      the page is read, kept or sent anywhere.</li>
   <li>It talks only to SimpleMuteMac on the same Mac, through the browser's native messaging.
       It makes no network requests of its own, and stores nothing.</li>
   <li>Permissions: <code>nativeMessaging</code> (to reach the app) and <code>alarms</code>

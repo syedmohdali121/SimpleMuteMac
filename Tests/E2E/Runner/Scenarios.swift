@@ -114,6 +114,7 @@ enum Scenarios {
         Scenario(name: "playback-only", summary: "playing to a duplex device is not a microphone in use; recording on it is", run: playbackOnly),
         Scenario(name: "trigger-broken", summary: "a way to mute stops working: badge until the menu is seen; menu says why", run: triggerBroken),
         Scenario(name: "meet", summary: "Google Meet through the extension, in headless Chromium against a stand-in page", run: meet),
+        Scenario(name: "scaler", summary: "a Scaler class through the extension: it lets go of the microphone while muted, and the call holds", run: scaler),
         Scenario(name: "zoom", summary: "a solo Zoom meeting: the shortcut and Zoom's own mute, both ways", run: zoom),
         Scenario(name: "teams", summary: "a solo Teams meeting: the shortcut and Teams' own mute, both ways", run: teams),
         Scenario(name: "teams-race", summary: "known issue (a): a mute inside Teams right after a shortcut unmute", run: teamsRace),
@@ -280,15 +281,28 @@ enum Scenarios {
     }
 
     static func meet(_ c: Context) throws {
+        try c.startCall()
+        try playwright(c, "meet.e2e.js", name: "Meet")
+    }
+
+    /// Scaler stops recording while muted. The stand-in page says when it would start or
+    /// stop (`@capture on|off`), and the runner records or stops for it, so the app sees the
+    /// microphone go idle mid-class exactly as with the real site.
+    static func scaler(_ c: Context) throws {
+        try playwright(c, "scaler.e2e.js", name: "Scaler")
+    }
+
+    /// Runs a Playwright script in Tests/E2E/meet against the running app, reporting its
+    /// ✔ and ✖ lines as it goes and carrying out its `@capture` requests.
+    static func playwright(_ c: Context, _ script: String, name: String) throws {
         let folder = URL(fileURLWithPath: "Tests/E2E/meet")
         guard FileManager.default.fileExists(atPath: folder.appendingPathComponent("node_modules/playwright").path) else {
             throw Skip(reason: "Playwright is not installed: cd Tests/E2E/meet && npm install && npx playwright install chromium")
         }
         let app = URL(fileURLWithPath: AppProcess.bundle)
-        try c.startCall()
         let node = Process()
         node.executableURL = URL(fileURLWithPath: "/usr/bin/env")
-        node.arguments = ["node", "meet.e2e.js"]
+        node.arguments = ["node", script]
         node.currentDirectoryURL = folder
         var env = ProcessInfo.processInfo.environment
         env["E2E_HOOK"] = Hook.socketPath
@@ -299,14 +313,31 @@ enum Scenarios {
         node.standardOutput = out
         node.standardError = out
         try node.run()
-        let text = String(decoding: out.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
-        node.waitUntilExit()
-        for line in text.split(separator: "\n").map(String.init) {
-            if line.hasPrefix("✖") { c.expect(false, String(line.dropFirst(2))) }
-            else if line.hasPrefix("✔") { c.note(String(line.dropFirst(2))) }
-            else if !line.isEmpty { c.note(line) }
+        func handle(_ line: String) {
+            switch line {
+            case "@capture on":
+                do { _ = try c.startCall() } catch { c.expect(false, "could not record for the page: \(error)") }
+            case "@capture off":
+                c.endCall()
+            case _ where line.hasPrefix("✖"): c.expect(false, String(line.dropFirst(2)))
+            case _ where line.hasPrefix("✔"): c.note(String(line.dropFirst(2)))
+            case "": break
+            default: c.note(line)
+            }
         }
-        c.expect(node.terminationStatus == 0 || !c.failures.isEmpty, "the Meet script exited \(node.terminationStatus)")
+        // Line by line as the script runs: a capture request is answered while it waits.
+        let reader = out.fileHandleForReading
+        var pending = Data()
+        while case let chunk = reader.availableData, !chunk.isEmpty {
+            pending.append(chunk)
+            while let newline = pending.firstIndex(of: 0x0A) {
+                handle(String(decoding: pending[pending.startIndex..<newline], as: UTF8.self))
+                pending.removeSubrange(pending.startIndex...newline)
+            }
+        }
+        if !pending.isEmpty { handle(String(decoding: pending, as: UTF8.self)) }
+        node.waitUntilExit()
+        c.expect(node.terminationStatus == 0 || !c.failures.isEmpty, "the \(name) script exited \(node.terminationStatus)")
     }
 
     /// Longer than the app's own checks after a press (TeamsSync.settle and its retry).

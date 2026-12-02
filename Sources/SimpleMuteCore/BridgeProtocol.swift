@@ -5,6 +5,11 @@ import Foundation
 ///
 /// Version 2 (0.6.0, after review): states carry the tab's last serial and join time, the
 /// extension sends a snapshot on connecting, and each command has its own request id.
+/// Since 1.1.0 a state may also name its site and say whether that site lets go of the
+/// microphone while muted; both are optional, so either side may be older. The app's hello
+/// says `hold`: it keeps a call going for such a site. An extension does not send those
+/// tabs to an app that does not say so, which would end the call and clear its mute
+/// mid-meeting.
 public enum BridgeProtocol {
     public static let version = 2
 
@@ -44,13 +49,22 @@ public enum BridgeProtocol {
         public let joined: Double?
         /// The last command the tab was given, if any.
         public let serial: Int?
+        /// The site's name, as the extension shows it ("Google Meet", "Scaler"); nil from an
+        /// extension older than 1.1.0, which only ever ran on Google Meet.
+        public let site: String?
+        /// The site stops capturing while muted, so the microphone going idle does not mean
+        /// the meeting ended.
+        public let releasesMic: Bool
 
-        public init(tab: Int, muted: Bool, confirmed: Bool = true, joined: Double? = nil, serial: Int? = nil) {
+        public init(tab: Int, muted: Bool, confirmed: Bool = true, joined: Double? = nil, serial: Int? = nil,
+                    site: String? = nil, releasesMic: Bool = false) {
             self.tab = tab
             self.muted = muted
             self.confirmed = confirmed
             self.joined = joined
             self.serial = serial
+            self.site = site
+            self.releasesMic = releasesMic
         }
     }
 
@@ -110,14 +124,17 @@ public enum BridgeProtocol {
             }
         }
 
-        /// `tab` and `muted` required; `confirmed`, `joined` and `serial` optional, but the
-        /// message is dropped if one is present and mistyped.
+        /// `tab` and `muted` required; `confirmed`, `joined`, `serial`, `site` and
+        /// `releasesMic` optional, but the message is dropped if one is present and mistyped.
         private static func tabState(_ object: [String: Any]) -> TabState? {
             guard let tab = BridgeProtocol.int(object["tab"]), let muted = BridgeProtocol.bool(object["muted"]),
                   let confirmed = optional(object, "confirmed", BridgeProtocol.bool),
                   let joined = optional(object, "joined", BridgeProtocol.double),
-                  let serial = optional(object, "serial", BridgeProtocol.int) else { return nil }
-            return TabState(tab: tab, muted: muted, confirmed: confirmed ?? true, joined: joined, serial: serial)
+                  let serial = optional(object, "serial", BridgeProtocol.int),
+                  let site = optional(object, "site", BridgeProtocol.siteName),
+                  let releasesMic = optional(object, "releasesMic", BridgeProtocol.bool) else { return nil }
+            return TabState(tab: tab, muted: muted, confirmed: confirmed ?? true, joined: joined, serial: serial,
+                            site: site, releasesMic: releasesMic ?? false)
         }
 
         /// .some(nil) when absent or null, .some(value) when well typed, nil when mistyped.
@@ -140,7 +157,7 @@ public enum BridgeProtocol {
 
         public var object: [String: Any] {
             switch self {
-            case .hello(let app): return ["type": "hello", "v": BridgeProtocol.version, "app": app]
+            case .hello(let app): return ["type": "hello", "v": BridgeProtocol.version, "app": app, "hold": true]
             case .setMute(let tab, let request, let serial, let muted):
                 return ["type": "setMute", "tab": tab, "request": request, "serial": serial, "muted": muted]
             case .cancel(let tab, let request): return ["type": "cancel", "tab": tab, "request": request]
@@ -163,6 +180,13 @@ public enum BridgeProtocol {
     static func double(_ raw: Any?) -> Double? {
         guard let number = raw as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID() else { return nil }
         return number.doubleValue.isFinite ? number.doubleValue : nil
+    }
+
+    /// A site's name for the menu and the log: short, one line, no control characters.
+    static func siteName(_ raw: Any?) -> String? {
+        guard let name = raw as? String, !name.isEmpty, name.count <= 40,
+              !name.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) }) else { return nil }
+        return name
     }
 
     static func bool(_ raw: Any?) -> Bool? {

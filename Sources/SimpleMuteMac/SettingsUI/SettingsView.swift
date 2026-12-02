@@ -377,14 +377,15 @@ struct MeetingAppsPane: View {
             Section {
                 ForEach(model.meetingApps.filter(\.app.isBrowser), id: \.app) { row($0) }
                 SettingRow(title: "Browser extension", caption: extensionCaption,
-                           info: "The extension keeps Google Meet's own Mute button in step, in Edge, "
-                               + "Chrome, Brave or Arc. It talks only to SimpleMuteMac on this Mac. "
+                           info: "The extension keeps the Mute button of a web meeting in step: Google Meet "
+                               + "and the other sites it supports, in Edge, Chrome, Brave or Arc. It talks only "
+                               + "to SimpleMuteMac on this Mac. "
                                + "To add it: Install… shows its folder and copies its path; in the browser, "
                                + "open its Extensions page, turn on Developer mode, choose Load unpacked, "
                                + "and pick that folder (⌘⇧G, then paste). Once is enough; SimpleMuteMac "
                                + "updates the folder when it updates, and says here when to reload the "
-                               + "extension. Reload any Meet tab open while you add or reload it. "
-                               + "Meet's English labels are recognised; in another language a meeting "
+                               + "extension. Reload any meeting tab open while you add or reload it. "
+                               + "Meet's English labels are recognised; in another language a Meet meeting "
                                + "is not detected and only the microphone is muted.") {
                     Button("Install…") { model.installExtension() }
                 }
@@ -400,7 +401,7 @@ struct MeetingAppsPane: View {
         // Said whether or not any browser is connected: an extension too old to talk to the
         // app at all is the commonest case after an update.
         return connected + " An update is ready: reload the extension in \(model.outdatedBrowsers.joined(separator: ", ")), "
-            + "then reload any Meet tab."
+            + "then reload any meeting tab."
     }
 
     private func row(_ status: SyncController.AppStatus) -> some View {
