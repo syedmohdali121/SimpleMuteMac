@@ -186,6 +186,7 @@ footer a { color: var(--muted); }
   <h2>Install</h2>
   <p>With <a href="https://brew.sh">Homebrew</a>, ready to open:</p>
   <pre><code>brew install --cask syedmohdali121/tap/simplemutemac</code></pre>
+  <p class="req" style="margin-top:8px">If macOS asks for your password because <em>git-credential-osxkeychain wants to use “github.com”</em>, click <strong>Deny</strong>: the install carries on. Homebrew checks with GitHub whether any non-Homebrew tap is private, and needs no password for a public one.</p>
   <p style="margin-top:14px">Or download the <code>.dmg</code> from the <a href="https://github.com/syedmohdali121/SimpleMuteMac/releases/latest">latest release</a>, open it, and drag <strong>SimpleMuteMac</strong> into Applications. Then clear the quarantine flag once:</p>
   <pre><code>xattr -cr /Applications/SimpleMuteMac.app</code></pre>
   <p style="margin-top:14px" class="req">SimpleMuteMac is signed with its own certificate rather than with a paid Apple Developer ID, so macOS blocks the first launch until you do this. Rather not touch Terminal? Open SimpleMuteMac, let it be blocked, then go to <strong>System Settings &rsaquo; Privacy &amp; Security</strong> and click <strong>Open Anyway</strong>.</p>
