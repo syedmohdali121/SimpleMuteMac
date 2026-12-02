@@ -138,14 +138,14 @@ pre {
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace; margin: 0;
 }
 code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
-.copyable { position: relative; }
-.copyable pre { padding-right: 92px; }
+.copyable { display: flex; gap: 10px; align-items: stretch; }
+.copyable pre { flex: 1; min-width: 0; }
 .copy {
-  position: absolute; top: 50%; right: 12px; transform: translateY(-50%);
-  font: 600 .82rem/1 -apple-system, BlinkMacSystemFont, sans-serif; cursor: pointer;
+  flex: none; font: 600 .85rem/1 -apple-system, BlinkMacSystemFont, sans-serif; cursor: pointer;
   color: var(--ink); background: var(--panel); border: 1px solid var(--line);
-  border-radius: 8px; padding: 7px 11px;
+  border-radius: var(--radius); padding: 0 16px; min-width: 76px;
 }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .copy:hover { border-color: var(--accent); }
 .copy.done { color: var(--accent); }
 kbd {
@@ -285,26 +285,43 @@ footer a { color: var(--muted); }
 </footer>
 
 <script>
-// A Copy button on each command. The page works without it; it only saves selecting the text.
+// A Copy button beside each command. The page works without it; it only saves selecting
+// the text. The result is also announced, for screen readers.
+const status = document.createElement("p");
+status.className = "sr-only";
+status.setAttribute("role", "status");
+document.body.append(status);
 for (const pre of document.querySelectorAll("pre")) {
   const box = document.createElement("div");
   box.className = "copyable";
   pre.replaceWith(box);
   box.append(pre);
+  const command = pre.innerText.trim();
   const button = document.createElement("button");
   button.type = "button";
   button.className = "copy";
   button.textContent = "Copy";
-  button.setAttribute("aria-label", "Copy the command");
+  button.setAttribute("aria-label", `Copy: ${command}`);
+  let reset = null;
+  let attempt = 0;
   button.addEventListener("click", async () => {
+    const mine = ++attempt;
+    clearTimeout(reset);
+    let ok = true;
     try {
-      await navigator.clipboard.writeText(pre.innerText.trim());
-      button.textContent = "Copied";
-      button.classList.add("done");
+      await navigator.clipboard.writeText(command);
     } catch {
-      button.textContent = "Select and copy";
+      ok = false;
     }
-    setTimeout(() => { button.textContent = "Copy"; button.classList.remove("done"); }, 1800);
+    if (mine !== attempt) return; // a newer click decides what is shown
+    button.textContent = ok ? "Copied" : "Select it";
+    button.classList.toggle("done", ok);
+    status.textContent = ok ? "Copied to the clipboard." : "Could not copy: select the command and copy it.";
+    reset = setTimeout(() => {
+      button.textContent = "Copy";
+      button.classList.remove("done");
+      status.textContent = "";
+    }, 1800);
   });
   box.append(button);
 }
