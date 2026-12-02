@@ -12,8 +12,12 @@
 <meta property="og:url" content="https://syedmohdali121.github.io/SimpleMuteMac/">
 <meta property="og:title" content="SimpleMuteMac — Global microphone mute hotkey for macOS">
 <meta property="og:description" content="One shortcut mutes your mic from any app. Device-level, and keeps Teams, Zoom, WhatsApp and Google Meet in step. Free and open source.">
-<meta property="og:image" content="https://syedmohdali121.github.io/SimpleMuteMac/images/menu.png">
+<meta property="og:image" content="https://syedmohdali121.github.io/SimpleMuteMac/images/og.png">
+<meta property="og:image:width" content="2400">
+<meta property="og:image:height" content="1260">
+<meta property="og:image:alt" content="SimpleMuteMac: one shortcut to mute your mic from anywhere on macOS. Download for macOS.">
 <meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:image" content="https://syedmohdali121.github.io/SimpleMuteMac/images/og.png">
 
 <script type="application/ld+json">
 {
@@ -26,7 +30,7 @@
   "operatingSystem": "macOS 13.0 or later, Apple silicon",
   "url": "https://syedmohdali121.github.io/SimpleMuteMac/",
   "downloadUrl": "https://github.com/syedmohdali121/SimpleMuteMac/releases/latest",
-  "softwareVersion": "1.0.0",
+  "softwareVersion": "1.1.0",
   "license": "https://opensource.org/licenses/MIT",
   "isAccessibleForFree": true,
   "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
@@ -134,6 +138,16 @@ pre {
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace; margin: 0;
 }
 code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+.copyable { position: relative; }
+.copyable pre { padding-right: 92px; }
+.copy {
+  position: absolute; top: 50%; right: 12px; transform: translateY(-50%);
+  font: 600 .82rem/1 -apple-system, BlinkMacSystemFont, sans-serif; cursor: pointer;
+  color: var(--ink); background: var(--panel); border: 1px solid var(--line);
+  border-radius: 8px; padding: 7px 11px;
+}
+.copy:hover { border-color: var(--accent); }
+.copy.done { color: var(--accent); }
 kbd {
   background: var(--panel); border: 1px solid var(--line); border-bottom-width: 2px;
   border-radius: 6px; padding: 1px 6px; font-size: .85em;
@@ -269,5 +283,30 @@ footer a { color: var(--muted); }
   <p>SimpleMuteMac is <a href="https://github.com/syedmohdali121/SimpleMuteMac">open source</a> under the <a href="https://github.com/syedmohdali121/SimpleMuteMac/blob/main/LICENSE">MIT licence</a>, by <a href="https://github.com/syedmohdali121">Syed Mohammad Ali</a>, based on <a href="https://github.com/TuanBT/MacMute">MacMute</a> by TuanBT. <a href="privacy.html">Privacy</a></p>
 </footer>
 
+<script>
+// A Copy button on each command. The page works without it; it only saves selecting the text.
+for (const pre of document.querySelectorAll("pre")) {
+  const box = document.createElement("div");
+  box.className = "copyable";
+  pre.replaceWith(box);
+  box.append(pre);
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "copy";
+  button.textContent = "Copy";
+  button.setAttribute("aria-label", "Copy the command");
+  button.addEventListener("click", async () => {
+    try {
+      await navigator.clipboard.writeText(pre.innerText.trim());
+      button.textContent = "Copied";
+      button.classList.add("done");
+    } catch {
+      button.textContent = "Select and copy";
+    }
+    setTimeout(() => { button.textContent = "Copy"; button.classList.remove("done"); }, 1800);
+  });
+  box.append(button);
+}
+</script>
 </body>
 </html>
