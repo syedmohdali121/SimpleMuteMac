@@ -316,11 +316,14 @@ for (const pre of document.querySelectorAll("pre")) {
     if (mine !== attempt) return; // a newer click decides what is shown
     button.textContent = ok ? "Copied" : "Select it";
     button.classList.toggle("done", ok);
-    status.textContent = ok ? "Copied to the clipboard." : "Could not copy: select the command and copy it.";
+    // The announcement is shared by every button: this one is only cleared if no other
+    // button has said something since.
+    const said = ok ? `Copied: ${command}` : `Could not copy ${command}: select it and copy it.`;
+    status.textContent = said;
     reset = setTimeout(() => {
       button.textContent = "Copy";
       button.classList.remove("done");
-      status.textContent = "";
+      if (status.textContent === said) status.textContent = "";
     }, 1800);
   });
   box.append(button);
