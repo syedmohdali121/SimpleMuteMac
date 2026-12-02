@@ -80,4 +80,19 @@ withBrowser(async (context) => {
   if (!(await until("the call ends and its mute is cleared", async () => (await summary()) === "Mic idle", PAST_GRACE_MS + 3000))) {
     console.log(`after leaving: summary=${await summary()}`);
   }
+
+  // Closing the tab while muted ends the call the same way, but not before the idle grace.
+  const again = await context.newPage();
+  await again.goto(`${CLASS}?muted`);
+  await again.bringToFront();
+  if (!(await until("joined muted again", async () => (await inClass()) && (await state()).muted, 10000))) return;
+  await again.close();
+  await sleep(2000);
+  {
+    const soon = await state();
+    if (soon.muted) ok("two seconds after the tab closed, the mute still stands");
+    else fail("the mute was cleared the moment the tab closed, before the idle grace");
+  }
+  await until("closing the tab ends the call and clears its mute", async () => (await summary()) === "Mic idle",
+    PAST_GRACE_MS + 3000);
 });

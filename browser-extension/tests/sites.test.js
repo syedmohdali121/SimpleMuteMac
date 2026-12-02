@@ -31,6 +31,7 @@ test("each site is found by its host only", () => {
 
 test("the manifest injects the content script on every site's hosts, and only those", () => {
   const manifest = require("../manifest.json");
+  assert.ok(manifest.description.length <= 132, "Chromium's limit for a description");
   const matches = manifest.content_scripts.flatMap((c) => c.matches).sort();
   assert.deepEqual(matches, SITES.flatMap((s) => s.hosts.map((h) => `https://${h}/*`)).sort());
 });
@@ -74,13 +75,14 @@ test("Scaler: the mic button reads the other way round from its name", () => {
   assert.equal(scaler.isMuteKey({ metaKey: true, key: "d" }), false);
 });
 
-test("Scaler: a class needs its page, its mic button and its leave button", () => {
+test("Scaler: a class is its page with its leave button", () => {
   const scaler = siteFor("www.scaler.com");
   const mic = scalerMic(false);
   assert.equal(scaler.inCall(fakeDoc([mic, endCall]), at("/academy/mentor-dashboard/todos"), mic), false);
   assert.equal(scaler.inCall(fakeDoc([mic, endCall]), at("/meetings/i/cab1234567/live/"), mic), true);
   assert.equal(scaler.inCall(fakeDoc([mic]), CLASS, mic), false, "no leave button: not in the class");
-  assert.equal(scaler.inCall(fakeDoc([endCall]), CLASS, null), false);
+  assert.equal(scaler.inCall(fakeDoc([endCall]), CLASS, null), true,
+    "the mic button redrawn for a moment is no reason to leave the class");
 });
 
 test("Scaler: two mic buttons, or none, is no button", () => {

@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "SimpleMuteMac",
   "version": "0.6.0",
-  "description": "Keeps the mute of Google Meet and other web meetings in step with SimpleMuteMac, the macOS microphone mute app. Talks only to the app on this Mac.",
+  "description": "Keeps the mute of Google Meet and other web meetings in step with SimpleMuteMac, the macOS mic mute app.",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAuLlg1dL2wgpyVYIJbQejT1AX7QUCHY1YdtNSjOckf8QXq55rRMZRa1I/ApHACDb444AB82TF1XwOI/r2EwEBB/8B3hTHh/YAm29Or7ysJ/sziS6TD5sp7kSrl1ykVULDx7CiCbgI74AOmei/0Mbnut+rzRtohbhv/dAZBOWe/vDfYSZnVAbik/lMuk25zBo6JPH/DMjwA7w5poKt45URSgejBx1TLx6YBMwhxet+ou637nqLZ+gcFassSYVZ5IsNHpQ/N/Vcs1BIs4jtm1hz5IyfTuWyNhAB7bTbgBWtN6Foi5mYWhc+Vn+D2fD4Ief5WTNBi+66Yx6sbu9D457pfwIDAQAB",
   "minimum_chrome_version": "116",
   "icons": {

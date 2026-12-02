@@ -282,8 +282,9 @@ checked for whether another key went down, never stored or logged, and nothing i
 blocked or changed. Deny it and the shortcut still works.
 SimpleMuteMac never asks for microphone access, because it silences the device rather than
 listening to it. The browser extension asks only for **native messaging**, to reach the
-app, and **alarms**, to try again when the app starts later; it runs only on
-`meet.google.com`.
+app, and **alarms**, to try again when the app starts later. It runs only on the web
+meeting sites it supports (listed in the [privacy policy](https://syedmohdali121.github.io/SimpleMuteMac/privacy.html)),
+and there only looks for the meeting's microphone and leave buttons.
 
 ### Does it work with AirPods, USB microphones and Bluetooth headsets?
 

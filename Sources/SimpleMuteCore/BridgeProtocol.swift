@@ -6,7 +6,10 @@ import Foundation
 /// Version 2 (0.6.0, after review): states carry the tab's last serial and join time, the
 /// extension sends a snapshot on connecting, and each command has its own request id.
 /// Since 1.1.0 a state may also name its site and say whether that site lets go of the
-/// microphone while muted; both are optional, so either side may be older.
+/// microphone while muted; both are optional, so either side may be older. The app's hello
+/// says `hold`: it keeps a call going for such a site. An extension does not send those
+/// tabs to an app that does not say so, which would end the call and clear its mute
+/// mid-meeting.
 public enum BridgeProtocol {
     public static let version = 2
 
@@ -154,7 +157,7 @@ public enum BridgeProtocol {
 
         public var object: [String: Any] {
             switch self {
-            case .hello(let app): return ["type": "hello", "v": BridgeProtocol.version, "app": app]
+            case .hello(let app): return ["type": "hello", "v": BridgeProtocol.version, "app": app, "hold": true]
             case .setMute(let tab, let request, let serial, let muted):
                 return ["type": "setMute", "tab": tab, "request": request, "serial": serial, "muted": muted]
             case .cancel(let tab, let request): return ["type": "cancel", "tab": tab, "request": request]

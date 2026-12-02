@@ -65,6 +65,8 @@ final class BridgeProtocolTests: XCTestCase {
         XCTAssertEqual(BridgeProtocol.Outgoing.setMute(tab: 7, request: 12, serial: 3, muted: true).object as NSDictionary,
                        ["type": "setMute", "tab": 7, "request": 12, "serial": 3, "muted": true])
         XCTAssertEqual(BridgeProtocol.Outgoing.hello(appVersion: "x").object["v"] as? Int, BridgeProtocol.version)
+        XCTAssertEqual(BridgeProtocol.Outgoing.hello(appVersion: "x").object["hold"] as? Bool, true,
+                       "without it, the extension keeps tabs that release the microphone from the app")
     }
 
     /// A reading from a tab that has not yet seen the latest command sent to it keeps its

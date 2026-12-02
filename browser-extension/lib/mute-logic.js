@@ -33,6 +33,8 @@
   const MAX_UNREADABLE = 3;
 
   // page: { inCall(), visible(), readMuted() -> true | false | null, click() -> bool,
+  //         readHidden() -> true | false | null (optional): the button read while the tab
+  //         is hidden, for a site that keeps it current then; null where it does not,
   //         takeGesture(toMuted) -> bool: whether the user just acted on the microphone
   //         control to move it this way. Used up by the first change away from what
   //         Meet showed then; a read still showing that leaves it, as Meet may not have
@@ -362,6 +364,14 @@
         }
         command = { request, serial, target, clicks: 0, expected: real, timer: null, unreadable: 0 };
         return click();
+      }
+      // A site that keeps its button current while hidden is read rather than assumed: the
+      // user or the site may have changed it since. Not while a click of ours may still be
+      // on its way, which a stale page would not show yet.
+      const fresh = page.readHidden ? page.readHidden() : null;
+      if (fresh !== null && fresh !== assumed && !(ours && now() <= ours.until)) {
+        assumed = fresh;
+        report(causeOf(fresh, false));
       }
       lastSerial = serial;
       if (assumed !== target) {

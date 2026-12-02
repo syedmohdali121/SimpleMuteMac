@@ -17,7 +17,8 @@ listing is live, point the README's Google Meet instructions at the store.
 - **Name:** SimpleMuteMac
 - **Category:** Productivity
 - **Short description:** Keeps the mute of Google Meet and other web meetings in step with
-  SimpleMuteMac, the macOS microphone mute app. Talks only to the app on this Mac.
+  SimpleMuteMac, the macOS mic mute app. (The manifest's description: Chromium allows 132
+  characters.)
 - **Description:**
 
   > Press one shortcut anywhere on your Mac to mute your microphone, and see Google Meet or

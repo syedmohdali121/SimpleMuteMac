@@ -41,10 +41,21 @@
     }
   }, { capture: true, passive: true });
 
+  // Another page in the same tab (a single-page site moving to another meeting) is a new
+  // meeting: the first look after the move says "not in one", which drops any command for
+  // the old one, and the next look joins the new one.
+  let path = location.pathname;
   const page = {
-    inCall: () => site.inCall(document, location, micButton()),
+    inCall: () => {
+      if (location.pathname !== path) {
+        path = location.pathname;
+        return false;
+      }
+      return site.inCall(document, location, micButton());
+    },
     visible: () => document.visibilityState === "visible",
     readMuted: muted,
+    readHidden: () => (site.readsWhileHidden ? muted() : null),
     takeGesture: (toMuted) => {
       if (gesture === null) return false;
       if (performance.now() - gesture.at > GESTURE_MS) {

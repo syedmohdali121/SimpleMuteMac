@@ -21,5 +21,6 @@ chrome.runtime.sendMessage({ type: "status" }, (status) => {
   const meetings = status.meetings ?? [];
   meeting.textContent = meetings.length === 0
     ? "No meeting open."
-    : meetings.map((m) => `${m.site ?? "Google Meet"}: ${m.muted ? "muted" : "live"}${m.confirmed ? "" : " (tab in the background)"}`).join("\n");
+    : meetings.map((m) => `${m.site ?? "Google Meet"}: ${m.muted ? "muted" : "live"}${m.confirmed ? "" : " (tab in the background)"}`
+        + (m.releasesMic && status.connected && !status.hold ? " (needs SimpleMuteMac 1.1.0 or later)" : "")).join("\n");
 });

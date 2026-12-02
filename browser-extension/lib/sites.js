@@ -10,6 +10,9 @@
 //   hosts: hostnames the entry is for (manifest.json must match them too),
 //   releasesMic: the site stops capturing while muted, so the app keeps the call going
 //     while a tab is in a meeting there (a muted class looks like no call at all),
+//   readsWhileHidden: the button stays current while the tab is hidden, so a command
+//     there reads it rather than going by what was last seen (Meet repaints only once
+//     the tab is visible again),
 //   observe: attributes whose change is worth looking at the page again for,
 //   micButton(doc): the microphone button, or null when there is none or it is ambiguous,
 //   readMuted(button): true, false, or null when it does not say,
@@ -34,6 +37,7 @@
     name: "Google Meet",
     hosts: ["meet.google.com"],
     releasesMic: false,
+    readsWhileHidden: false,
     observe: ["data-is-muted", "aria-label"],
     micButton: (doc) => pickMic([...doc.querySelectorAll("button[data-is-muted]")]),
     readMuted: (button) => {
@@ -57,6 +61,9 @@
     name: "Scaler",
     hosts: ["www.scaler.com"],
     releasesMic: true,
+    // Its button is ordinary page markup, changed as the state changes. Not measured in a
+    // hidden tab yet; a read is only trusted with no click of ours on its way.
+    readsWhileHidden: true,
     observe: ["data-cy"],
     micButton: (doc) => {
       const buttons = [...doc.querySelectorAll('[data-cy="meetings-mute-audio-button"], [data-cy="meetings-unmute-audio-button"]')];
@@ -67,9 +74,9 @@
       return value === undefined ? null : value;
     },
     // A class is /meetings/i/<id>/live with its leave button; the site is a single-page
-    // app, so the path is checked each time rather than only when the script loads.
-    inCall: (doc, location, button) => Boolean(button)
-      && /^\/meetings\/i\/[^/]+\/live\/?$/.test(location.pathname)
+    // app, so the path is checked each time rather than only when the script loads. The
+    // mic button is not required: redrawn for a moment, it is no reason to leave the class.
+    inCall: (doc, location) => /^\/meetings\/i\/[^/]+\/live\/?$/.test(location.pathname)
       && Boolean(doc.querySelector('[data-cy="meetings-end-call-button"]')),
     isMuteKey: () => false,
   };

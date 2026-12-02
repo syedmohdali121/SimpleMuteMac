@@ -12,8 +12,11 @@ let port = null;
 // app sees every tab at once before any single one.
 let handshaking = false;
 let retryDelay = 1000;
-/// What the popup shows.
-const status = { connected: false, app: null, problem: null };
+/// What the popup shows. `hold`: the app keeps a call going while a tab on a site that lets
+/// go of the microphone is in its meeting (1.1.0). An older app would end that call and
+/// clear its mute mid-meeting, so those tabs are kept from it.
+const status = { connected: false, app: null, problem: null, hold: false };
+const forApp = (entry) => status.hold || !entry.releasesMic;
 /// Meeting tabs' ports, and the last state each reported, by tab id.
 const tabs = new Map();
 
@@ -24,17 +27,19 @@ chrome.runtime.onConnect.addListener((tabPort) => {
   tabPort.onMessage.addListener((message) => {
     const entry = tabs.get(tab);
     if (entry && message?.type === "state") {
+      entry.releasesMic = message.releasesMic === true;
       entry.state = {
         muted: message.muted, confirmed: message.confirmed, joined: message.joined, serial: message.serial,
         site: message.site, releasesMic: message.releasesMic,
       };
     }
     if (entry && message?.type === "left") entry.state = null;
-    if (!handshaking) post({ ...message, tab });
+    if (!handshaking && entry && forApp(entry)) post({ ...message, tab });
   });
   tabPort.onDisconnect.addListener(() => {
+    const entry = tabs.get(tab);
     tabs.delete(tab);
-    if (!handshaking) post({ type: "bye", tab });
+    if (!handshaking && entry && forApp(entry)) post({ type: "bye", tab });
   });
 });
 
@@ -101,6 +106,7 @@ function onMessage(message) {
       retryDelay = 1000;
       status.connected = message.v === PROTOCOL;
       status.app = message.app ?? null;
+      status.hold = message.hold === true;
       status.problem = status.connected ? null : "protocol";
       if (!status.connected) break;
       chrome.alarms.clear(RETRY_ALARM);
@@ -108,7 +114,8 @@ function onMessage(message) {
       // keep in step before acting on any of them.
       post({
         type: "snapshot",
-        tabs: [...tabs.entries()].filter(([, entry]) => entry.state).map(([tab, entry]) => ({ tab, ...entry.state })),
+        tabs: [...tabs.entries()].filter(([, entry]) => entry.state && forApp(entry))
+          .map(([tab, entry]) => ({ tab, ...entry.state })),
       });
       handshaking = false;
       break;

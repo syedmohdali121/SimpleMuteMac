@@ -581,11 +581,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// on. Nothing may be capturing, yet the call is not over: ending it would clear the
     /// mute and hide the icon in the middle of a class.
     private var callHeld: Bool { Settings.syncs(.meet) && meet.holdsCall }
+    private var wasHeld = false
 
     /// Such a meeting started or ended. Joining one muted opens no microphone, so the call
     /// starts here, from the tab's own state; leaving it ends the call once nothing captures.
+    /// Only a real change acts: rescheduling an end already counting down would take a
+    /// newer `clearToken` and clear a mute the user made after that call.
     private func callHoldChanged() {
-        if callHeld {
+        let held = callHeld
+        guard held != wasHeld else { return }
+        wasHeld = held
+        if held {
             // An end already counting down is called off.
             releaseToken += 1
             if !sync.inCall {
@@ -923,7 +929,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // mute as the microphone.
         let meeting = sync.coordinator.inMeeting
         return MuteIndicatorState(
-            isMicActive: audio.isInputActive || (callHeld && sync.inCall), isMuted: muted,
+            // A muted class that let go of the microphone is still a call; live with nothing
+            // recording yet is not "Mic live".
+            isMicActive: audio.isInputActive || (callHeld && sync.inCall && muted), isMuted: muted,
             activePlatformName: meeting.isEmpty ? nil : meeting.map(sessionName).joined(separator: ", "),
             isSynced: !meeting.isEmpty && meeting.allSatisfy { sync.coordinator.seen[$0] == muted },
             unconfirmedInputs: audio.isMuted && audio.isInputActive ? audio.unconfirmedInputs : [],
