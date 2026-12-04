@@ -240,6 +240,7 @@ footer a { color: var(--muted); }
   .anim .reveal, section > figure, .shots figure {
     opacity: 1 !important; transform: none !important; filter: none !important; transition: none !important;
   }
+  .anim header > * { animation: none !important; }
 }
 
 /* The mute demo; it needs JavaScript, so without it there is no dead button. */
@@ -453,6 +454,8 @@ calm.addEventListener("change", () => {
   document.documentElement.classList.remove("anim");
   for (const undo of onCalm.splice(0)) undo();
 });
+// The preference may have changed while the page was loading, before anything listened.
+if (calm.matches) document.documentElement.classList.remove("anim");
 
 // A Copy button beside each command. The page works without it; it only saves selecting
 // the text. The result is also announced, for screen readers.
@@ -584,10 +587,11 @@ if (document.documentElement.classList.contains("anim")) {
     block.classList.add("reveal");
     seen.observe(block);
   }
-  // A link or Copy button reached with Tab is shown at once, never focused while invisible.
+  // A link or Copy button reached with Tab is shown at once, never focused while invisible,
+  // including a block that is revealed but still waiting out its stagger.
   document.addEventListener("focusin", (event) => {
-    const block = event.target.closest(".reveal:not(.is-visible)");
-    if (!block) return;
+    const block = event.target.closest(".reveal");
+    if (!block || getComputedStyle(block).opacity === "1") return;
     block.style.transition = "none";
     block.classList.add("is-visible");
     seen.unobserve(block);
