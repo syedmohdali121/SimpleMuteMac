@@ -4,6 +4,14 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>SimpleMuteMac — Global microphone mute hotkey for macOS</title>
+<script>
+// Animations are only switched on where they can be switched off again: with JavaScript, and
+// without Reduce Motion. Without this class every element is simply visible.
+document.documentElement.classList.add("js");
+if ("IntersectionObserver" in window && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+  document.documentElement.classList.add("anim");
+}
+</script>
 <meta name="description" content="Free, open-source macOS menu bar app that mutes your microphone from any app with one global hotkey. Device-level mute for every app, with the Mute button kept in step in Microsoft Teams, Zoom, WhatsApp and Google Meet, plus optional push-to-talk.">
 <link rel="canonical" href="https://syedmohdali121.github.io/SimpleMuteMac/">
 <link rel="icon" href="icon.png">
@@ -93,9 +101,14 @@
   --accent-ink: #ffffff;
   --code-bg: #f0f2f5;
   --radius: 12px;
+  --green: #34c759;
+  --red: #ff3b30;
+  --ease: cubic-bezier(.2, .7, .2, 1);
 }
 @media (prefers-color-scheme: dark) {
   :root {
+    --green: #30d158;
+    --red: #ff453a;
     --bg: #0d1117;
     --panel: #161b22;
     --line: #262d36;
@@ -176,14 +189,144 @@ figcaption { color: var(--muted); font-size: .86rem; text-align: center; margin-
 .faq p { color: var(--muted); }
 footer { border-top: 1px solid var(--line); padding: 28px 0 60px; color: var(--muted); font-size: .9rem; text-align: center; }
 footer a { color: var(--muted); }
+
+/* Hover and press. Lifts use the separate `translate`/`scale` properties so they never fight
+   the reveal's `transform`. */
+.btn { transition: translate .18s ease, scale .12s ease, box-shadow .18s ease, border-color .18s ease; }
+.btn:active { scale: .97; }
+.copy { transition: color .2s ease, border-color .2s ease, scale .12s ease; }
+.copy:active { scale: .95; }
+.copy.done { animation: pop .35s var(--ease); }
+.card { transition: translate .25s ease, box-shadow .25s ease, border-color .25s ease; }
+@media (hover: hover) {
+  .btn:hover { translate: 0 -1px; box-shadow: 0 8px 20px -10px var(--accent); }
+  .btn.ghost:hover { border-color: var(--accent); }
+  .card:hover { translate: 0 -3px; border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); box-shadow: 0 12px 28px -18px rgb(0 0 0 / .45); }
+}
+
+/* Header entrance */
+@keyframes rise { from { opacity: 0; transform: translateY(14px); } }
+@keyframes pop { from { opacity: 0; transform: scale(.82); } }
+.anim header > * { animation: rise .8s var(--ease) both; }
+.anim header > img.logo { animation-name: pop; }
+.anim header > :nth-child(2) { animation-delay: .08s; }
+.anim header > :nth-child(3) { animation-delay: .16s; }
+.anim header > :nth-child(4) { animation-delay: .24s; }
+.anim header > :nth-child(5) { animation-delay: .32s; }
+.anim header > :nth-child(n+6) { animation-delay: .4s; }
+
+/* Scroll reveals: the script adds .reveal, then .is-visible once the element is on screen. */
+.anim .reveal {
+  opacity: 0; transform: translateY(22px);
+  transition: opacity .7s var(--ease) var(--delay, 0s), transform .7s var(--ease) var(--delay, 0s);
+}
+.anim .card.reveal {
+  transition: opacity .7s var(--ease) var(--delay, 0s), transform .7s var(--ease) var(--delay, 0s),
+    translate .25s ease, box-shadow .25s ease, border-color .25s ease;
+}
+.anim .grid .card.reveal {
+  transform: translateY(16px) scale(.92);
+  transition: opacity .55s ease var(--delay, 0s), transform .75s cubic-bezier(.34, 1.5, .64, 1) var(--delay, 0s),
+    translate .25s ease, box-shadow .25s ease, border-color .25s ease;
+}
+.anim .reveal.is-visible { opacity: 1; transform: none; }
+@media print { .anim .reveal { opacity: 1; transform: none; } }
+
+/* The mute demo; it needs JavaScript, so without it there is no dead button. */
+.demo { display: none; margin: 24px 0 4px; }
+.js .demo { display: block; }
+.demo-btn {
+  display: inline-flex; align-items: center; gap: 14px; padding: 12px 18px;
+  font: inherit; color: var(--ink); background: var(--panel); cursor: pointer;
+  border: 1px solid var(--line); border-radius: 14px;
+  transition: border-color .2s ease, scale .12s ease;
+}
+.demo-btn:hover { border-color: var(--accent); }
+.demo-btn:active { scale: .98; }
+.demo-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.demo .inputs { display: inline-flex; flex-direction: column; align-items: center; gap: 4px; }
+.demo .keys { display: inline-flex; gap: 5px; }
+.demo .or { color: var(--muted); font-size: .8rem; line-height: 1; }
+.demo kbd.single { min-width: 74px; font-size: .85rem; gap: 4px; }
+.demo kbd {
+  display: inline-grid; place-items: center; min-width: 30px; height: 30px; font-size: .95rem;
+  transition: translate .08s ease, background-color .08s ease, border-color .08s ease;
+}
+.demo kbd.down { translate: 0 2px; border-color: var(--accent); background: color-mix(in srgb, var(--accent) 18%, var(--panel)); }
+.demo .arrow { color: var(--muted); }
+.demo .mic { position: relative; width: 22px; height: 22px; }
+.demo .mic svg { position: absolute; inset: 0; width: 100%; height: 100%; transition: opacity .25s ease, scale .35s cubic-bezier(.3, 1.6, .5, 1); }
+.demo .mic .on { color: var(--green); }
+.demo .mic .off { color: var(--red); opacity: 0; scale: .6; }
+.demo-btn[aria-pressed="true"] .mic .on { opacity: 0; scale: .6; }
+.demo-btn[aria-pressed="true"] .mic .off { opacity: 1; scale: 1; }
+.demo .mic::after {
+  content: ""; position: absolute; inset: -6px; border-radius: 50%;
+  border: 2px solid var(--green); opacity: 0; pointer-events: none;
+}
+.demo-btn[aria-pressed="true"] .mic::after { border-color: var(--red); }
+.demo .mic.ring::after { animation: ring .6s ease-out; }
+@keyframes ring { from { opacity: .7; scale: .6; } to { opacity: 0; scale: 1.8; } }
+.demo-state { min-width: 3.4em; text-align: left; font-weight: 600; color: var(--green); }
+.demo-btn[aria-pressed="true"] .demo-state { color: var(--red); }
+.demo-hint { margin-top: 6px; }
+
+/* Screenshots get more room than the text column. */
+.shots.wide {
+  --w: min(1120px, 100vw - 40px);
+  width: var(--w); margin-inline: calc((100% - var(--w)) / 2);
+}
+.shots.wide figure { flex-basis: 340px; }
+.shots.wide figure a { height: 380px; }
+.shots.wide figure img { max-height: 380px; }
+@media (max-width: 600px) { .shots.wide figure a { height: auto; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .btn, .copy, .card, .demo-btn, .demo kbd, .demo .mic svg { transition: none; }
+  .btn:hover, .card:hover { translate: none; }
+  .copy.done, .demo .mic.ring::after { animation: none; }
+}
 </style>
 </head>
 <body>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+  <defs>
+    <mask id="slash-cut" maskUnits="userSpaceOnUse" x="0" y="0" width="24" height="24">
+      <rect width="24" height="24" fill="#fff"/>
+      <line x1="3.5" y1="2.5" x2="20.5" y2="21.5" stroke="#000" stroke-width="4.8" stroke-linecap="round"/>
+    </mask>
+    <symbol id="mic-on" viewBox="0 0 24 24">
+      <rect x="8.5" y="2" width="7" height="12.5" rx="3.5" fill="currentColor"/>
+      <path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5v4M8.5 21.5h7" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/>
+    </symbol>
+    <symbol id="mic-off" viewBox="0 0 24 24">
+      <g mask="url(#slash-cut)">
+        <rect x="8.5" y="2" width="7" height="12.5" rx="3.5" fill="currentColor"/>
+        <path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5v4M8.5 21.5h7" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/>
+      </g>
+      <line x1="3.5" y1="2.5" x2="20.5" y2="21.5" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/>
+    </symbol>
+  </defs>
+</svg>
 
 <header class="wrap">
   <img class="logo" src="icon.png" alt="SimpleMuteMac app icon" width="104" height="104">
   <h1>SimpleMuteMac</h1>
   <p class="tagline">One shortcut to mute your mic from anywhere on macOS.</p>
+  <div class="demo">
+    <button type="button" class="demo-btn" aria-pressed="false" aria-label="Mute (demo)">
+      <span class="inputs" aria-hidden="true">
+        <span class="keys chord"><kbd>⌃</kbd><kbd>⌥</kbd><kbd>⌘</kbd><kbd>M</kbd></span>
+        <span class="or">or</span>
+        <span class="keys"><kbd class="single">right ⌥</kbd></span>
+      </span>
+      <span class="arrow" aria-hidden="true">→</span>
+      <span class="mic" aria-hidden="true"><svg class="on"><use href="#mic-on"/></svg><svg class="off"><use href="#mic-off"/></svg></span>
+      <span class="demo-state" aria-hidden="true">Live</span>
+    </button>
+    <p class="req demo-hint">Try it: click to mute and unmute.</p>
+  </div>
   <p class="sub">A free, open-source menu bar app that gives macOS the global microphone mute hotkey it never shipped with. It mutes the audio device itself, so a single shortcut covers every app at once.</p>
 
   <div class="cta">
@@ -233,7 +376,7 @@ footer a { color: var(--muted); }
     <img src="images/icon-states.png" alt="The menu bar icon's four states: a green mic while an app is listening, a red crossed mic when muted, an amber crossed mic when a microphone in use can't confirm it is silent, and a monochrome crossed mic when muted with nothing listening" width="600">
     <figcaption>The menu bar icon. It shows while a microphone is in use, while you are muted, or with a warning or an update; otherwise it stays out of the way.</figcaption>
   </figure>
-  <div class="shots">
+  <div class="shots wide">
     <figure>
       <a href="images/menu.png"><img src="images/menu.png" alt="The SimpleMuteMac menu while muted in a Zoom meeting: Muted, In a Zoom meeting · in sync, Unmute with its shortcut, Sound, Launch at Login, Settings" width="443"></a>
       <figcaption>The menu, muted in a Zoom meeting that shows muted too.</figcaption>
@@ -327,6 +470,103 @@ for (const pre of document.querySelectorAll("pre")) {
     }, 1800);
   });
   box.append(button);
+}
+
+// The mute demo in the header: the shortcut's keys go down one after another, then the mic
+// changes, or the single key is tapped. It plays itself a few times after the page opens, and
+// stops for good once clicked.
+{
+  const demo = document.querySelector(".demo-btn");
+  const chord = [...demo.querySelectorAll(".chord kbd")];
+  const single = [demo.querySelector("kbd.single")];
+  const keys = [...chord, ...single];
+  const mic = demo.querySelector(".mic");
+  const label = demo.querySelector(".demo-state");
+  const calm = matchMedia("(prefers-reduced-motion: reduce)");
+  const wait = (ms) => new Promise((done) => setTimeout(done, ms));
+  let run = 0;
+
+  const show = (muted) => {
+    demo.setAttribute("aria-pressed", String(muted));
+    label.textContent = muted ? "Muted" : "Live";
+    mic.classList.remove("ring");
+    void mic.offsetWidth; // restarts the ring
+    mic.classList.add("ring");
+  };
+  const press = async (muted, mine, step, down = chord) => {
+    keys.forEach((key) => key.classList.remove("down"));
+    if (!calm.matches) {
+      for (const key of down) {
+        if (mine !== run) return false;
+        key.classList.add("down");
+        await wait(step);
+      }
+      await wait(step);
+    }
+    if (mine !== run) return false;
+    keys.forEach((key) => key.classList.remove("down"));
+    show(muted);
+    return true;
+  };
+
+  demo.addEventListener("click", async () => {
+    const muted = demo.getAttribute("aria-pressed") !== "true";
+    if (await press(muted, ++run, 55)) {
+      status.textContent = muted ? "Demo: microphone muted" : "Demo: microphone live";
+    }
+  });
+
+  if (!calm.matches) {
+    (async () => {
+      const mine = ++run;
+      await wait(1200);
+      // The shortcut mutes, a tap of the single key unmutes, and round again.
+      for (const [muted, down, step] of [[true, chord, 130], [false, single, 220], [true, chord, 130], [false, single, 220], [true, chord, 130]]) {
+        if (!(await press(muted, mine, step, down))) return;
+        await wait(1700);
+      }
+    })();
+  }
+}
+
+// Scroll reveals: each block fades up once as it comes on screen; ones arriving together
+// follow each other by a beat.
+if (document.documentElement.classList.contains("anim")) {
+  const blocks = document.querySelectorAll(
+    "section > h2, section > h3, section > p, section > .copyable, .card"
+  );
+  const seen = new IntersectionObserver((entries) => {
+    let order = 0;
+    for (const entry of entries) {
+      if (!entry.isIntersecting) continue;
+      const wave = entry.target.classList.contains("card") ? [8, 80] : [5, 70];
+      entry.target.style.setProperty("--delay", `${Math.min(order++, wave[0]) * wave[1]}ms`);
+      entry.target.classList.add("is-visible");
+      seen.unobserve(entry.target);
+    }
+  }, { rootMargin: "0px 0px -8% 0px" });
+  for (const block of blocks) {
+    block.classList.add("reveal");
+    seen.observe(block);
+  }
+}
+</script>
+<script src="vendor/motion.min.js"></script>
+<script>
+// See it: pictures grow and come into focus as they rise into the screen, tied to the scroll
+// position, so scrolling back plays it backwards. Without Motion they are simply there.
+if (window.Motion && document.documentElement.classList.contains("anim")) {
+  const { animate, scroll } = Motion;
+  for (const shot of document.querySelectorAll("section > figure, .shots figure")) {
+    scroll(
+      animate(shot, {
+        opacity: [0.25, 1],
+        transform: ["translateY(48px) scale(.86)", "none"],
+        filter: ["blur(4px)", "blur(0px)"],
+      }, { ease: "linear" }),
+      { target: shot, offset: ["start end", "start 55%"] }
+    );
+  }
 }
 </script>
 </body>
