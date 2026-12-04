@@ -11,6 +11,10 @@ document.documentElement.classList.add("js");
 if ("IntersectionObserver" in window && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
   document.documentElement.classList.add("anim");
 }
+// Tab into the header while it is still rising in, and that part of it is shown at once.
+document.addEventListener("focusin", (event) => {
+  event.target.closest?.("header > *")?.classList.add("shown");
+});
 </script>
 <meta name="description" content="Free, open-source macOS menu bar app that mutes your microphone from any app with one global hotkey. Device-level mute for every app, with the Mute button kept in step in Microsoft Teams, Zoom, WhatsApp and Google Meet, plus optional push-to-talk.">
 <link rel="canonical" href="https://syedmohdali121.github.io/SimpleMuteMac/">
@@ -218,6 +222,7 @@ footer a { color: var(--muted); }
 .anim header > :nth-child(4) { animation-delay: .24s; }
 .anim header > :nth-child(5) { animation-delay: .32s; }
 .anim header > :nth-child(n+6) { animation-delay: .4s; }
+.anim header > .shown { animation: none; }
 
 /* Scroll reveals: the script adds .reveal, then .is-visible once the element is on screen. */
 .anim .reveal {
@@ -548,7 +553,10 @@ for (const pre of document.querySelectorAll("pre")) {
       status.textContent = state ? "Demo: microphone muted" : "Demo: microphone live";
     }
   });
-  onCalm.push(() => {
+  // Every time Reduce Motion turns on, not only the first: a click after it was turned off
+  // again starts a fresh key animation.
+  calm.addEventListener("change", () => {
+    if (!calm.matches) return;
     run++;
     keys.forEach((key) => key.classList.remove("down"));
     show(muted);
