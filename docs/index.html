@@ -103,12 +103,16 @@ if ("IntersectionObserver" in window && !matchMedia("(prefers-reduced-motion: re
   --radius: 12px;
   --green: #34c759;
   --red: #ff3b30;
+  --green-text: #1a7f37;
+  --red-text: #cf222e;
   --ease: cubic-bezier(.2, .7, .2, 1);
 }
 @media (prefers-color-scheme: dark) {
   :root {
     --green: #30d158;
     --red: #ff453a;
+    --green-text: #30d158;
+    --red-text: #ff453a;
     --bg: #0d1117;
     --panel: #161b22;
     --line: #262d36;
@@ -224,22 +228,34 @@ footer a { color: var(--muted); }
   transition: opacity .7s var(--ease) var(--delay, 0s), transform .7s var(--ease) var(--delay, 0s),
     translate .25s ease, box-shadow .25s ease, border-color .25s ease;
 }
+.anim .grid .card.reveal:not(.is-visible) { transform: translateY(16px) scale(.92); }
 .anim .grid .card.reveal {
-  transform: translateY(16px) scale(.92);
   transition: opacity .55s ease var(--delay, 0s), transform .75s cubic-bezier(.34, 1.5, .64, 1) var(--delay, 0s),
     translate .25s ease, box-shadow .25s ease, border-color .25s ease;
 }
 .anim .reveal.is-visible { opacity: 1; transform: none; }
-@media print { .anim .reveal { opacity: 1; transform: none; } }
+/* Print everything as it stands, whatever has or hasn't been scrolled to. `!important` also
+   outranks the scroll-linked animations on the pictures. */
+@media print {
+  .anim .reveal, section > figure, .shots figure {
+    opacity: 1 !important; transform: none !important; filter: none !important; transition: none !important;
+  }
+}
 
 /* The mute demo; it needs JavaScript, so without it there is no dead button. */
 .demo { display: none; margin: 24px 0 4px; }
 .js .demo { display: block; }
 .demo-btn {
-  display: inline-flex; align-items: center; gap: 14px; padding: 12px 18px;
+  display: inline-flex; flex-wrap: wrap; justify-content: center; align-items: center;
+  gap: 14px; padding: 12px 18px; max-width: 100%;
   font: inherit; color: var(--ink); background: var(--panel); cursor: pointer;
   border: 1px solid var(--line); border-radius: 14px;
   transition: border-color .2s ease, scale .12s ease;
+}
+@media (max-width: 380px) {
+  .demo-btn { gap: 8px; padding: 10px 12px; }
+  .demo kbd { min-width: 26px; height: 26px; }
+  .demo kbd.single { min-width: 64px; }
 }
 .demo-btn:hover { border-color: var(--accent); }
 .demo-btn:active { scale: .98; }
@@ -267,8 +283,8 @@ footer a { color: var(--muted); }
 .demo-btn[aria-pressed="true"] .mic::after { border-color: var(--red); }
 .demo .mic.ring::after { animation: ring .6s ease-out; }
 @keyframes ring { from { opacity: .7; scale: .6; } to { opacity: 0; scale: 1.8; } }
-.demo-state { min-width: 3.4em; text-align: left; font-weight: 600; color: var(--green); }
-.demo-btn[aria-pressed="true"] .demo-state { color: var(--red); }
+.demo-state { min-width: 3.4em; text-align: left; font-weight: 600; color: var(--green-text); }
+.demo-btn[aria-pressed="true"] .demo-state { color: var(--red-text); }
 .demo-hint { margin-top: 6px; }
 
 /* Screenshots get more room than the text column. */
@@ -325,7 +341,7 @@ footer a { color: var(--muted); }
       <span class="mic" aria-hidden="true"><svg class="on"><use href="#mic-on"/></svg><svg class="off"><use href="#mic-off"/></svg></span>
       <span class="demo-state" aria-hidden="true">Live</span>
     </button>
-    <p class="req demo-hint">Try it: click to mute and unmute.</p>
+    <p class="req demo-hint">A preview: click to try it. Your microphone isn't touched, and right ⌥ is optional.</p>
   </div>
   <p class="sub">A free, open-source menu bar app that gives macOS the global microphone mute hotkey it never shipped with. It mutes the audio device itself, so a single shortcut covers every app at once.</p>
 
@@ -428,6 +444,16 @@ footer a { color: var(--muted); }
 </footer>
 
 <script>
+// Turning Reduce Motion on mid-visit stops everything at once: whatever started registers
+// how to undo itself here, and without .anim every element is simply visible.
+const calm = matchMedia("(prefers-reduced-motion: reduce)");
+const onCalm = [];
+calm.addEventListener("change", () => {
+  if (!calm.matches) return;
+  document.documentElement.classList.remove("anim");
+  for (const undo of onCalm.splice(0)) undo();
+});
+
 // A Copy button beside each command. The page works without it; it only saves selecting
 // the text. The result is also announced, for screen readers.
 const status = document.createElement("p");
@@ -472,9 +498,9 @@ for (const pre of document.querySelectorAll("pre")) {
   box.append(button);
 }
 
-// The mute demo in the header: the shortcut's keys go down one after another, then the mic
-// changes, or the single key is tapped. It plays itself a few times after the page opens, and
-// stops for good once clicked.
+// The mute demo in the header: the shortcut's keys go down one after another, or the single
+// key is tapped, then the mic changes. It plays itself a few times after the page opens,
+// showing each input muting and unmuting, and stops for good once clicked.
 {
   const demo = document.querySelector(".demo-btn");
   const chord = [...demo.querySelectorAll(".chord kbd")];
@@ -482,18 +508,20 @@ for (const pre of document.querySelectorAll("pre")) {
   const keys = [...chord, ...single];
   const mic = demo.querySelector(".mic");
   const label = demo.querySelector(".demo-state");
-  const calm = matchMedia("(prefers-reduced-motion: reduce)");
   const wait = (ms) => new Promise((done) => setTimeout(done, ms));
   let run = 0;
+  let muted = false; // what the demo is (or is about to be) showing
 
-  const show = (muted) => {
+  const show = (state) => {
+    muted = state;
     demo.setAttribute("aria-pressed", String(muted));
-    label.textContent = muted ? "Muted" : "Live";
+    label.textContent = state ? "Muted" : "Live";
     mic.classList.remove("ring");
     void mic.offsetWidth; // restarts the ring
     mic.classList.add("ring");
   };
-  const press = async (muted, mine, step, down = chord) => {
+  const press = async (state, mine, step, down = chord) => {
+    if (mine !== run) return false;
     keys.forEach((key) => key.classList.remove("down"));
     if (!calm.matches) {
       for (const key of down) {
@@ -505,24 +533,31 @@ for (const pre of document.querySelectorAll("pre")) {
     }
     if (mine !== run) return false;
     keys.forEach((key) => key.classList.remove("down"));
-    show(muted);
+    show(state);
     return true;
   };
 
   demo.addEventListener("click", async () => {
-    const muted = demo.getAttribute("aria-pressed") !== "true";
-    if (await press(muted, ++run, 55)) {
-      status.textContent = muted ? "Demo: microphone muted" : "Demo: microphone live";
+    // Decided now, so a second click during the key animation toggles back.
+    const state = !muted;
+    muted = state;
+    if (await press(state, ++run, 55)) {
+      status.textContent = state ? "Demo: microphone muted" : "Demo: microphone live";
     }
+  });
+  onCalm.push(() => {
+    run++;
+    keys.forEach((key) => key.classList.remove("down"));
+    show(muted);
   });
 
   if (!calm.matches) {
     (async () => {
       const mine = ++run;
       await wait(1200);
-      // The shortcut mutes, a tap of the single key unmutes, and round again.
-      for (const [muted, down, step] of [[true, chord, 130], [false, single, 220], [true, chord, 130], [false, single, 220], [true, chord, 130]]) {
-        if (!(await press(muted, mine, step, down))) return;
+      // Either input toggles: the shortcut mutes and unmutes, then the single key does.
+      for (const [state, down, step] of [[true, chord, 130], [false, chord, 130], [true, single, 220], [false, single, 220], [true, chord, 130]]) {
+        if (!(await press(state, mine, step, down))) return;
         await wait(1700);
       }
     })();
@@ -549,6 +584,16 @@ if (document.documentElement.classList.contains("anim")) {
     block.classList.add("reveal");
     seen.observe(block);
   }
+  // A link or Copy button reached with Tab is shown at once, never focused while invisible.
+  document.addEventListener("focusin", (event) => {
+    const block = event.target.closest(".reveal:not(.is-visible)");
+    if (!block) return;
+    block.style.transition = "none";
+    block.classList.add("is-visible");
+    seen.unobserve(block);
+    requestAnimationFrame(() => requestAnimationFrame(() => block.style.removeProperty("transition")));
+  });
+  onCalm.push(() => seen.disconnect());
 }
 </script>
 <script src="vendor/motion.min.js"></script>
@@ -558,14 +603,18 @@ if (document.documentElement.classList.contains("anim")) {
 if (window.Motion && document.documentElement.classList.contains("anim")) {
   const { animate, scroll } = Motion;
   for (const shot of document.querySelectorAll("section > figure, .shots figure")) {
-    scroll(
-      animate(shot, {
-        opacity: [0.25, 1],
-        transform: ["translateY(48px) scale(.86)", "none"],
-        filter: ["blur(4px)", "blur(0px)"],
-      }, { ease: "linear" }),
-      { target: shot, offset: ["start end", "start 55%"] }
-    );
+    const effect = animate(shot, {
+      opacity: [0.25, 1],
+      transform: ["translateY(48px) scale(.86)", "none"],
+      filter: ["blur(4px)", "blur(0px)"],
+    }, { ease: "linear" });
+    const detach = scroll(effect, { target: shot, offset: ["start end", "start 55%"] });
+    onCalm.push(() => {
+      detach();
+      effect.cancel();
+      // Cancelling leaves the last frame behind as inline styles; drop them too.
+      for (const property of ["opacity", "transform", "filter"]) shot.style.removeProperty(property);
+    });
   }
 }
 </script>
