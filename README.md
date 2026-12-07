@@ -218,7 +218,7 @@ the menu bar icon is hidden. ⓘ buttons explain the less obvious settings.
 | **About** | Version, **Check Now** for updates, with **Install and Relaunch** and the release notes once one is downloaded, and **Automatically check for updates** (on). Links to the source code, changelog and license |
 
 <p align="center">
-  <img src="docs/images/meeting-apps.png" width="380" alt="Settings › Meeting Apps: switches for Teams, Zoom (in a meeting · in sync) and WhatsApp, and under Browser, Web meetings and the browser extension, connected to Microsoft Edge">
+  <img src="docs/images/meeting-apps.png" width="380" alt="Settings › Meeting Apps: switches for Teams, Zoom and WhatsApp, and under Browser, Web meetings and the browser extension, connected to Microsoft Edge (from a folder), with its Install menu">
 </p>
 
 ## FAQ
