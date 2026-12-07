@@ -707,7 +707,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func registerBrowserHosts() {
         let retired = NativeHostInstaller.install()
         guard !retired.isEmpty else { return }
-        DispatchQueue.main.async {
+        // Started from the run loop, not the main queue: a modal session inside a main-queue
+        // block holds back every other main-queue block, browser messages included, until
+        // it is dismissed.
+        RunLoop.main.perform(inModes: [.default]) {
             let alert = NSAlert()
             alert.messageText = "\(retired.joined(separator: " and ")) is no longer supported"
             alert.informativeText = """
