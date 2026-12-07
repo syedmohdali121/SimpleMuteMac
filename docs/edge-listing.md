@@ -21,6 +21,8 @@ README (Google Meet, and Known limitations).
 
 ## Listing
 
+As submitted for 1.1.0 (the live 1.0.0 listing names Google Meet only).
+
 - **Name:** SimpleMuteMac
 - **Category:** Productivity
 - **Short description:** Keeps the mute of Google Meet and other web meetings in step with
@@ -66,6 +68,6 @@ README (Google Meet, and Known limitations).
 ## Updates
 
 - **1.1.0:** adds the `www.scaler.com` content script, a new site permission, so
-  it goes through review again. Submit it only after the first listing is approved, with
-  the notes: "Adds live classes on www.scaler.com alongside Google Meet: the same
+  it goes through review again. The first listing is approved (live 2026-12-07), so it can
+  be submitted now (`dist/SimpleMuteMac-extension-1.1.0.zip`), with the notes: "Adds live classes on www.scaler.com alongside Google Meet: the same
   microphone button, read and pressed the same way."
