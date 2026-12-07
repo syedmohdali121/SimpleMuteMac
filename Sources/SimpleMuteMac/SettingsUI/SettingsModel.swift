@@ -256,6 +256,21 @@ final class SettingsModel: ObservableObject {
 
     func open(_ url: URL) { NSWorkspace.shared.open(url) }
 
+    /// Opens the extension's Edge Add-ons page in Microsoft Edge itself: another browser
+    /// shows it but cannot install from it.
+    func openEdgeAddOns() {
+        guard let store = BridgeEndpoint.edgeAddOns.store else { return }
+        guard let edge = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.microsoft.edgemac") else {
+            let alert = NSAlert()
+            alert.messageText = "Microsoft Edge is not installed"
+            alert.informativeText = "Edge Add-ons installs only into Microsoft Edge. In Chrome or Brave, "
+                + "choose Install › From a Folder… instead."
+            alert.runModal()
+            return
+        }
+        NSWorkspace.shared.open([store], withApplicationAt: edge, configuration: NSWorkspace.OpenConfiguration())
+    }
+
     func showWelcome() { actions.showWelcome() }
 
     func checkForUpdates() { actions.checkForUpdates() }

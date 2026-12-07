@@ -5,7 +5,7 @@ import Foundation
 /// store's, each with its own ID.
 public struct ExtensionCopy: Hashable, Sendable {
     public let id: String
-    /// How Settings names it: "unpacked", "Edge Add-ons".
+    /// How Settings names it: "from a folder", "Edge Add-ons".
     public let name: String
     /// The store's page for it, where there is one.
     public let store: URL?
@@ -15,8 +15,9 @@ public struct ExtensionCopy: Hashable, Sendable {
 public enum BridgeEndpoint {
     public static let hostName = "io.github.syedmohdali121.simplemutemac"
 
-    /// The unpacked copy, pinned by the `key` in its manifest.
-    public static let unpacked = ExtensionCopy(id: "geghhhjeichbmidiecodcecehlgndcbp", name: "unpacked", store: nil)
+    /// The copy Settings › Install › From a Folder… prepares for the browser's Load unpacked,
+    /// pinned by the `key` in its manifest.
+    public static let unpacked = ExtensionCopy(id: "geghhhjeichbmidiecodcecehlgndcbp", name: "from a folder", store: nil)
     /// The Microsoft Edge Add-ons copy, whose ID the store assigned.
     public static let edgeAddOns = ExtensionCopy(
         id: "dpmnjppcjnhkegcndjiokmhlefbkadel", name: "Edge Add-ons",

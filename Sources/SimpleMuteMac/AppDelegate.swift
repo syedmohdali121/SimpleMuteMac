@@ -702,12 +702,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     // MARK: - Browser bridge
 
+    /// Registers the browser hosts, and tells the user once if a retired browser's host had to
+    /// go: the extension there stops reaching the app, and its own popup cannot say why.
+    private func registerBrowserHosts() {
+        let retired = NativeHostInstaller.install()
+        guard !retired.isEmpty else { return }
+        DispatchQueue.main.async {
+            let alert = NSAlert()
+            alert.messageText = "\(retired.joined(separator: " and ")) is no longer supported"
+            alert.informativeText = """
+                SimpleMuteMac no longer keeps web meetings' Mute button in step in \(retired.joined(separator: " or ")), \
+                which is no longer actively developed, and has removed its connection there. Muting your \
+                microphone still works in every app. To keep web meetings in step, use the extension in \
+                Microsoft Edge, Google Chrome or Brave.
+                """
+            NSApp.activate(ignoringOtherApps: true)
+            alert.runModal()
+        }
+    }
+
     /// Opens the way in for the browser extension, and registers it with each browser while
     /// Google Meet sync is on. The socket stays open either way, so turning sync back on
     /// needs no restart; with sync off no browser can start the relay to reach it.
     private func startBrowserBridge() {
         if Settings.syncs(.meet) {
-            NativeHostInstaller.install()
+            registerBrowserHosts()
             BrowserExtensionFiles.refresh()
         } else {
             NativeHostInstaller.uninstall()
@@ -718,12 +737,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // to create its folder.
         NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.didLaunchApplicationNotification, object: nil, queue: .main
-        ) { note in
+        ) { [weak self] note in
             let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
             guard NativeHostInstaller.isBrowser(app?.bundleIdentifier), Settings.syncs(.meet) else { return }
-            NativeHostInstaller.install()
-            DispatchQueue.main.asyncAfter(deadline: .now() + 20) {
-                if Settings.syncs(.meet) { NativeHostInstaller.install() }
+            self?.registerBrowserHosts()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 20) { [weak self] in
+                if Settings.syncs(.meet) { self?.registerBrowserHosts() }
             }
         }
         bridge.onMessage = { [weak self] id, browser, copy, message in
@@ -1177,7 +1196,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 if app == .meet { self?.callHoldChanged() }
                 if app.isBrowser {
                     if on {
-                        NativeHostInstaller.install()
+                        self?.registerBrowserHosts()
                         BrowserExtensionFiles.refresh()
                     } else {
                         NativeHostInstaller.uninstall()
@@ -1185,9 +1204,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     }
                 }
             },
-            installExtension: {
+            installExtension: { [weak self] in
                 // A browser first opened after SimpleMuteMac started has no host yet.
-                if Settings.syncs(.meet) { NativeHostInstaller.install() }
+                if Settings.syncs(.meet) { self?.registerBrowserHosts() }
                 BrowserExtensionFiles.reveal()
             },
             showWelcome: { [weak self] in self?.showWelcome() },

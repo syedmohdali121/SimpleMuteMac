@@ -88,7 +88,7 @@ final class BridgeProtocolTests: XCTestCase {
     }
 
     func testAnOriginNamesItsCopy() {
-        XCTAssertEqual(BridgeEndpoint.copy(origin: "chrome-extension://geghhhjeichbmidiecodcecehlgndcbp/")?.name, "unpacked")
+        XCTAssertEqual(BridgeEndpoint.copy(origin: "chrome-extension://geghhhjeichbmidiecodcecehlgndcbp/")?.name, "from a folder")
         XCTAssertEqual(BridgeEndpoint.copy(origin: "chrome-extension://dpmnjppcjnhkegcndjiokmhlefbkadel/")?.name, "Edge Add-ons")
         XCTAssertNil(BridgeEndpoint.copy(origin: "chrome-extension://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/"))
         XCTAssertEqual(BridgeEndpoint.edgeAddOns.store?.absoluteString,
@@ -99,11 +99,11 @@ final class BridgeProtocolTests: XCTestCase {
     func testConnectionsAreLabelledByCopyAndTwoCopiesInABrowserAreNamed() {
         typealias C = ExtensionConnections.Connection
         let edgeStore = C(browser: "Microsoft Edge", copy: "Edge Add-ons")
-        let edgeUnpacked = C(browser: "Microsoft Edge", copy: "unpacked")
-        let chrome = C(browser: "Google Chrome", copy: "unpacked")
+        let edgeUnpacked = C(browser: "Microsoft Edge", copy: "from a folder")
+        let chrome = C(browser: "Google Chrome", copy: "from a folder")
 
         XCTAssertEqual(ExtensionConnections.labels([edgeStore, chrome, edgeStore]),
-                       ["Google Chrome (unpacked)", "Microsoft Edge (Edge Add-ons)"],
+                       ["Google Chrome (from a folder)", "Microsoft Edge (Edge Add-ons)"],
                        "one label per browser and copy, however many windows connect")
         XCTAssertEqual(ExtensionConnections.doubled([edgeStore, chrome, edgeStore]), [],
                        "the same copy twice (two profiles) is not two copies")
