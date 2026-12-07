@@ -40,9 +40,9 @@ final class BrowserSyncAdapter: MeetingSyncAdapter {
 
     private let bridge: BrowserBridge
     private var sessions = BrowserSessions()
-    /// Connected browsers that said hello with this protocol, by connection, and the
-    /// extension's version each reported.
-    private var browsers: [Int: (name: String, version: String)] = [:]
+    /// Connected browsers that said hello with this protocol, by connection, with the copy
+    /// of the extension each runs and the version it reported.
+    private var browsers: [Int: (name: String, copy: String, version: String)] = [:]
     /// Connected browsers whose extension speaks another protocol: it needs reloading.
     private var incompatible: [Int: String] = [:]
     private var watching = false
@@ -69,8 +69,15 @@ final class BrowserSyncAdapter: MeetingSyncAdapter {
         self.bridge = bridge
     }
 
-    /// Names of the connected browsers, for Settings.
-    var connectedBrowsers: [String] { Array(Set(browsers.values.map(\.name))).sorted() }
+    private var connections: [ExtensionConnections.Connection] {
+        browsers.values.map { ExtensionConnections.Connection(browser: $0.name, copy: $0.copy) }
+    }
+
+    /// The connected browsers, each with its copy of the extension: "Microsoft Edge (Edge Add-ons)".
+    var connectedBrowsers: [String] { ExtensionConnections.labels(connections) }
+
+    /// Browsers with two copies of the extension connected, for a warning in Settings.
+    var doubledBrowsers: [String] { ExtensionConnections.doubled(connections) }
 
     /// Browsers still running an extension older than the one this app ships: they load
     /// the new copy once the extension is reloaded. Only an extension built with the app
@@ -83,7 +90,7 @@ final class BrowserSyncAdapter: MeetingSyncAdapter {
 
     // MARK: - From the bridge
 
-    func received(_ object: [String: Any], from connection: Int, browser: String) {
+    func received(_ object: [String: Any], from connection: Int, browser: String, copy: String) {
         guard let message = BridgeProtocol.Incoming.parse(object) else {
             return Log.write("web: dropped a message from \(browser): \(object["type"] ?? "no type")")
         }
@@ -96,8 +103,8 @@ final class BrowserSyncAdapter: MeetingSyncAdapter {
                 return Log.write("web: \(browser) extension \(ext) speaks protocol \(version), "
                                  + "not \(BridgeProtocol.version); ignored until it is reloaded")
             }
-            browsers[connection] = (browser, ext)
-            Log.write("web: \(browser) extension \(ext) connected")
+            browsers[connection] = (browser, copy, ext)
+            Log.write("web: \(browser) extension \(ext) (\(copy)) connected")
             onConnectionsChange?()
             return
         }

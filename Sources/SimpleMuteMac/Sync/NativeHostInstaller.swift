@@ -11,8 +11,12 @@ enum NativeHostInstaller {
         ("Google Chrome", "Google/Chrome", "com.google.Chrome"),
         ("Chromium", "Chromium", "org.chromium.Chromium"),
         ("Brave", "BraveSoftware/Brave-Browser", "com.brave.Browser"),
-        ("Arc", "Arc/User Data", "company.thebrowser.Browser"),
     ]
+
+    /// Browsers no longer supported, by profile root: a host registered there by an earlier
+    /// version is removed, so the extension stops reaching the app from them. Arc, from
+    /// 1.2.0: no longer developed.
+    static let retired = ["Arc/User Data"]
 
     /// Whether `bundleID` is one of the browsers above.
     static func isBrowser(_ bundleID: String?) -> Bool {
@@ -63,15 +67,33 @@ enum NativeHostInstaller {
             }
         }
         Log.write("bridge: host registered with \(registered.isEmpty ? "no browser" : registered.joined(separator: ", "))")
+        removeRetired()
+    }
+
+    /// Removes this app's manifest from the retired browsers, where an earlier version left it.
+    private static func removeRetired() {
+        for root in retired {
+            let file = manifest(in: root)
+            guard FileManager.default.fileExists(atPath: file.path) else { continue }
+            do {
+                try FileManager.default.removeItem(at: file)
+                Log.write("bridge: host removed from \(root), no longer supported")
+            } catch {
+                Log.write("bridge: cannot remove the host from \(root): \(error.localizedDescription)", level: .error)
+            }
+        }
+    }
+
+    private static func manifest(in root: String) -> URL {
+        support.appendingPathComponent(root, isDirectory: true)
+            .appendingPathComponent("NativeMessagingHosts/\(fileName)")
     }
 
     /// Removes this app's manifest from every browser, for when browser sync is turned off.
     static func uninstall() {
         guard !TestHook.isActive else { return }
-        for browser in browsers {
-            let file = support.appendingPathComponent(browser.root, isDirectory: true)
-                .appendingPathComponent("NativeMessagingHosts/\(fileName)")
-            try? FileManager.default.removeItem(at: file)
+        for root in browsers.map(\.root) + retired {
+            try? FileManager.default.removeItem(at: manifest(in: root))
         }
     }
 }

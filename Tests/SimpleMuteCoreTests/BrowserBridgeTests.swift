@@ -86,6 +86,30 @@ final class BridgeProtocolTests: XCTestCase {
         XCTAssertFalse(BridgeEndpoint.isAllowed(origin: "chrome-extension://geghhhjeichbmidiecodcecehlgndcbp"))
         XCTAssertFalse(BridgeEndpoint.isAllowed(origin: ""))
     }
+
+    func testAnOriginNamesItsCopy() {
+        XCTAssertEqual(BridgeEndpoint.copy(origin: "chrome-extension://geghhhjeichbmidiecodcecehlgndcbp/")?.name, "unpacked")
+        XCTAssertEqual(BridgeEndpoint.copy(origin: "chrome-extension://dpmnjppcjnhkegcndjiokmhlefbkadel/")?.name, "Edge Add-ons")
+        XCTAssertNil(BridgeEndpoint.copy(origin: "chrome-extension://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/"))
+        XCTAssertEqual(BridgeEndpoint.edgeAddOns.store?.absoluteString,
+                       "https://microsoftedge.microsoft.com/addons/detail/dpmnjppcjnhkegcndjiokmhlefbkadel",
+                       "the store page names the ID the app accepts")
+    }
+
+    func testConnectionsAreLabelledByCopyAndTwoCopiesInABrowserAreNamed() {
+        typealias C = ExtensionConnections.Connection
+        let edgeStore = C(browser: "Microsoft Edge", copy: "Edge Add-ons")
+        let edgeUnpacked = C(browser: "Microsoft Edge", copy: "unpacked")
+        let chrome = C(browser: "Google Chrome", copy: "unpacked")
+
+        XCTAssertEqual(ExtensionConnections.labels([edgeStore, chrome, edgeStore]),
+                       ["Google Chrome (unpacked)", "Microsoft Edge (Edge Add-ons)"],
+                       "one label per browser and copy, however many windows connect")
+        XCTAssertEqual(ExtensionConnections.doubled([edgeStore, chrome, edgeStore]), [],
+                       "the same copy twice (two profiles) is not two copies")
+        XCTAssertEqual(ExtensionConnections.doubled([edgeStore, edgeUnpacked, chrome]), ["Microsoft Edge"])
+        XCTAssertEqual(ExtensionConnections.labels([]), [])
+    }
 }
 
 final class BrowserSessionsTests: XCTestCase {

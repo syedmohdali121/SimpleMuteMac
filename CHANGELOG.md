@@ -11,6 +11,21 @@ TuanBT; its earlier history is in that repository.
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-07
+
+### Added
+- Settings › Meeting Apps › Browser extension: **Install** is a menu. **Microsoft Edge (Edge
+  Add-ons)** opens the extension's store page; **Chrome, Brave or Chromium (Load
+  Unpacked…)** prepares the unpacked copy, as Install… did.
+- The browser extension's status names the copy each browser runs, Edge Add-ons or
+  unpacked, and a warning appears when a browser has both connected: in one profile both
+  act on every meeting tab.
+
+### Removed
+- Arc, which is no longer actively developed. SimpleMuteMac no longer registers its browser
+  bridge with Arc and removes the one an earlier version put there, so the extension stops
+  reaching the app from Arc.
+
 ## [1.1.0] - 2026-12-02
 
 ### Added

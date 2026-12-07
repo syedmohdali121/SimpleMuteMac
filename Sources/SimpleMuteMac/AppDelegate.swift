@@ -726,8 +726,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 if Settings.syncs(.meet) { NativeHostInstaller.install() }
             }
         }
-        bridge.onMessage = { [weak self] id, browser, message in
-            self?.meet.received(message, from: id, browser: browser)
+        bridge.onMessage = { [weak self] id, browser, copy, message in
+            self?.meet.received(message, from: id, browser: browser, copy: copy)
         }
         bridge.onClose = { [weak self] id in self?.meet.closed(id) }
         meet.onConnectionsChange = { [weak self] in
@@ -1209,6 +1209,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                                             meetingApps: self.sync.status,
                                             browsers: self.meet.connectedBrowsers,
                                             outdatedBrowsers: self.meet.outdatedBrowsers,
+                                            doubledBrowsers: self.meet.doubledBrowsers,
                                             update: self.updater.phase,
                                             releasePage: self.updater.releasePage,
                                             updated: self.updated,

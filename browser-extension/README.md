@@ -2,7 +2,7 @@
 
 Keeps the microphone button of a web meeting (Google Meet and others) in step with
 [SimpleMuteMac](../README.md), the macOS microphone mute app. A Manifest V3 extension for
-Chromium browsers: tested in Microsoft Edge; Chrome, Brave and Arc use the same code.
+Chromium browsers: tested in Microsoft Edge; Chrome and Brave use the same code.
 
 ## How it talks to the app
 
