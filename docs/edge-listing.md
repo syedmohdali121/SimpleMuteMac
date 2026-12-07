@@ -9,8 +9,15 @@ Not linked from the site.
 **Extension ID:** Edge assigns the ID when the product is created, before publishing (Partner
 Center › Extension overview › Extension identity › CRX ID). The Edge one,
 `dpmnjppcjnhkegcndjiokmhlefbkadel`, is in `BridgeEndpoint.extensionIDs` from 1.0.1; publish
-an app release with a store's ID before submitting there, so reviewers can test it. Once the
-listing is live, point the README's Google Meet instructions at the store.
+an app release with a store's ID before submitting there, so reviewers can test it.
+
+**Live:** <https://microsoftedge.microsoft.com/addons/detail/dpmnjppcjnhkegcndjiokmhlefbkadel>
+since 2026-12-07, version 1.0.0 (Google Meet only); the README's Google Meet instructions
+point there. Its manifest version is the app's `VERSION` at packaging, so an update
+carrying the site table is 1.1.0. The live version:
+`curl -s https://microsoftedge.microsoft.com/addons/getproductdetailsbycrxid/dpmnjppcjnhkegcndjiokmhlefbkadel`
+(`version`). When an update with every site is live, drop "Google Meet only" from the
+README (Google Meet, and Known limitations).
 
 ## Listing
 
