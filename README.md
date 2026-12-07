@@ -76,7 +76,9 @@ The Accessibility API is the remaining way to keep that indicator in sync.
   sites, in Edge, Chrome, Brave or Arc: the extension presses the site's own microphone
   button and follows a mute made there (its button, or ⌘D in Meet). It talks only to
   SimpleMuteMac on this Mac, through the browser's native messaging: no network, no open
-  port. See *Does it work with Google Meet?* and *Other web meetings*
+  port. In Edge, from [Edge Add-ons][edge-addons] (Google Meet for now; the other sites
+  come with its next update). See *Does it work with Google Meet?* and *Other web
+  meetings*
 - **Follows the meeting app, both ways** — the app is read for as long as the call has the
   microphone open: mute or unmute inside Teams, Zoom or WhatsApp — its button, its own shortcut, a
   headset it listens to — and the microphone follows, instead of the app showing you live
@@ -396,16 +398,23 @@ button or ⌘D — mutes or unmutes the microphone too. The pre-join screen is n
 Meet does not react to the device being muted, so a mute made by something else during a
 live Meet call is kept rather than undone.
 
-**Adding the extension:** Settings › Meeting Apps › Browser extension › **Install…** shows
-its folder and copies the folder's path. In the browser, open the Extensions page (Edge:
-`edge://extensions`, Chrome: `chrome://extensions`), turn on **Developer mode**, choose
-**Load unpacked**, and pick that folder (⌘⇧G, then paste the path). Reload any Meet tab
-that was already open: a browser only adds an extension to pages opened after it. Once is
+**Adding the extension in Edge:** install it from [Edge Add-ons][edge-addons], then reload
+any Meet tab that was already open: a browser only adds an extension to pages opened after
+it. The store updates it. It needs SimpleMuteMac 1.0.1 or later, the first to accept the
+store's copy. For now the store copy keeps Google Meet in step; the other sites come with
+its next update.
+
+**In Chrome, Brave or Arc**, or for every site in Edge today: Settings › Meeting Apps ›
+Browser extension › **Install…** shows its folder and copies the folder's path. In the
+browser, open the Extensions page (Edge: `edge://extensions`, Chrome:
+`chrome://extensions`), turn on **Developer mode**, choose **Load unpacked**, and pick that
+folder (⌘⇧G, then paste the path). Reload any meeting tab that was already open. Once is
 enough: SimpleMuteMac keeps the folder up to date, and Settings says when to reload the
-extension to pick up an update. Its Edge Add-ons listing is in review; until it is
-published, Load unpacked is the way to install it. Moving to the store copy later? Remove
-the unpacked one first (Extensions › Remove) and reload any open Meet tab: with both
-installed, each tries to keep Meet in step.
+extension to pick up an update.
+
+Install one copy, not both: with both, each tries to keep Meet in step. Moving from the
+unpacked copy to the store's? Remove the unpacked one first (Extensions › Remove) and
+reload any open meeting tab.
 
 **With the Meet tab in the background** (another tab in front of it in its window), Meet
 still takes the press but does not show it until you look at the tab again. SimpleMuteMac
@@ -516,10 +525,9 @@ around it. Known bugs and planned work are
   language those apps may not be kept in step.
 - **Only the web meeting sites the extension lists are kept in step** (Google Meet, and the
   others in its site list), and only in Chromium browsers (Edge, Chrome, Brave, Arc). Other
-  sites, Safari and Firefox are still covered by the microphone mute. The Edge Add-ons copy
-  covers Google Meet only until its next update is approved; the copy SimpleMuteMac
-  installs (Load unpacked) has every site. The extension is installed with **Load unpacked** while its Edge
-  Add-ons listing is in review.
+  sites, Safari and Firefox are still covered by the microphone mute. The
+  [Edge Add-ons][edge-addons] copy covers Google Meet only until its next update is
+  approved; the copy SimpleMuteMac installs (Load unpacked) has every site.
 - **A Meet tab in the background** takes a mute, but Meet shows it only once the tab is in
   front again.
 - **Some microphones cannot be silenced**, or cannot be confirmed silent, such as virtual
@@ -533,7 +541,8 @@ around it. Known bugs and planned work are
 
 - macOS 13 or later
 - **Accessibility** permission — for Teams, Zoom and WhatsApp mute button sync (muting itself needs no permission)
-- For web meetings: the SimpleMuteMac extension in Edge, Chrome, Brave or Arc
+- For web meetings: the SimpleMuteMac extension in Edge ([Edge Add-ons][edge-addons], Google
+  Meet for now), or Load unpacked in Chrome, Brave or Arc, or in Edge for every site
 
 ## How it works
 
@@ -629,3 +638,5 @@ report a security problem, please don't open an issue; see [SECURITY.md](SECURIT
 ## License
 
 [MIT](LICENSE)
+
+[edge-addons]: https://microsoftedge.microsoft.com/addons/detail/dpmnjppcjnhkegcndjiokmhlefbkadel
