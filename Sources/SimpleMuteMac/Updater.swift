@@ -71,13 +71,13 @@ final class Updater: @unchecked Sendable {
     private(set) var phase: Phase = .idle {
         didSet { if phase != oldValue { onChange?() } }
     }
-    /// The page of the release found, for its notes.
-    private(set) var releasePage: URL?
     var onChange: (() -> Void)?
     /// Why installing must wait, read fresh each time it is asked.
     var installBlock: () -> UpdateCheck.InstallBlock? = { .microphoneInUse }
 
     static let releasesPage = AppInfo.repository.appendingPathComponent("releases")
+    /// A release's page on GitHub, for the notes of the update on offer.
+    static func releaseNotes(version: String) -> URL { UpdateCheck.Releases(releasesPage)!.page(version: version) }
     static let bundleIdentifier = "io.github.syedmohdali121.simplemutemac"
     private static let appName = "SimpleMuteMac.app"
     /// Hidden beside the app while an install is under way: the copy on its way in, then
@@ -86,9 +86,8 @@ final class Updater: @unchecked Sendable {
 
     /// Where releases are read from, and the key their manifests must be signed with.
     private struct Source {
-        let feed: URL
+        let releases: UpdateCheck.Releases
         let key: Data
-        let allowsLoopback: Bool
     }
 
     private static let source: Source = {
@@ -96,16 +95,18 @@ final class Updater: @unchecked Sendable {
         // The harness serves its own release from this Mac, signed with a key it made for
         // the run. Only an e2e build launched by the harness looks anywhere else.
         let env = ProcessInfo.processInfo.environment
-        if TestHook.isActive, let feed = env["SIMPLEMUTE_UPDATE_FEED"].flatMap(URL.init(string:)),
+        if TestHook.isActive,
+           let releases = env["SIMPLEMUTE_UPDATE_RELEASES"].flatMap(URL.init(string:))
+               .flatMap({ UpdateCheck.Releases($0, allowsLoopback: true) }),
            let key = env["SIMPLEMUTE_UPDATE_KEY"].flatMap({ Data(base64Encoded: $0) }) {
-            return Source(feed: feed, key: key, allowsLoopback: true)
+            return Source(releases: releases, key: key)
         }
         #endif
         return Source(
-            feed: URL(string: "https://api.github.com/repos/syedmohdali121/SimpleMuteMac/releases/latest")!,
+            // The release's own files, not GitHub's API: no hourly limit per network.
+            releases: UpdateCheck.Releases(releasesPage)!,
             // ReleaseUtils/make-update-key.swift; sign-update.swift refuses any other key.
-            key: Data(base64Encoded: publicKey)!,
-            allowsLoopback: false)
+            key: Data(base64Encoded: publicKey)!)
     }()
 
     static let publicKey = "K2SidGTTGkvAeTsleJhYMOZgRA9EUEUMAO5FKRYsYjY=" // update-public-key
@@ -128,6 +129,11 @@ final class Updater: @unchecked Sendable {
         config.timeoutIntervalForRequest = 30
         config.timeoutIntervalForResource = 10 * 60
         config.httpAdditionalHeaders = ["User-Agent": "SimpleMuteMac/\(AppInfo.version)"]
+        // GitHub's download redirects set cookies; none are kept or sent, so a check carries
+        // nothing but the request itself.
+        config.httpShouldSetCookies = false
+        config.httpCookieAcceptPolicy = .never
+        config.httpCookieStorage = nil
         return URLSession(configuration: config)
     }
 
@@ -231,21 +237,8 @@ final class Updater: @unchecked Sendable {
         guard let current = AppVersion(AppInfo.version, build: Int(AppInfo.build) ?? -1) else {
             throw Failure("This copy has no version to compare (\(AppInfo.versionString)).")
         }
-        let source = Self.source
-        let feed = try await fetch(session, source.feed, limit: 1 << 20, accept: "application/vnd.github+json")
-        guard let release = UpdateCheck.release(from: feed, allowsLoopback: source.allowsLoopback) else {
-            throw Failure("GitHub's answer could not be read.")
-        }
-        await MainActor.run { self.releasePage = release.page }
-        guard let manifestURL = release.assets[UpdateCheck.manifestName],
-              let signatureURL = release.assets[UpdateCheck.signatureName] else {
-            throw Failure("The latest release (\(release.tag)) cannot be installed from here.")
-        }
-        let manifestData = try await fetch(session, manifestURL, limit: 64 * 1024)
-        let signature = try await fetch(session, signatureURL, limit: 1024)
-        guard let manifest = UpdateCheck.manifest(manifestData, signature: signature, publicKey: source.key) else {
-            throw Failure("The update's signature did not verify, so it was not downloaded.")
-        }
+        let releases = Self.source.releases
+        let manifest = try await fetchManifest(session, releases)
         switch UpdateCheck.verdict(manifest, current: current, system: ProcessInfo.processInfo.operatingSystemVersion) {
         case .notNewer:
             return .upToDate
@@ -265,9 +258,7 @@ final class Updater: @unchecked Sendable {
                 if self.staged?.folder == staged.folder { self.discardStaged() }
             }
         }
-        guard let zipURL = release.assets[manifest.zip] else {
-            throw Failure("The release has no \(manifest.zip).")
-        }
+        let zipURL = releases.zip(for: manifest)
 
         let folder = Self.staging.appendingPathComponent(UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -306,15 +297,48 @@ final class Updater: @unchecked Sendable {
         }
     }
 
+    /// The latest release's signed manifest, only once its signature verifies. The manifest
+    /// and its signature are two requests: one release published between them pairs files
+    /// from different releases, so a mismatch is fetched once more before it counts.
+    private func fetchManifest(_ session: URLSession, _ releases: UpdateCheck.Releases) async throws -> UpdateManifest {
+        let key = Self.source.key
+        for attempt in 1...2 {
+            let data = try await fetch(session, releases.manifest, limit: 64 * 1024)
+            let signature = try await fetch(session, releases.signature, limit: 1024)
+            if let manifest = UpdateCheck.manifest(data, signature: signature, publicKey: key) { return manifest }
+            if attempt == 1 { Log.write("updates: the manifest's signature did not verify; fetching both again") }
+        }
+        throw Failure("The update's signature did not verify, so it was not downloaded.")
+    }
+
+    /// What an answer other than 200 means here. A limit is said to be one only when GitHub
+    /// says so (429, or 403 with Retry-After or no requests remaining): any other 403 is a
+    /// refusal that waiting will not fix. The latest release without an update for this app
+    /// is a 404.
+    private static func failure(_ response: URLResponse, download: Bool) -> Failure {
+        let http = response as? HTTPURLResponse
+        let status = http?.statusCode ?? 0
+        let limited = status == 429 || (status == 403
+            && (http?.value(forHTTPHeaderField: "Retry-After") != nil
+                || http?.value(forHTTPHeaderField: "X-RateLimit-Remaining") == "0"))
+        if limited { return Failure("GitHub is limiting requests from this network. Try again later.") }
+        switch status {
+        case 403:
+            return Failure(download ? "GitHub refused the download (HTTP 403)." : "GitHub refused the request (HTTP 403).")
+        case 404 where !download:
+            return Failure("The latest release has no update for this app, so it cannot be installed from here.")
+        default:
+            return Failure(download ? "The download failed (HTTP \(status))." : "GitHub answered HTTP \(status).")
+        }
+    }
+
     /// At most `limit` bytes: a longer answer is stopped as soon as it passes it.
-    private func fetch(_ session: URLSession, _ url: URL, limit: Int, accept: String? = nil) async throws -> Data {
-        var request = URLRequest(url: url)
-        if let accept { request.setValue(accept, forHTTPHeaderField: "Accept") }
-        let (bytes, response) = try await session.bytes(for: request)
+    private func fetch(_ session: URLSession, _ url: URL, limit: Int) async throws -> Data {
+        let (bytes, response) = try await session.bytes(for: URLRequest(url: url))
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         guard status == 200 else {
             bytes.task.cancel()
-            throw Failure("GitHub answered HTTP \(status).")
+            throw Self.failure(response, download: false)
         }
         guard response.expectedContentLength <= Int64(limit) else {
             bytes.task.cancel()
@@ -340,7 +364,7 @@ final class Updater: @unchecked Sendable {
         let tooLarge = Failure("The download was larger than the signed update, so it was stopped.")
         guard status == 200 else {
             bytes.task.cancel()
-            throw Failure("The download failed (HTTP \(status)).")
+            throw Self.failure(response, download: true)
         }
         guard response.expectedContentLength <= Int64(limit) else {
             bytes.task.cancel()
@@ -597,7 +621,7 @@ final class Updater: @unchecked Sendable {
         // Opened as the harness opens it, so the new version is under test too.
         if TestHook.isActive {
             let env = ProcessInfo.processInfo.environment
-            openArguments += ["SIMPLEMUTE_E2E", "SIMPLEMUTE_UPDATE_FEED", "SIMPLEMUTE_UPDATE_KEY", "SIMPLEMUTE_LOG_DIR"]
+            openArguments += ["SIMPLEMUTE_E2E", "SIMPLEMUTE_UPDATE_RELEASES", "SIMPLEMUTE_UPDATE_KEY", "SIMPLEMUTE_LOG_DIR"]
                 .compactMap { name in env[name].map { ["--env", "\(name)=\($0)"] } }.flatMap { $0 }
             if simulation == .silent {
                 // A file, read once: `open` hands the helper's whole environment on, so a

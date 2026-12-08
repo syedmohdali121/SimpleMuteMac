@@ -50,8 +50,6 @@ final class SettingsModel: ObservableObject {
         var outdatedBrowsers: [String] = []
         var doubledBrowsers: [String] = []
         var update: Updater.Phase = .idle
-        /// The page of the release the last check found.
-        var releasePage: URL?
         /// This launch is an update the last run installed.
         var updated: Updater.Updated?
         var microphoneInUse = false
@@ -77,7 +75,6 @@ final class SettingsModel: ObservableObject {
     @Published private(set) var outdatedBrowsers: [String] = []
     @Published private(set) var doubledBrowsers: [String] = []
     @Published private(set) var update = Updater.Phase.idle
-    @Published private(set) var releasePage: URL?
     @Published private(set) var updated: Updater.Updated?
     @Published private(set) var autoCheckUpdates = true
     @Published private(set) var microphoneInUse = false
@@ -113,7 +110,6 @@ final class SettingsModel: ObservableObject {
         set(\.outdatedBrowsers, status.outdatedBrowsers)
         set(\.doubledBrowsers, status.doubledBrowsers)
         set(\.update, status.update)
-        set(\.releasePage, status.releasePage)
         set(\.updated, status.updated)
         set(\.autoCheckUpdates, Settings.autoCheckUpdates)
         set(\.verboseUntil, Settings.verboseLoggingUntil)

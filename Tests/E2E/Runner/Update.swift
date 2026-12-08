@@ -53,12 +53,15 @@ extension Scenarios {
 
         let port = 18000 + Int(getpid() % 2000)
         let base = "http://127.0.0.1:\(port)"
-        let latest: [String: Any] = [
-            "tag_name": "v99.0.0", "html_url": "https://github.com/syedmohdali121/SimpleMuteMac/releases/tag/v99.0.0",
-            "draft": false, "prerelease": false,
-            "assets": ["update.json", "update.json.sig", zipName].map { ["name": $0, "browser_download_url": "\(base)/\($0)"] },
-        ]
-        try JSONSerialization.data(withJSONObject: latest).write(to: feed.appendingPathComponent("latest.json"))
+        // Laid out as GitHub serves a release's files: the newest release's under
+        // latest/download/, each release's under download/<tag>/. Links, so the files below
+        // can be swapped in place for each case.
+        for (folder, name) in [("latest/download", "update.json"), ("latest/download", "update.json.sig"),
+                               ("download/v99.0.0", zipName)] {
+            let dir = feed.appendingPathComponent(folder, isDirectory: true)
+            try fm.createDirectory(at: dir, withIntermediateDirectories: true)
+            try fm.createSymbolicLink(atPath: dir.appendingPathComponent(name).path, withDestinationPath: "../../\(name)")
+        }
         let http = Process()
         http.executableURL = URL(fileURLWithPath: "/usr/bin/python3")
         http.arguments = ["-m", "http.server", String(port), "--bind", "127.0.0.1", "--directory", feed.path]
@@ -66,13 +69,13 @@ extension Scenarios {
         http.standardError = FileHandle.nullDevice
         try http.run()
         server = http
-        guard waitFor(10, { (try? Data(contentsOf: URL(string: "\(base)/latest.json")!)) != nil }) else {
+        guard waitFor(10, { (try? Data(contentsOf: URL(string: "\(base)/latest/download/update.json")!)) != nil }) else {
             throw E2EError("the local release feed did not come up")
         }
 
         // The copy under test, trusting only this run's key and reading only this feed.
         if let pid = try? Hook.state().pid { _ = AppProcess.signal(pid, SIGTERM) }
-        let env = ["SIMPLEMUTE_UPDATE_FEED": "\(base)/latest.json",
+        let env = ["SIMPLEMUTE_UPDATE_RELEASES": base,
                    "SIMPLEMUTE_UPDATE_KEY": key.publicKey.rawRepresentation.base64EncodedString()]
         var state = try AppProcess.launch(installed.path, env: env)
         var pid = state.pid

@@ -91,31 +91,40 @@ public enum UpdateCheck {
     public static let manifestName = "update.json"
     public static let signatureName = "update.json.sig"
 
-    /// The latest release, from GitHub's `releases/latest` answer.
-    public struct Release: Equatable, Sendable {
-        public let tag: String
-        public let page: URL
-        /// Asset name to download URL.
-        public let assets: [String: URL]
-    }
+    /// Where a release's files are, from the repository's releases URL
+    /// ("https://github.com/<owner>/<repo>/releases"). `latest/download/<name>` answers with
+    /// that file from the newest published release, which GitHub's API is not involved in, so
+    /// no API rate limit applies (60 requests an hour per network without signing in). The
+    /// zip is fetched from the release the verified manifest names, never "latest" again.
+    public struct Releases: Equatable, Sendable {
+        public let base: URL
 
-    /// `allowsLoopback`: plain http to 127.0.0.1 counts as well, for the end-to-end
-    /// harness's own feed. Never in a shipped build.
-    public static func release(from json: Data, allowsLoopback: Bool = false) -> Release? {
-        guard let object = try? JSONSerialization.jsonObject(with: json) as? [String: Any],
-              let tag = object["tag_name"] as? String,
-              let page = (object["html_url"] as? String).flatMap(URL.init(string:)),
-              object["draft"] as? Bool != true, object["prerelease"] as? Bool != true,
-              let list = object["assets"] as? [[String: Any]] else { return nil }
-        var assets: [String: URL] = [:]
-        for asset in list {
-            guard let name = asset["name"] as? String,
-                  let url = (asset["browser_download_url"] as? String).flatMap(URL.init(string:)),
-                  url.scheme == "https" || (allowsLoopback && url.scheme == "http" && url.host == "127.0.0.1")
-            else { continue }
-            assets[name] = url
+        /// nil unless https; plain http to 127.0.0.1 too with `allowsLoopback`, for the
+        /// end-to-end harness's own feed. Never in a shipped build.
+        public init?(_ base: URL, allowsLoopback: Bool = false) {
+            guard base.scheme == "https" || (allowsLoopback && base.scheme == "http" && base.host == "127.0.0.1")
+            else { return nil }
+            self.base = base
         }
-        return Release(tag: tag, page: page, assets: assets)
+
+        public var manifest: URL { latest(UpdateCheck.manifestName) }
+        public var signature: URL { latest(UpdateCheck.signatureName) }
+
+        /// The zip a verified manifest signed for, in that version's release: tags are
+        /// "v" + VERSION (publish-update.sh refuses any other).
+        public func zip(for manifest: UpdateManifest) -> URL {
+            base.appendingPathComponent("download").appendingPathComponent("v\(manifest.version)")
+                .appendingPathComponent(manifest.zip)
+        }
+
+        /// The release's page on GitHub.
+        public func page(version: String) -> URL {
+            base.appendingPathComponent("tag").appendingPathComponent("v\(version)")
+        }
+
+        private func latest(_ name: String) -> URL {
+            base.appendingPathComponent("latest").appendingPathComponent("download").appendingPathComponent(name)
+        }
     }
 
     /// The manifest, only if `signature` is the key's Ed25519 signature of exactly these

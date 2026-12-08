@@ -11,6 +11,20 @@ TuanBT; its earlier history is in that repository.
 
 ## [Unreleased]
 
+## [1.3.1] - 2026-12-09
+
+### Fixed
+- Checking for updates could fail with "GitHub answered HTTP 403." on a network whose
+  GitHub API allowance was used up (60 requests an hour per network without signing in,
+  shared by every device behind it). The check now downloads the latest release's signed
+  update.json directly, which is not limited that way, and fetches the update from the
+  release it names. When GitHub does limit a network, the message says so; another
+  refusal says that instead. A check keeps and sends no cookies.
+- A copy older than 1.3.1 still asks GitHub's API, so on such a network it may not find
+  1.3.1 by itself: download it from
+  [Releases](https://github.com/syedmohdali121/SimpleMuteMac/releases/latest), or run
+  `brew upgrade --cask simplemutemac`.
+
 ## [1.3.0] - 2026-12-08
 
 ### Added
