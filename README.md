@@ -455,7 +455,10 @@ the site. Joining muted starts the call too. Leaving the meeting ends it, and th
 cleared a few seconds later, as after any call.
 
 The sites today: **Google Meet**; **Scaler** live classes; and **Bosscoder Academy**
-sessions (from 1.3.0), where ⌘D works as in Meet.
+sessions, where ⌘D works as in Meet (from extension 1.3.0; tested in a mentor session in
+Edge, the student view not yet). Until the Edge Add-ons copy has 1.3.0, Bosscoder Academy
+needs the copy from Settings › Meeting Apps › Browser extension › **Install** › **From a
+Folder…**.
 
 Want a site added? [Ask for
 one](https://github.com/syedmohdali121/SimpleMuteMac/issues/new?template=feature_request.yml).

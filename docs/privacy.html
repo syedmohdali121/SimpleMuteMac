@@ -43,8 +43,9 @@ no analytics and no telemetry. The only traffic is to GitHub, described below.</
   <li>It runs only on <code>https://meet.google.com</code>, <code>https://www.scaler.com</code>
       and <code>https://video.bosscoderacademy.com</code> (every page of each, as all are
       single-page sites). There it watches the page for the meeting's microphone and leave
-      buttons, notes a click on the microphone button, and reads and presses that button; on
-      Scaler only on a live class page, on Bosscoder Academy only in a session's room. Nothing else on
+      buttons, notes a click on the microphone button (and on Bosscoder Academy its ⌘D), and
+      reads and presses that button; it keeps the app in step only in a meeting: on Scaler
+      only on a live class page, on Bosscoder Academy only in a session's room. Nothing else on
       the page is read, kept or sent anywhere.</li>
   <li>It talks only to SimpleMuteMac on the same Mac, through the browser's native messaging.
       It makes no network requests of its own, and stores nothing.</li>

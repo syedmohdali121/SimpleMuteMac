@@ -19,7 +19,8 @@ Meeting tab (content/page.js) ⇄ service worker (background.js)
 - **Permissions:** `nativeMessaging`; `alarms`, to retry after the worker has gone idle
   with the app not running; and a content script on `https://meet.google.com/*` and
   `https://www.scaler.com/*` (there it acts only on a live class page) and
-  `https://video.bosscoderacademy.com/*` (only in a session's room). No host
+  `https://video.bosscoderacademy.com/*` (it keeps the app in step only in a session's
+  room). No host
   permissions elsewhere, no storage, no network requests.
 - **Who can talk to whom:** the browser starts the relay only for the IDs in the host
   manifest. The relay refuses any other origin, and talks only to a socket owned by the

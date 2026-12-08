@@ -82,7 +82,8 @@
   };
 
   // Bosscoder Academy's mentor sessions, on 100ms Prebuilt, measured in Edge on 2026-12-08
-  // (mentor view, /meeting/<id>/teacher). The button has no aria state and hashed classes;
+  // (mentor view, /meeting/<id>/teacher; the student view and the preview screen are not
+  // measured). The button has no aria state and hashed classes;
   // its icon's data-testid names the state, and is swapped as it changes. A click takes
   // effect once the SDK confirms, within a second. The button stays current in a hidden tab.
   // Muting mid-session keeps the microphone open, but a session joined muted does not open

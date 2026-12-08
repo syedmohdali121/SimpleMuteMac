@@ -18,7 +18,8 @@ TuanBT; its earlier history is in that repository.
   Meet and Scaler: the shortcut mutes or unmutes the session's own microphone button, a
   click on it or ⌘D mutes or unmutes the microphone, and a session joined muted holds the
   call, so the first press of the shortcut unmutes it. Tested live in a mentor session in
-  Edge.
+  Edge (teacher view); the student view is not tested yet. Needs extension 1.3.0: the copy
+  from Install › From a Folder… until the Edge Add-ons copy is updated.
 
 ## [1.2.0] - 2026-12-07
 
