@@ -265,9 +265,11 @@ Yes — free, open source, MIT licensed. No account, no subscription, no analyti
 
 ### How do updates work?
 
-Once a day (and a minute after launch, if a day has passed) SimpleMuteMac asks GitHub for
-the latest release. That is an ordinary web request carrying the app's version; nothing
-else is sent. Switch it off under **Settings › About › Automatically check for updates**;
+Once a day (and a minute after launch, if a day has passed) SimpleMuteMac downloads the
+latest release's signed `update.json` from GitHub. That is an ordinary download carrying
+the app's version; nothing else is sent. From 1.3.1 it is not a request to GitHub's API,
+so the API's hourly limit per network (which a shared hotspot or office network can use
+up) no longer gets in the way. Switch it off under **Settings › About › Automatically check for updates**;
 **Check Now** still works.
 
 A newer release is downloaded in the background, and a blue dot on the menu bar icon says

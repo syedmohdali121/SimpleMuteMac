@@ -11,6 +11,15 @@ TuanBT; its earlier history is in that repository.
 
 ## [Unreleased]
 
+## [1.3.1] - 2026-12-09
+
+### Fixed
+- Checking for updates could fail with "GitHub answered HTTP 403." on a network whose
+  GitHub API allowance was used up (60 requests an hour per network without signing in,
+  shared by every device behind it). The check now downloads the latest release's signed
+  update.json directly, which is not limited that way, and fetches the update from the
+  release it names. When GitHub does limit a network, the message says so.
+
 ## [1.3.0] - 2026-12-08
 
 ### Added

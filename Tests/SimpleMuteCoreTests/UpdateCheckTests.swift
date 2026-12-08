@@ -102,22 +102,26 @@ final class UpdateCheckTests: XCTestCase {
         XCTAssertEqual(UpdateCheck.architectures(ofExecutableHeader: Data(be(0xCAFE_BABE) + be(3))), [], "cut short")
     }
 
-    func testTheReleaseFeedIsReadForHTTPSAssetsOnly() {
-        let json = """
-        {"tag_name": "v0.8.0", "html_url": "https://github.com/x/y/releases/tag/v0.8.0", "draft": false, "prerelease": false,
-         "assets": [{"name": "update.json", "browser_download_url": "https://github.com/x/y/releases/download/v0.8.0/update.json"},
-                    {"name": "update.json.sig", "browser_download_url": "http://example.com/update.json.sig"}]}
-        """
-        let release = UpdateCheck.release(from: Data(json.utf8))
-        XCTAssertEqual(release?.tag, "v0.8.0")
-        XCTAssertNotNil(release?.assets["update.json"])
-        XCTAssertNil(release?.assets["update.json.sig"], "not over plain http")
-        XCTAssertNil(UpdateCheck.release(from: Data(json.utf8), allowsLoopback: true)?.assets["update.json.sig"],
+    func testReleaseFilesComeFromDownloadLinksNotTheAPI() {
+        let releases = UpdateCheck.Releases(URL(string: "https://github.com/x/y/releases")!)!
+        XCTAssertEqual(releases.manifest.absoluteString, "https://github.com/x/y/releases/latest/download/update.json")
+        XCTAssertEqual(releases.signature.absoluteString, "https://github.com/x/y/releases/latest/download/update.json.sig")
+        let manifest = UpdateManifest(version: "1.3.1", build: 19, zip: "SimpleMuteMac-1.3.1-19.zip", size: 1,
+                                      sha256: String(repeating: "a", count: 64), minimumSystem: "13.0",
+                                      cdhash: String(repeating: "b", count: 40))
+        XCTAssertEqual(releases.zip(for: manifest).absoluteString,
+                       "https://github.com/x/y/releases/download/v1.3.1/SimpleMuteMac-1.3.1-19.zip",
+                       "the zip comes from the release the signed manifest names, not from latest")
+        XCTAssertEqual(releases.page(version: "1.3.1").absoluteString, "https://github.com/x/y/releases/tag/v1.3.1")
+    }
+
+    func testReleaseFilesAreReadOverHTTPSOnly() {
+        XCTAssertNil(UpdateCheck.Releases(URL(string: "http://github.com/x/y/releases")!), "not over plain http")
+        XCTAssertNil(UpdateCheck.Releases(URL(string: "http://example.com/releases")!, allowsLoopback: true),
                      "the harness's exception is for 127.0.0.1 only")
-        let local = json.replacingOccurrences(of: "http://example.com", with: "http://127.0.0.1:8123")
-        XCTAssertNil(UpdateCheck.release(from: Data(local.utf8))?.assets["update.json.sig"])
-        XCTAssertNotNil(UpdateCheck.release(from: Data(local.utf8), allowsLoopback: true)?.assets["update.json.sig"])
-        XCTAssertNil(UpdateCheck.release(from: Data(json.replacingOccurrences(of: "\"prerelease\": false", with: "\"prerelease\": true").utf8)))
+        XCTAssertNil(UpdateCheck.Releases(URL(string: "http://127.0.0.1:8123")!))
+        XCTAssertNotNil(UpdateCheck.Releases(URL(string: "http://127.0.0.1:8123")!, allowsLoopback: true))
+        XCTAssertNil(UpdateCheck.Releases(URL(string: "file:///tmp/releases")!, allowsLoopback: true))
     }
 
     func testChecksAreDailyAndAMinuteAfterLaunch() {
