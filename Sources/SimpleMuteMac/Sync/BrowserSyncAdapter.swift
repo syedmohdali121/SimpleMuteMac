@@ -40,11 +40,12 @@ final class BrowserSyncAdapter: MeetingSyncAdapter {
 
     private let bridge: BrowserBridge
     private var sessions = BrowserSessions()
-    /// Connected browsers that said hello with this protocol, by connection, and the
-    /// extension's version each reported.
-    private var browsers: [Int: (name: String, version: String)] = [:]
-    /// Connected browsers whose extension speaks another protocol: it needs reloading.
-    private var incompatible: [Int: String] = [:]
+    /// Connected browsers that said hello with this protocol, by connection, with the copy
+    /// of the extension each runs and the version it reported.
+    private var browsers: [Int: (name: String, copy: String, version: String)] = [:]
+    /// Connected browsers whose extension speaks another protocol, with that copy: it needs
+    /// reloading.
+    private var incompatible: [Int: ExtensionConnections.Connection] = [:]
     private var watching = false
     private var serial = 0
     private var call = 0
@@ -69,21 +70,30 @@ final class BrowserSyncAdapter: MeetingSyncAdapter {
         self.bridge = bridge
     }
 
-    /// Names of the connected browsers, for Settings.
-    var connectedBrowsers: [String] { Array(Set(browsers.values.map(\.name))).sorted() }
+    private var connections: [ExtensionConnections.Connection] {
+        browsers.values.map { ExtensionConnections.Connection(browser: $0.name, copy: $0.copy) }
+    }
 
-    /// Browsers still running an extension older than the one this app ships: they load
-    /// the new copy once the extension is reloaded. Only an extension built with the app
+    /// The connected browsers, each with its copy of the extension: "Microsoft Edge (Edge Add-ons)".
+    var connectedBrowsers: [String] { ExtensionConnections.labels(connections) }
+
+    /// Browsers with two copies of the extension connected, for a note in Settings; a copy
+    /// waiting to be reloaded counts too.
+    var doubledBrowsers: [String] { ExtensionConnections.doubled(connections + incompatible.values) }
+
+    /// Browsers still running an extension older than the one this app ships, labelled with
+    /// the copy to reload: "Microsoft Edge (from a folder)". Only an extension built with the app
     /// (one whose version names a build) is compared.
     var outdatedBrowsers: [String] {
         let mine = "\(AppInfo.version) (\(AppInfo.build))"
-        let older = browsers.values.filter { $0.version.contains("(") && $0.version != mine }.map(\.name)
-        return Array(Set(older + incompatible.values)).sorted()
+        let older = browsers.values.filter { $0.version.contains("(") && $0.version != mine }
+            .map { ExtensionConnections.Connection(browser: $0.name, copy: $0.copy) }
+        return ExtensionConnections.labels(older + incompatible.values)
     }
 
     // MARK: - From the bridge
 
-    func received(_ object: [String: Any], from connection: Int, browser: String) {
+    func received(_ object: [String: Any], from connection: Int, browser: String, copy: String) {
         guard let message = BridgeProtocol.Incoming.parse(object) else {
             return Log.write("web: dropped a message from \(browser): \(object["type"] ?? "no type")")
         }
@@ -91,13 +101,13 @@ final class BrowserSyncAdapter: MeetingSyncAdapter {
             // Answered either way, so an extension of another version can say so.
             send(.hello(appVersion: AppInfo.versionString), to: connection)
             guard version == BridgeProtocol.version else {
-                incompatible[connection] = browser
+                incompatible[connection] = ExtensionConnections.Connection(browser: browser, copy: copy)
                 onConnectionsChange?()
                 return Log.write("web: \(browser) extension \(ext) speaks protocol \(version), "
                                  + "not \(BridgeProtocol.version); ignored until it is reloaded")
             }
-            browsers[connection] = (browser, ext)
-            Log.write("web: \(browser) extension \(ext) connected")
+            browsers[connection] = (browser, copy, ext)
+            Log.write("web: \(browser) extension \(ext) (\(copy)) connected")
             onConnectionsChange?()
             return
         }

@@ -378,16 +378,29 @@ struct MeetingAppsPane: View {
                 ForEach(model.meetingApps.filter(\.app.isBrowser), id: \.app) { row($0) }
                 SettingRow(title: "Browser extension", caption: extensionCaption,
                            info: "The extension keeps the Mute button of a web meeting in step: Google Meet "
-                               + "and the other sites it supports, in Edge, Chrome, Brave or Arc. It talks only "
-                               + "to SimpleMuteMac on this Mac. "
-                               + "To add it: Install… shows its folder and copies its path; in the browser, "
-                               + "open its Extensions page, turn on Developer mode, choose Load unpacked, "
-                               + "and pick that folder (⌘⇧G, then paste). Once is enough; SimpleMuteMac "
-                               + "updates the folder when it updates, and says here when to reload the "
-                               + "extension. Reload any meeting tab open while you add or reload it. "
+                               + "and the other sites it supports, in Edge, Chrome, Brave or Chromium. It talks "
+                               + "only to SimpleMuteMac on this Mac. "
+                               + "To add it, choose Install. Edge Add-ons opens its store page in Microsoft "
+                               + "Edge; the store keeps it up to date. From a Folder… works in any of these "
+                               + "browsers, Edge included: it shows the extension's folder and copies its "
+                               + "path; in the browser, open its Extensions page, turn on Developer mode, "
+                               + "choose Load unpacked, and pick that folder (⌘⇧G, then paste). Once is "
+                               + "enough; SimpleMuteMac updates the folder when it updates, and says here "
+                               + "when to reload the extension. Keep one copy per browser profile. Reload "
+                               + "any meeting tab open while you add or reload it. "
                                + "Meet's English labels are recognised; in another language a Meet meeting "
                                + "is not detected and only the microphone is muted.") {
-                    Button("Install…") { model.installExtension() }
+                    Menu("Install") {
+                        Button("Edge Add-ons (Microsoft Edge)") { model.openEdgeAddOns() }
+                        Button("From a Folder… (Edge, Chrome, Brave or Chromium)") { model.installExtension() }
+                    }
+                    .menuStyle(.button)
+                    .fixedSize()
+                }
+                if !model.doubledBrowsers.isEmpty {
+                    AttentionRow(message: "\(model.doubledBrowsers.joined(separator: " and ")) has two copies "
+                                     + "of the extension connected. Nothing to do if they are in different "
+                                     + "profiles; in one profile both act on every meeting tab, so keep one.")
                 }
             } header: {
                 GroupTitle("Browser")

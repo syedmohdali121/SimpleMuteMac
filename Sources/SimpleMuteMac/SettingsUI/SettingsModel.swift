@@ -44,9 +44,11 @@ final class SettingsModel: ObservableObject {
         var shortcutRegistered: Bool
         var singleKeyStatus: SingleKeyStatus
         var meetingApps: [SyncController.AppStatus]
-        /// Browsers whose extension is connected, and those running an older copy of it.
+        /// Browsers whose extension is connected, each with its copy ("Microsoft Edge (Edge
+        /// Add-ons)"); those running an older copy of it; and those with two copies connected.
         var browsers: [String] = []
         var outdatedBrowsers: [String] = []
+        var doubledBrowsers: [String] = []
         var update: Updater.Phase = .idle
         /// The page of the release the last check found.
         var releasePage: URL?
@@ -73,6 +75,7 @@ final class SettingsModel: ObservableObject {
     @Published private(set) var meetingApps: [SyncController.AppStatus] = []
     @Published private(set) var browsers: [String] = []
     @Published private(set) var outdatedBrowsers: [String] = []
+    @Published private(set) var doubledBrowsers: [String] = []
     @Published private(set) var update = Updater.Phase.idle
     @Published private(set) var releasePage: URL?
     @Published private(set) var updated: Updater.Updated?
@@ -108,6 +111,7 @@ final class SettingsModel: ObservableObject {
         set(\.meetingApps, status.meetingApps)
         set(\.browsers, status.browsers)
         set(\.outdatedBrowsers, status.outdatedBrowsers)
+        set(\.doubledBrowsers, status.doubledBrowsers)
         set(\.update, status.update)
         set(\.releasePage, status.releasePage)
         set(\.updated, status.updated)
@@ -251,6 +255,21 @@ final class SettingsModel: ObservableObject {
     }
 
     func open(_ url: URL) { NSWorkspace.shared.open(url) }
+
+    /// Opens the extension's Edge Add-ons page in Microsoft Edge itself: another browser
+    /// shows it but cannot install from it.
+    func openEdgeAddOns() {
+        guard let store = BridgeEndpoint.edgeAddOns.store else { return }
+        guard let edge = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.microsoft.edgemac") else {
+            let alert = NSAlert()
+            alert.messageText = "Microsoft Edge is not installed"
+            alert.informativeText = "Edge Add-ons installs only into Microsoft Edge. In Chrome or Brave, "
+                + "choose Install › From a Folder… instead."
+            alert.runModal()
+            return
+        }
+        NSWorkspace.shared.open([store], withApplicationAt: edge, configuration: NSWorkspace.OpenConfiguration())
+    }
 
     func showWelcome() { actions.showWelcome() }
 

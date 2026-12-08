@@ -1,19 +1,39 @@
 import Darwin
 import Foundation
 
+/// A copy of the extension the app accepts: the unpacked one SimpleMuteMac installs, or a
+/// store's, each with its own ID.
+public struct ExtensionCopy: Hashable, Sendable {
+    public let id: String
+    /// How Settings names it: "from a folder", "Edge Add-ons".
+    public let name: String
+    /// The store's page for it, where there is one.
+    public let store: URL?
+}
+
 /// Where the app listens for the browser relay: a Unix socket only this user can reach.
 public enum BridgeEndpoint {
     public static let hostName = "io.github.syedmohdali121.simplemutemac"
 
-    /// Extensions allowed to reach the app: the unpacked one, pinned by the `key` in its
-    /// manifest, and each store's copy, whose ID the store assigns.
-    public static let extensionIDs = [
-        "geghhhjeichbmidiecodcecehlgndcbp", // Load unpacked
-        "dpmnjppcjnhkegcndjiokmhlefbkadel", // Microsoft Edge Add-ons
-    ]
+    /// The copy Settings › Install › From a Folder… prepares for the browser's Load unpacked,
+    /// pinned by the `key` in its manifest.
+    public static let unpacked = ExtensionCopy(id: "geghhhjeichbmidiecodcecehlgndcbp", name: "from a folder", store: nil)
+    /// The Microsoft Edge Add-ons copy, whose ID the store assigned.
+    public static let edgeAddOns = ExtensionCopy(
+        id: "dpmnjppcjnhkegcndjiokmhlefbkadel", name: "Edge Add-ons",
+        store: URL(string: "https://microsoftedge.microsoft.com/addons/detail/dpmnjppcjnhkegcndjiokmhlefbkadel"))
+
+    /// Extensions allowed to reach the app.
+    public static let copies = [unpacked, edgeAddOns]
+    public static var extensionIDs: [String] { copies.map(\.id) }
+
+    /// The copy an origin like "chrome-extension://<id>/" belongs to, or nil if none.
+    public static func copy(origin: String) -> ExtensionCopy? {
+        copies.first { origin == "chrome-extension://\($0.id)/" }
+    }
 
     public static func isAllowed(origin: String) -> Bool {
-        extensionIDs.contains { origin == "chrome-extension://\($0)/" }
+        copy(origin: origin) != nil
     }
 
     public static var directory: URL {
@@ -35,5 +55,33 @@ public enum BridgeEndpoint {
         var buffer = [CChar](repeating: 0, count: Int(MAXPATHLEN) * 4)
         guard proc_pidpath_audittoken(&token, &buffer, UInt32(buffer.count)) > 0 else { return nil }
         return URL(fileURLWithPath: String(cString: buffer)).resolvingSymlinksInPath().path
+    }
+}
+
+/// What Settings says about the connected extensions: which copy each browser runs, and any
+/// browser running two copies at once. Two copies in one profile both act on every meeting
+/// tab; the relay cannot tell profiles apart, so a browser with one copy in each is named too.
+public enum ExtensionConnections {
+    public struct Connection: Hashable, Sendable {
+        public let browser: String
+        /// The copy's name, from `ExtensionCopy.name`.
+        public let copy: String
+
+        public init(browser: String, copy: String) {
+            self.browser = browser
+            self.copy = copy
+        }
+    }
+
+    /// "Microsoft Edge (Edge Add-ons)", once per browser and copy, sorted.
+    public static func labels(_ connections: [Connection]) -> [String] {
+        Set(connections.map { "\($0.browser) (\($0.copy))" }).sorted()
+    }
+
+    /// Browsers with more than one copy connected, sorted.
+    public static func doubled(_ connections: [Connection]) -> [String] {
+        Dictionary(grouping: connections, by: \.browser)
+            .filter { Set($0.value.map(\.copy)).count > 1 }
+            .keys.sorted()
     }
 }

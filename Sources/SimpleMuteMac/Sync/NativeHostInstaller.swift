@@ -11,8 +11,12 @@ enum NativeHostInstaller {
         ("Google Chrome", "Google/Chrome", "com.google.Chrome"),
         ("Chromium", "Chromium", "org.chromium.Chromium"),
         ("Brave", "BraveSoftware/Brave-Browser", "com.brave.Browser"),
-        ("Arc", "Arc/User Data", "company.thebrowser.Browser"),
     ]
+
+    /// Browsers no longer supported: a host an earlier version registered there is removed,
+    /// so the extension stops reaching the app from them. Arc, from 1.2.0: no longer
+    /// actively developed.
+    static let retired: [(name: String, root: String)] = [("Arc", "Arc/User Data")]
 
     /// Whether `bundleID` is one of the browsers above.
     static func isBrowser(_ bundleID: String?) -> Bool {
@@ -26,14 +30,20 @@ enum NativeHostInstaller {
     private static var fileName: String { BridgeEndpoint.hostName + ".json" }
 
     /// Writes or refreshes the manifest for every browser present, pointing at the relay in
-    /// this copy of the app, so moving the app moves the host with it.
-    static func install() {
+    /// this copy of the app, so moving the app moves the host with it. Returns the retired
+    /// browsers whose host it removed, which only happens once.
+    @discardableResult
+    static func install() -> [String] {
         // The end-to-end harness brings its own browser and manifest: the user's browsers
         // stay registered with the real app.
-        guard !TestHook.isActive else { return Log.write("bridge: e2e run, browser hosts left alone") }
+        guard !TestHook.isActive else {
+            Log.write("bridge: e2e run, browser hosts left alone")
+            return []
+        }
         let relay = Bundle.main.bundleURL.appendingPathComponent("Contents/MacOS/SimpleMuteBridge")
         guard FileManager.default.isExecutableFile(atPath: relay.path) else {
-            return Log.write("bridge: no relay in the app bundle, browser hosts not registered")
+            Log.write("bridge: no relay in the app bundle, browser hosts not registered")
+            return []
         }
         let manifest: [String: Any] = [
             "name": BridgeEndpoint.hostName,
@@ -43,7 +53,7 @@ enum NativeHostInstaller {
             "allowed_origins": BridgeEndpoint.extensionIDs.map { "chrome-extension://\($0)/" },
         ]
         guard let data = try? JSONSerialization.data(withJSONObject: manifest,
-                                                     options: [.prettyPrinted, .sortedKeys]) else { return }
+                                                     options: [.prettyPrinted, .sortedKeys]) else { return [] }
         var registered: [String] = []
         for browser in browsers {
             let root = support.appendingPathComponent(browser.root, isDirectory: true)
@@ -63,15 +73,40 @@ enum NativeHostInstaller {
             }
         }
         Log.write("bridge: host registered with \(registered.isEmpty ? "no browser" : registered.joined(separator: ", "))")
+        return removeRetired()
+    }
+
+    /// Removes this app's manifest from the retired browsers, where an earlier version left it,
+    /// and returns their names. A retired folder that leads to a supported browser's (through
+    /// a symlink) is left alone: removing it would unregister that browser.
+    private static func removeRetired() -> [String] {
+        let supported = Set(browsers.map { manifest(in: $0.root).resolvingSymlinksInPath().path })
+        var removed: [String] = []
+        for browser in retired {
+            let file = manifest(in: browser.root)
+            guard FileManager.default.fileExists(atPath: file.path),
+                  !supported.contains(file.resolvingSymlinksInPath().path) else { continue }
+            do {
+                try FileManager.default.removeItem(at: file)
+                removed.append(browser.name)
+                Log.write("bridge: host removed from \(browser.name), no longer supported")
+            } catch {
+                Log.write("bridge: cannot remove the host from \(browser.name): \(error.localizedDescription)", level: .error)
+            }
+        }
+        return removed
+    }
+
+    private static func manifest(in root: String) -> URL {
+        support.appendingPathComponent(root, isDirectory: true)
+            .appendingPathComponent("NativeMessagingHosts/\(fileName)")
     }
 
     /// Removes this app's manifest from every browser, for when browser sync is turned off.
     static func uninstall() {
         guard !TestHook.isActive else { return }
-        for browser in browsers {
-            let file = support.appendingPathComponent(browser.root, isDirectory: true)
-                .appendingPathComponent("NativeMessagingHosts/\(fileName)")
-            try? FileManager.default.removeItem(at: file)
+        for root in browsers.map(\.root) + retired.map(\.root) {
+            try? FileManager.default.removeItem(at: manifest(in: root))
         }
     }
 }

@@ -26,7 +26,8 @@ final class BrowserBridge {
         }
     }
 
-    var onMessage: ((_ connection: Int, _ browser: String, _ message: [String: Any]) -> Void)?
+    /// `copy` names the copy of the extension at the other end (`ExtensionCopy.name`).
+    var onMessage: ((_ connection: Int, _ browser: String, _ copy: String, _ message: [String: Any]) -> Void)?
     var onClose: ((_ connection: Int) -> Void)?
 
     private let queue = DispatchQueue(label: "io.github.syedmohdali121.simplemutemac.bridge")
@@ -208,7 +209,8 @@ final class BrowserBridge {
             if type == "relay" { return close(connection, "introduced twice") }
             let id = connection.id
             let browser = Self.browserName(connection.browser)
-            DispatchQueue.main.async { [weak self] in self?.onMessage?(id, browser, object) }
+            let copy = BridgeEndpoint.copy(origin: connection.origin)?.name ?? "unknown"
+            DispatchQueue.main.async { [weak self] in self?.onMessage?(id, browser, copy, object) }
         }
     }
 
