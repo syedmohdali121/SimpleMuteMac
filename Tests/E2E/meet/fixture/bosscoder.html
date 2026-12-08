@@ -1,0 +1,47 @@
+<!doctype html>
+<!-- A stand-in for a Bosscoder Academy session (100ms Prebuilt): only what the extension reads,
+     as captured in Edge on 2026-12-08. The microphone is button[data-testid="audio_btn"];
+     its svg's data-testid names the state ("audio_on_btn" / "audio_off_btn") and is
+     swapped when it changes, a moment after a click, once the SDK would have confirmed. The
+     room has its leave button. ⌘D toggles, as on the site. Joined muted (?muted), it records
+     nothing until the first unmute; after that muting keeps recording, as measured.
+     window.smmCapture, which the e2e script provides, is told when recording starts or stops. -->
+<html><head><title>video's Bosscoder Academy</title>
+<style>button { width: 32px; height: 32px; margin: 8px; } svg { width: 24px; height: 24px; }</style></head>
+<body>
+<div data-testid="conferencing"></div>
+<div data-testid="footer" id="footer">
+  <button data-testid="audio_btn" data-state="closed" id="mic"></button>
+  <button data-testid="video_btn" data-state="closed"><svg data-testid="video_off_btn"></svg></button>
+  <button data-testid="leave_room_btn" type="button" aria-haspopup="dialog" id="leave"><svg></svg></button>
+</div>
+<script>
+  const mic = document.getElementById("mic");
+  let muted = new URLSearchParams(location.search).has("muted");
+  let recording = false;
+  function show() {
+    mic.innerHTML = `<svg data-testid="${muted ? "audio_off_btn" : "audio_on_btn"}"></svg>`;
+    mic.className = muted ? "hms-ui-c-x-active-false" : "hms-ui-c-x-active-true";
+  }
+  function record() {
+    if (!muted && !recording) { recording = true; window.smmCapture(true); }
+  }
+  function toggle() {
+    const next = !muted;
+    setTimeout(() => { muted = next; show(); record(); }, 300);
+  }
+  mic.addEventListener("click", toggle);
+  document.addEventListener("keydown", (event) => {
+    if (event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey && event.key.toLowerCase() === "d") {
+      event.preventDefault();
+      toggle();
+    }
+  });
+  document.getElementById("leave").addEventListener("click", () => {
+    document.getElementById("footer").remove();
+    if (recording) { recording = false; window.smmCapture(false); }
+  });
+  show();
+  record();
+</script>
+</body></html>

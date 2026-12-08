@@ -454,6 +454,9 @@ call going anyway: the icon stays (muted), the mute is kept, and the shortcut st
 the site. Joining muted starts the call too. Leaving the meeting ends it, and the mute is
 cleared a few seconds later, as after any call.
 
+The sites today: **Google Meet**; **Scaler** live classes; and **Bosscoder Academy**
+sessions (from 1.3.0), where ⌘D works as in Meet.
+
 Want a site added? [Ask for
 one](https://github.com/syedmohdali121/SimpleMuteMac/issues/new?template=feature_request.yml).
 

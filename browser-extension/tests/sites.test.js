@@ -24,6 +24,8 @@ test("each site is found by its host only", () => {
   assert.equal(siteFor("meet.google.com").id, "meet");
   assert.equal(siteFor("www.scaler.com").id, "scaler");
   assert.equal(siteFor("scaler.com"), null);
+  assert.equal(siteFor("video.bosscoderacademy.com").id, "bosscoder");
+  assert.equal(siteFor("bosscoderacademy.com"), null);
   assert.equal(siteFor("evil.example"), null);
   const ids = SITES.map((s) => s.id);
   assert.equal(new Set(ids).size, ids.length);
@@ -89,4 +91,46 @@ test("Scaler: two mic buttons, or none, is no button", () => {
   const scaler = siteFor("www.scaler.com");
   assert.equal(scaler.micButton(fakeDoc([scalerMic(false), scalerMic(true), endCall])), null);
   assert.equal(scaler.micButton(fakeDoc([camera, endCall])), null);
+});
+
+// As captured in a live mentor session: the state is the icon's data-testid, inside a button
+// with no aria state.
+const hmsButton = (testid, icon) => {
+  const svg = el({ tag: "svg", "data-testid": icon });
+  return { ...el({ tag: "button", "data-testid": testid }), querySelector: (s) => (s === "svg" ? svg : null) };
+};
+const bosscoderMic = (muted) => hmsButton("audio_btn", muted ? "audio_off_btn" : "audio_on_btn");
+const leaveRoom = el({ tag: "button", "data-testid": "leave_room_btn" });
+const SESSION = at("/meeting/6b102c087239344497aa47e4/teacher");
+
+test("Bosscoder Academy: the icon says the state, a session needs its leave button", () => {
+  const site = siteFor("video.bosscoderacademy.com");
+  for (const muted of [false, true]) {
+    const mic = bosscoderMic(muted);
+    const doc = fakeDoc([mic, hmsButton("video_btn", "video_off_btn"), leaveRoom]);
+    assert.equal(site.micButton(doc), mic);
+    assert.equal(site.readMuted(mic), muted);
+    assert.equal(site.inCall(doc, SESSION, mic), true);
+  }
+  assert.equal(site.readMuted(hmsButton("audio_btn", "something_else")), null);
+  assert.equal(site.readMuted(null), null);
+  assert.equal(site.releasesMic, true, "joined muted, it opens no microphone until unmuted");
+  assert.equal(site.readsWhileHidden, true);
+});
+
+test("Bosscoder Academy: not in a session without the leave button, the path or the mic", () => {
+  const site = siteFor("video.bosscoderacademy.com");
+  const mic = bosscoderMic(false);
+  assert.equal(site.inCall(fakeDoc([mic]), SESSION, mic), false, "no leave button: the preview");
+  assert.equal(site.inCall(fakeDoc([mic, leaveRoom]), at("/dashboard"), mic), false);
+  assert.equal(site.inCall(fakeDoc([mic, leaveRoom]), at("/meeting/abc/student/"), mic), true);
+  assert.equal(site.inCall(fakeDoc([leaveRoom]), SESSION, null), false);
+  assert.equal(site.micButton(fakeDoc([bosscoderMic(false), bosscoderMic(true)])), null, "two is none");
+});
+
+test("Bosscoder Academy: ⌘D is its own mute shortcut", () => {
+  const site = siteFor("video.bosscoderacademy.com");
+  assert.equal(site.isMuteKey({ metaKey: true, ctrlKey: false, altKey: false, shiftKey: false, key: "d" }), true);
+  assert.equal(site.isMuteKey({ metaKey: true, ctrlKey: false, altKey: false, shiftKey: true, key: "D" }), false);
+  assert.equal(site.isMuteKey({ metaKey: false, ctrlKey: true, altKey: false, shiftKey: false, key: "d" }), false);
 });

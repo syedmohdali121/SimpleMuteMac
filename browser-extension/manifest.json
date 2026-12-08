@@ -27,7 +27,8 @@
     {
       "matches": [
         "https://meet.google.com/*",
-        "https://www.scaler.com/*"
+        "https://www.scaler.com/*",
+        "https://video.bosscoderacademy.com/*"
       ],
       "js": [
         "lib/mute-logic.js",
