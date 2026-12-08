@@ -12,16 +12,16 @@ Center › Extension overview › Extension identity › CRX ID). The Edge one,
 an app release with a store's ID before submitting there, so reviewers can test it.
 
 **Live:** <https://microsoftedge.microsoft.com/addons/detail/dpmnjppcjnhkegcndjiokmhlefbkadel>
-since 2026-12-07, version 1.0.0 (Google Meet only); the README's Google Meet instructions
-point there. Its manifest version is the app's `VERSION` at packaging, so an update
-carrying the site table is 1.1.0. The live version:
+since 2026-12-07 (1.0.0, Google Meet only); 1.1.0, with Scaler, live since 2026-12-08
+(checked by downloading the package). The README's Google Meet instructions point there.
+Its manifest version is the app's `VERSION` at packaging. The live version:
 `curl -s https://microsoftedge.microsoft.com/addons/getproductdetailsbycrxid/dpmnjppcjnhkegcndjiokmhlefbkadel`
-(`version`). When an update with every site is live, drop "Google Meet only" from the
-README (Google Meet, and Known limitations).
+(`version`). When an update adds a site, the README needs nothing more than its usual
+site list; say in it, while the update is in review, which sites the store copy lacks.
 
 ## Listing
 
-As submitted for 1.1.0 (the live 1.0.0 listing names Google Meet only).
+As submitted for 1.1.0, live.
 
 - **Name:** SimpleMuteMac
 - **Category:** Productivity
@@ -91,6 +91,6 @@ Scaler: live classes need a Scaler account enrolled in a course, which we cannot
 ## Updates
 
 - **1.1.0:** adds the `www.scaler.com` content script, a new site permission, so
-  it goes through review again. The first listing is approved (live 2026-12-07), so it can
-  be submitted now (`dist/SimpleMuteMac-extension-1.1.0.zip`), with the notes: "Adds live classes on www.scaler.com alongside Google Meet: the same
+  it went through review again: submitted 2026-12-07, live 2026-12-08
+  (`dist/SimpleMuteMac-extension-1.1.0.zip`), with the notes: "Adds live classes on www.scaler.com alongside Google Meet: the same
   microphone button, read and pressed the same way."
