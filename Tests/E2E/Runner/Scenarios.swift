@@ -115,6 +115,7 @@ enum Scenarios {
         Scenario(name: "trigger-broken", summary: "a way to mute stops working: badge until the menu is seen; menu says why", run: triggerBroken),
         Scenario(name: "meet", summary: "Google Meet through the extension, in headless Chromium against a stand-in page", run: meet),
         Scenario(name: "scaler", summary: "a Scaler class through the extension: it lets go of the microphone while muted, and the call holds", run: scaler),
+        Scenario(name: "bosscoder", summary: "a Bosscoder Academy session through the extension: joined muted it records nothing, and the call holds", run: bosscoder),
         Scenario(name: "zoom", summary: "a solo Zoom meeting: the shortcut and Zoom's own mute, both ways", run: zoom),
         Scenario(name: "teams", summary: "a solo Teams meeting: the shortcut and Teams' own mute, both ways", run: teams),
         Scenario(name: "teams-race", summary: "known issue (a): a mute inside Teams right after a shortcut unmute", run: teamsRace),
@@ -290,6 +291,12 @@ enum Scenarios {
     /// microphone go idle mid-class exactly as with the real site.
     static func scaler(_ c: Context) throws {
         try playwright(c, "scaler.e2e.js", name: "Scaler")
+    }
+
+    /// A Bosscoder Academy session joined muted records nothing until the first unmute, like
+    /// a Scaler class; after that, muting keeps recording. The stand-in page asks for both.
+    static func bosscoder(_ c: Context) throws {
+        try playwright(c, "bosscoder.e2e.js", name: "Bosscoder Academy")
     }
 
     /// Runs a Playwright script in Tests/E2E/meet against the running app, reporting its

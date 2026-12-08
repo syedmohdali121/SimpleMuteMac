@@ -81,7 +81,42 @@
     isMuteKey: () => false,
   };
 
-  const SITES = [meet, scaler];
+  // Bosscoder Academy's mentor sessions, on 100ms Prebuilt, measured in Edge on 2026-12-08
+  // (mentor view, /meeting/<id>/teacher; the student view and the preview screen are not
+  // measured). The button has no aria state and hashed classes;
+  // its icon's data-testid names the state, and is swapped as it changes. A click takes
+  // effect once the SDK confirms, within a second. The button stays current in a hidden tab.
+  // Muting mid-session keeps the microphone open, but a session joined muted does not open
+  // it until the first unmute: to macOS that looks like no call at all, so it counts as a
+  // site that releases the microphone, and the app holds the call while the tab is in the
+  // room. Language-independent.
+  const BOSSCODER_MIC = { audio_off_btn: true, audio_on_btn: false };
+  const bosscoder = {
+    id: "bosscoder",
+    name: "Bosscoder Academy",
+    hosts: ["video.bosscoderacademy.com"],
+    releasesMic: true,
+    readsWhileHidden: true,
+    observe: ["data-testid"],
+    micButton: (doc) => {
+      const buttons = [...doc.querySelectorAll('button[data-testid="audio_btn"]')];
+      return buttons.length === 1 ? buttons[0] : null;
+    },
+    readMuted: (button) => {
+      const value = BOSSCODER_MIC[button?.querySelector("svg")?.getAttribute("data-testid")];
+      return value === undefined ? null : value;
+    },
+    // A session is /meeting/<id>/<role> with the room's leave button; the preview before
+    // joining is not measured, so the leave button is what says the room has been joined.
+    inCall: (doc, location, button) => Boolean(button)
+      && /^\/meeting\/[^/]+\/[^/]+\/?$/.test(location.pathname)
+      && Boolean(doc.querySelector('button[data-testid="leave_room_btn"]')),
+    // The site's own shortcut, as its tooltip says: "Turn off audio (⌘ + d)".
+    isMuteKey: (event) => event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey
+      && event.key.toLowerCase() === "d",
+  };
+
+  const SITES = [meet, scaler, bosscoder];
 
   function siteFor(hostname) {
     return SITES.find((site) => site.hosts.includes(hostname)) || null;

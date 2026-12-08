@@ -84,9 +84,10 @@ Scaler: live classes need a Scaler account enrolled in a course, which we cannot
   extension's whole purpose; it has no other channel.
 - **alarms:** to try reconnecting to the app after the browser has put the extension's
   service worker to sleep, for when SimpleMuteMac starts after the browser.
-- **Content scripts on https://meet.google.com/\* and https://www.scaler.com/\***: to read
-  and press the meeting's microphone button (on Scaler, only on a live class page). They run
-  on no other site.
+- **Content scripts on https://meet.google.com/\*, https://www.scaler.com/\* and
+  https://video.bosscoderacademy.com/\***: to read and press the meeting's microphone button
+  (on Scaler only on a live class page, on Bosscoder Academy only in a session's room). They
+  run on no other site.
 
 ## Updates
 
@@ -94,3 +95,10 @@ Scaler: live classes need a Scaler account enrolled in a course, which we cannot
   it went through review again: submitted 2026-12-07, live 2026-12-08
   (`dist/SimpleMuteMac-extension-1.1.0.zip`), with the notes: "Adds live classes on www.scaler.com alongside Google Meet: the same
   microphone button, read and pressed the same way."
+- **1.3.0 (to submit):** adds the `video.bosscoderacademy.com` content script, a new site
+  permission, so it goes through review again. Package with
+  `./ReleaseUtils/package-extension.sh` once VERSION is 1.3.0. Notes: "Adds Bosscoder
+  Academy mentor sessions (video.bosscoderacademy.com) alongside Google Meet and Scaler:
+  the same microphone button, read and pressed the same way, only in a session's room."
+  Update the "What's new" paragraph of the certification notes to match; a Bosscoder
+  session needs an enrolled account, which reviewers will not have.
