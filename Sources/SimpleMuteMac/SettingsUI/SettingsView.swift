@@ -559,11 +559,9 @@ extension AboutPane {
             ProgressView().controlSize(.small)
         case .downloading(_, let fraction):
             ProgressView(value: fraction).frame(width: 90)
-        case .ready:
+        case .ready(let version):
             HStack(spacing: 8) {
-                if let page = model.releasePage {
-                    Button("Release Notes") { model.open(page) }
-                }
+                Button("Release Notes") { model.open(Updater.releaseNotes(version: version)) }
                 Button("Install and Relaunch") { model.installUpdate() }
                     .disabled(model.microphoneInUse || model.muted)
             }
@@ -692,9 +690,9 @@ struct AboutPane: View {
                     updateControl
                 }
                 if case .failed(let reason) = model.update {
-                    AttentionRow(message: reason, buttonTitle: "Releases") {
-                        model.open(model.releasePage ?? Updater.releasesPage)
-                    }
+                    // The list, not a release remembered from an earlier check: the newest
+                    // one, which this check could not use, is at its top.
+                    AttentionRow(message: reason, buttonTitle: "Releases") { model.open(Updater.releasesPage) }
                 }
                 SettingRow(title: "Automatically check for updates",
                            caption: "Once a day. An update is downloaded, then installed when you choose.",

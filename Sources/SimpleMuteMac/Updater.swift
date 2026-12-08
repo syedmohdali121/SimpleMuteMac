@@ -71,13 +71,13 @@ final class Updater: @unchecked Sendable {
     private(set) var phase: Phase = .idle {
         didSet { if phase != oldValue { onChange?() } }
     }
-    /// The page of the release found, for its notes.
-    private(set) var releasePage: URL?
     var onChange: (() -> Void)?
     /// Why installing must wait, read fresh each time it is asked.
     var installBlock: () -> UpdateCheck.InstallBlock? = { .microphoneInUse }
 
     static let releasesPage = AppInfo.repository.appendingPathComponent("releases")
+    /// A release's page on GitHub, for the notes of the update on offer.
+    static func releaseNotes(version: String) -> URL { UpdateCheck.Releases(releasesPage)!.page(version: version) }
     static let bundleIdentifier = "io.github.syedmohdali121.simplemutemac"
     private static let appName = "SimpleMuteMac.app"
     /// Hidden beside the app while an install is under way: the copy on its way in, then
@@ -129,6 +129,11 @@ final class Updater: @unchecked Sendable {
         config.timeoutIntervalForRequest = 30
         config.timeoutIntervalForResource = 10 * 60
         config.httpAdditionalHeaders = ["User-Agent": "SimpleMuteMac/\(AppInfo.version)"]
+        // GitHub's download redirects set cookies; none are kept or sent, so a check carries
+        // nothing but the request itself.
+        config.httpShouldSetCookies = false
+        config.httpCookieAcceptPolicy = .never
+        config.httpCookieStorage = nil
         return URLSession(configuration: config)
     }
 
@@ -234,7 +239,6 @@ final class Updater: @unchecked Sendable {
         }
         let releases = Self.source.releases
         let manifest = try await fetchManifest(session, releases)
-        await MainActor.run { self.releasePage = releases.page(version: manifest.version) }
         switch UpdateCheck.verdict(manifest, current: current, system: ProcessInfo.processInfo.operatingSystemVersion) {
         case .notNewer:
             return .upToDate
@@ -307,12 +311,20 @@ final class Updater: @unchecked Sendable {
         throw Failure("The update's signature did not verify, so it was not downloaded.")
     }
 
-    /// What an answer other than 200 means here. GitHub limits a network that asks too
-    /// often with 403 or 429; the latest release without an update for this app is a 404.
-    private static func failure(status: Int, download: Bool) -> Failure {
+    /// What an answer other than 200 means here. A limit is said to be one only when GitHub
+    /// says so (429, or 403 with Retry-After or no requests remaining): any other 403 is a
+    /// refusal that waiting will not fix. The latest release without an update for this app
+    /// is a 404.
+    private static func failure(_ response: URLResponse, download: Bool) -> Failure {
+        let http = response as? HTTPURLResponse
+        let status = http?.statusCode ?? 0
+        let limited = status == 429 || (status == 403
+            && (http?.value(forHTTPHeaderField: "Retry-After") != nil
+                || http?.value(forHTTPHeaderField: "X-RateLimit-Remaining") == "0"))
+        if limited { return Failure("GitHub is limiting requests from this network. Try again later.") }
         switch status {
-        case 403, 429:
-            return Failure("GitHub is limiting requests from this network. Try again later.")
+        case 403:
+            return Failure(download ? "GitHub refused the download (HTTP 403)." : "GitHub refused the request (HTTP 403).")
         case 404 where !download:
             return Failure("The latest release has no update for this app, so it cannot be installed from here.")
         default:
@@ -326,7 +338,7 @@ final class Updater: @unchecked Sendable {
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         guard status == 200 else {
             bytes.task.cancel()
-            throw Self.failure(status: status, download: false)
+            throw Self.failure(response, download: false)
         }
         guard response.expectedContentLength <= Int64(limit) else {
             bytes.task.cancel()
@@ -352,7 +364,7 @@ final class Updater: @unchecked Sendable {
         let tooLarge = Failure("The download was larger than the signed update, so it was stopped.")
         guard status == 200 else {
             bytes.task.cancel()
-            throw Self.failure(status: status, download: true)
+            throw Self.failure(response, download: true)
         }
         guard response.expectedContentLength <= Int64(limit) else {
             bytes.task.cancel()

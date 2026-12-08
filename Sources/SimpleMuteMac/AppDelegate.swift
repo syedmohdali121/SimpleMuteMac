@@ -1233,7 +1233,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                                             outdatedBrowsers: self.meet.outdatedBrowsers,
                                             doubledBrowsers: self.meet.doubledBrowsers,
                                             update: self.updater.phase,
-                                            releasePage: self.updater.releasePage,
                                             updated: self.updated,
                                             microphoneInUse: self.audio.isInputActive,
                                             muted: self.audio.isMuted || self.audio.hasLeftoverMute)
