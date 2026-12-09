@@ -403,7 +403,9 @@ live Meet call is kept rather than undone.
 SimpleMuteMac 1.2.0 also through Settings › Meeting Apps › Browser extension › **Install** ›
 **Edge Add-ons**), then reload any meeting tab that was already open: a browser only adds
 an extension to pages opened after it. The store updates it; reload open meeting tabs after
-an update too. It needs SimpleMuteMac 1.0.1 or later, the first to accept the
+an update too. An update that adds a site asks for its permission, and Edge may turn the
+extension off until you allow it: open `edge://extensions`, accept the new permission and
+turn the extension back on. It needs SimpleMuteMac 1.0.1 or later, the first to accept the
 store's copy, and 1.1.0 or later for sites like Scaler that release the microphone while
 muted.
 
