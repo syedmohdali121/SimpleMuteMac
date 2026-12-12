@@ -31,7 +31,9 @@ node --test browser-extension/tests/*.test.js   # the extension's logic
 ./build.sh                                      # dist/SimpleMuteMac.app
 ```
 
-CI runs those three on every pull request.
+CI runs those three once per pull request, when it is marked ready for review (and again for
+pushes after that), and on every push to `main`. While a pull request is a draft, CI does not
+run.
 
 **End-to-end tests.** `./e2e.sh` runs the app for real on your Mac: real key presses,
 audio actually recorded from the microphone, solo Zoom and Teams meetings when those are
@@ -67,6 +69,15 @@ identity once to avoid that (it never leaves your Mac):
 Logic that can be tested without a device belongs in `SimpleMuteCore`, with tests.
 
 ## Pull requests
+
+**The flow.** CI runs once per pull request, after review:
+
+1. Open it as a draft: `gh pr create --draft …`.
+2. Ask Copilot to review it, once: `gh pr edit <N> --add-reviewer "@copilot"`.
+3. Fix its comments in one commit and push; reply to each thread with the fix and
+   resolve it. No CI runs while it is a draft.
+4. Mark it ready: `gh pr ready <N>`. This starts the one CI run.
+5. Merge (squash) once CI is green and the maintainer approves.
 
 - One change per pull request, with tests for what it adds or fixes.
 - Update `CHANGELOG.md` under **Unreleased** ([Keep a Changelog](https://keepachangelog.com)).

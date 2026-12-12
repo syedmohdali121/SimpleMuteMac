@@ -3,18 +3,28 @@ name: CI
 on:
   push:
     branches: [main]
+  # A pull request opens as a draft for Copilot's review, and CI runs once it is marked
+  # ready: jobs are skipped while it is a draft (a skipped job uses no minutes).
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
 
 permissions:
   contents: read
 
+# One run per branch or pull request: a newer push cancels the run still going.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   # Decides on a cheap Linux runner whether the macOS build is needed. A pull request that
   # changes only documentation skips it; a skipped job still satisfies the required "build"
   # check. Pushes to main, manual runs, and any doubt (this job failing, the diff not
-  # reading) build.
+  # reading) build. A draft pull request runs neither job; `build` checks that itself,
+  # since it would otherwise build when this job is skipped.
   changes:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ubuntu-latest
     outputs:
       code: ${{ steps.files.outputs.code }}
@@ -44,7 +54,7 @@ jobs:
 
   build:
     needs: changes
-    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.code != 'false') }}
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || !github.event.pull_request.draft) && (needs.changes.result != 'success' || needs.changes.outputs.code != 'false') }}
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v5
