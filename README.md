@@ -385,8 +385,8 @@ independent, and a mute made by something else during a live WhatsApp call (a he
 button, another app) is kept rather than undone. Chat › *Mute*, which silences a chat's
 notifications, is never touched. A call that is still ringing is not a call yet.
 
-This is the WhatsApp desktop app with its menus in English. Group calls have not been
-tested yet, and WhatsApp Web in a browser is not detected: muting the microphone works as
+This is the WhatsApp desktop app with its menus in English, in 1:1 and group calls, voice
+and video. WhatsApp Web in a browser is not detected: muting the microphone works as
 everywhere else, but WhatsApp's own button is not kept in step.
 
 ### Does it work with Google Meet?
