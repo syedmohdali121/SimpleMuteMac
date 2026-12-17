@@ -82,6 +82,7 @@ final class BridgeProtocolTests: XCTestCase {
     func testOnlyTheExtensionsOwnOriginIsAllowed() {
         XCTAssertTrue(BridgeEndpoint.isAllowed(origin: "chrome-extension://geghhhjeichbmidiecodcecehlgndcbp/"))
         XCTAssertTrue(BridgeEndpoint.isAllowed(origin: "chrome-extension://dpmnjppcjnhkegcndjiokmhlefbkadel/"), "the Edge Add-ons copy")
+        XCTAssertTrue(BridgeEndpoint.isAllowed(origin: "chrome-extension://neaeglbopppmapihgpgbmmjfhhekiake/"), "the Chrome Web Store copy")
         XCTAssertFalse(BridgeEndpoint.isAllowed(origin: "chrome-extension://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/"))
         XCTAssertFalse(BridgeEndpoint.isAllowed(origin: "chrome-extension://geghhhjeichbmidiecodcecehlgndcbp"))
         XCTAssertFalse(BridgeEndpoint.isAllowed(origin: ""))
@@ -90,9 +91,13 @@ final class BridgeProtocolTests: XCTestCase {
     func testAnOriginNamesItsCopy() {
         XCTAssertEqual(BridgeEndpoint.copy(origin: "chrome-extension://geghhhjeichbmidiecodcecehlgndcbp/")?.name, "from a folder")
         XCTAssertEqual(BridgeEndpoint.copy(origin: "chrome-extension://dpmnjppcjnhkegcndjiokmhlefbkadel/")?.name, "Edge Add-ons")
+        XCTAssertEqual(BridgeEndpoint.copy(origin: "chrome-extension://neaeglbopppmapihgpgbmmjfhhekiake/")?.name, "Chrome Web Store")
         XCTAssertNil(BridgeEndpoint.copy(origin: "chrome-extension://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/"))
         XCTAssertEqual(BridgeEndpoint.edgeAddOns.store?.absoluteString,
                        "https://microsoftedge.microsoft.com/addons/detail/dpmnjppcjnhkegcndjiokmhlefbkadel",
+                       "the store page names the ID the app accepts")
+        XCTAssertEqual(BridgeEndpoint.chromeWebStore.store?.absoluteString,
+                       "https://chromewebstore.google.com/detail/neaeglbopppmapihgpgbmmjfhhekiake",
                        "the store page names the ID the app accepts")
     }
 

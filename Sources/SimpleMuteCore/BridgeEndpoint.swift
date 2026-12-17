@@ -22,9 +22,14 @@ public enum BridgeEndpoint {
     public static let edgeAddOns = ExtensionCopy(
         id: "dpmnjppcjnhkegcndjiokmhlefbkadel", name: "Edge Add-ons",
         store: URL(string: "https://microsoftedge.microsoft.com/addons/detail/dpmnjppcjnhkegcndjiokmhlefbkadel"))
+    /// The Chrome Web Store copy, whose ID the store assigned to the draft. Its page exists
+    /// only once the listing is approved.
+    public static let chromeWebStore = ExtensionCopy(
+        id: "neaeglbopppmapihgpgbmmjfhhekiake", name: "Chrome Web Store",
+        store: URL(string: "https://chromewebstore.google.com/detail/neaeglbopppmapihgpgbmmjfhhekiake"))
 
     /// Extensions allowed to reach the app.
-    public static let copies = [unpacked, edgeAddOns]
+    public static let copies = [unpacked, edgeAddOns, chromeWebStore]
     public static var extensionIDs: [String] { copies.map(\.id) }
 
     /// The copy an origin like "chrome-extension://<id>/" belongs to, or nil if none.

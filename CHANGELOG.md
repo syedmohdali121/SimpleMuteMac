@@ -11,6 +11,14 @@ TuanBT; its earlier history is in that repository.
 
 ## [Unreleased]
 
+## [1.3.2] - 2026-12-18
+
+### Changed
+- The browser extension's Chrome Web Store copy can connect to the app, ready for when
+  the listing is approved; Settings names it "Chrome Web Store". A store gives the
+  extension its own ID, and the app only talks to the IDs it knows. Until the listing is
+  live, Chrome and Brave keep using Install › From a Folder….
+
 ## [1.3.1] - 2026-12-09
 
 ### Fixed
