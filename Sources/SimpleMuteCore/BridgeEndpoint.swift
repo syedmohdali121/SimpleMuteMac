@@ -64,7 +64,7 @@ public enum BridgeEndpoint {
 }
 
 /// What Settings says about the connected extensions: which copy each browser runs, and any
-/// browser running two copies at once. Two copies in one profile both act on every meeting
+/// browser running more than one copy at once. Copies in one profile each act on every meeting
 /// tab; the relay cannot tell profiles apart, so a browser with one copy in each is named too.
 public enum ExtensionConnections {
     public struct Connection: Hashable, Sendable {

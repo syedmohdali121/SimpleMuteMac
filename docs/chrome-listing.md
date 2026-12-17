@@ -33,7 +33,8 @@ instructions at it.
   > participants see you muted, and follows a mute you make there (its button, or ⌘D in
   > Meet) back to the app.
   >
-  > Supported sites: Google Meet, Scaler live classes and Bosscoder Academy sessions.
+  > Supported sites: Google Meet, Scaler live classes and Bosscoder Academy sessions. Meet
+  > is recognised in English only.
   >
   > It needs the SimpleMuteMac app (macOS 13 or later, version 1.3.2 or later), from
   > https://github.com/syedmohdali121/SimpleMuteMac. Without it, the extension does
@@ -45,7 +46,8 @@ instructions at it.
 
 - **Category:** Productivity › Tools. **Language:** English.
 - **Store icon:** `browser-extension/icons/icon-128.png`.
-- **Screenshots:** `assets/edge-store/screenshot-*.png`, 1280×800, in their numbered order.
+- **Screenshots:** `assets/edge-store/screenshot-*.png`, 1280×800 PNGs without alpha (the
+  store refuses alpha), in their numbered order; the same files as for Edge.
 - **Promo tiles:** optional; none.
 - **Official URL:** none (needs a Search Console-verified domain).
 - **Homepage URL:** https://syedmohdali121.github.io/SimpleMuteMac/
@@ -78,17 +80,13 @@ Free; Public; all regions.
 
 ## Test instructions tab
 
-No username or password. Additional instructions (paste as is):
+No username or password. Additional instructions (500 characters at most; paste as is):
 
 ```text
-This extension is the companion to SimpleMuteMac, a free, open-source macOS menu bar app (macOS 13 or later, Apple silicon, version 1.3.2 or later): https://github.com/syedmohdali121/SimpleMuteMac (or: brew install --cask syedmohdali121/tap/simplemutemac). It talks only to the app, through native messaging. It makes no network requests and collects and stores nothing. On Windows, ChromeOS or Linux, or on a Mac without the app, the popup says SimpleMuteMac is not running or not set up and the extension does nothing. That is expected.
-
-To test with Google Meet (no test account needed, any Google account works):
-1. Install and open SimpleMuteMac. In its Settings > Meeting Apps, Web meetings is on by default.
-2. Install this extension in Chrome and reload any open Meet tab. The popup shows "Connected to SimpleMuteMac".
-3. Start a meeting at https://meet.google.com/new.
-4. Press Control-Option-Command-M from any app: Meet's microphone button turns muted. Press it again to unmute.
-5. Click Meet's microphone button (or press Cmd-D in Meet): the app's menu bar icon follows.
-
-Scaler and Bosscoder Academy: live classes and mentor sessions need an enrolled account, which we cannot provide. Both go through the same code as Meet and are covered by the unit and end-to-end tests in the repository (browser-extension/tests, Tests/E2E/meet).
+Needs the SimpleMuteMac Mac app 1.3.2+ (macOS 13+, Apple silicon): brew install --cask syedmohdali121/tap/simplemutemac
+1. Open the app, install this extension, reload Meet tabs. The popup says Connected to SimpleMuteMac.
+2. Start https://meet.google.com/new with Meet in English.
+3. Press Control-Option-Command-M: Meet mutes; again unmutes.
+4. Click Meet's mic or press Cmd-D: the menu bar icon follows.
+Scaler and Bosscoder Academy need enrolled accounts; same code as Meet.
 ```
