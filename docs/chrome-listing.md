@@ -15,9 +15,14 @@ for review only once an app release with it is out, so reviewers can test it.
 **Publisher:** syedmohdali121@gmail.com, declared a non-trader (a free, open-source
 personal project).
 
-**Store page, once approved:** <https://chromewebstore.google.com/detail/neaeglbopppmapihgpgbmmjfhhekiake>.
-Then add Install › Chrome Web Store to Settings and point the README's Chrome and Brave
-instructions at it.
+**Live:** <https://chromewebstore.google.com/detail/neaeglbopppmapihgpgbmmjfhhekiake>
+since 2026-12-18 (1.3.1: Google Meet, Scaler, Bosscoder Academy), submitted the same day.
+Settings › Install › Chrome Web Store opens it from app 1.4.0, and the README's Chrome and
+Brave instructions point there. The live version, from Chrome's update check (`version` in
+the `updatecheck`; the codebase ends in the version too):
+`curl -sL "https://clients2.google.com/service/update2/crx?response=updatecheck&prodversion=131.0&acceptformat=crx3&x=id%3Dneaeglbopppmapihgpgbmmjfhhekiake%26uc"`.
+An update is the same zip as Edge's, uploaded under Package; a new site permission means
+a fresh in-depth review in both stores.
 
 ## Store listing tab
 
@@ -48,7 +53,8 @@ instructions at it.
 - **Store icon:** `browser-extension/icons/icon-128.png`.
 - **Screenshots:** `assets/edge-store/screenshot-*.png`, 1280×800 PNGs without alpha (the
   store refuses alpha), in their numbered order; the same files as for Edge.
-- **Promo tiles:** optional; none.
+- **Small promo tile:** `assets/chrome-store/promo-440x280.png`, 440×280, no alpha, from
+  `./ReleaseUtils/make-store-images.sh`. No marquee tile.
 - **Official URL:** none (needs a Search Console-verified domain).
 - **Homepage URL:** https://syedmohdali121.github.io/SimpleMuteMac/
 - **Support URL:** https://github.com/syedmohdali121/SimpleMuteMac/issues

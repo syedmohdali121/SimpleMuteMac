@@ -381,7 +381,8 @@ struct MeetingAppsPane: View {
                                + "and the other sites it supports, in Edge, Chrome, Brave or Chromium. It talks "
                                + "only to SimpleMuteMac on this Mac. "
                                + "To add it, choose Install. Edge Add-ons opens its store page in Microsoft "
-                               + "Edge; the store keeps it up to date. From a Folder… works in any of these "
+                               + "Edge, Chrome Web Store in Chrome or Brave; the store keeps it up to date. "
+                               + "From a Folder… works in any of these "
                                + "browsers, Edge included: it shows the extension's folder and copies its "
                                + "path; in the browser, open its Extensions page, turn on Developer mode, "
                                + "choose Load unpacked, and pick that folder (⌘⇧G, then paste). Once is "
@@ -392,6 +393,7 @@ struct MeetingAppsPane: View {
                                + "is not detected and only the microphone is muted.") {
                     Menu("Install") {
                         Button("Edge Add-ons (Microsoft Edge)") { model.openEdgeAddOns() }
+                        Button("Chrome Web Store (Chrome or Brave)") { model.openChromeWebStore() }
                         Button("From a Folder… (Edge, Chrome, Brave or Chromium)") { model.installExtension() }
                     }
                     .menuStyle(.button)

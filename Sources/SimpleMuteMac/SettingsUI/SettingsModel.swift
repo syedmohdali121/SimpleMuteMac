@@ -255,16 +255,40 @@ final class SettingsModel: ObservableObject {
     /// Opens the extension's Edge Add-ons page in Microsoft Edge itself: another browser
     /// shows it but cannot install from it.
     func openEdgeAddOns() {
-        guard let store = BridgeEndpoint.edgeAddOns.store else { return }
-        guard let edge = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.microsoft.edgemac") else {
-            let alert = NSAlert()
-            alert.messageText = "Microsoft Edge is not installed"
-            alert.informativeText = "Edge Add-ons installs only into Microsoft Edge. In Chrome or Brave, "
-                + "choose Install › From a Folder… instead."
-            alert.runModal()
-            return
+        openStore(BridgeEndpoint.edgeAddOns, in: ["com.microsoft.edgemac"],
+                  missing: "Microsoft Edge is not installed",
+                  advice: "Edge Add-ons installs only into Microsoft Edge. In Chrome or Brave, "
+                      + "choose Install › Chrome Web Store instead.")
+    }
+
+    /// Opens the extension's Chrome Web Store page in Google Chrome, or in Brave without it:
+    /// Safari or Firefox would show it but cannot install from it.
+    func openChromeWebStore() {
+        openStore(BridgeEndpoint.chromeWebStore, in: ["com.google.Chrome", "com.brave.Browser"],
+                  missing: "Neither Google Chrome nor Brave is installed",
+                  advice: "The Chrome Web Store installs into Chrome or Brave. In Microsoft Edge, "
+                      + "choose Install › Edge Add-ons instead.")
+    }
+
+    /// Opens `copy`'s store page in the first of `browsers` that opens it, or says why it cannot.
+    private func openStore(_ copy: ExtensionCopy, in browsers: [String], missing: String, advice: String) {
+        guard let store = copy.store else { return }
+        let installed = browsers.compactMap { NSWorkspace.shared.urlForApplication(withBundleIdentifier: $0) }
+        func open(_ remaining: ArraySlice<URL>) {
+            guard let browser = remaining.first else {
+                let alert = NSAlert()
+                alert.messageText = installed.isEmpty ? missing : "The store page could not be opened"
+                alert.informativeText = advice
+                alert.runModal()
+                return
+            }
+            NSWorkspace.shared.open([store], withApplicationAt: browser, configuration: NSWorkspace.OpenConfiguration()) { _, error in
+                guard let error else { return }
+                Log.write("settings: cannot open \(store) in \(browser.lastPathComponent): \(error.localizedDescription)", level: .error)
+                DispatchQueue.main.async { open(remaining.dropFirst()) }
+            }
         }
-        NSWorkspace.shared.open([store], withApplicationAt: edge, configuration: NSWorkspace.OpenConfiguration())
+        open(installed[...])
     }
 
     func showWelcome() { actions.showWelcome() }

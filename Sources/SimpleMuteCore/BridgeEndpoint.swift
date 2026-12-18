@@ -22,8 +22,7 @@ public enum BridgeEndpoint {
     public static let edgeAddOns = ExtensionCopy(
         id: "dpmnjppcjnhkegcndjiokmhlefbkadel", name: "Edge Add-ons",
         store: URL(string: "https://microsoftedge.microsoft.com/addons/detail/dpmnjppcjnhkegcndjiokmhlefbkadel"))
-    /// The Chrome Web Store copy, whose ID the store assigned to the draft. Its page exists
-    /// only once the listing is approved.
+    /// The Chrome Web Store copy, whose ID the store assigned; Chrome and Brave install it.
     public static let chromeWebStore = ExtensionCopy(
         id: "neaeglbopppmapihgpgbmmjfhhekiake", name: "Chrome Web Store",
         store: URL(string: "https://chromewebstore.google.com/detail/neaeglbopppmapihgpgbmmjfhhekiake"))
@@ -81,6 +80,19 @@ public enum ExtensionConnections {
     /// "Microsoft Edge (Edge Add-ons)", once per browser and copy, sorted.
     public static func labels(_ connections: [Connection]) -> [String] {
         Set(connections.map { "\($0.browser) (\($0.copy))" }).sorted()
+    }
+
+    /// The browser's name from its executable's path: "Microsoft Edge" from
+    /// ".../Microsoft Edge.app/Contents/MacOS/Microsoft Edge". Chrome runs from a temporary
+    /// clone of itself, ".../code_sign_clone.XXXX/Google Chrome.app.bundle/Contents/MacOS/...",
+    /// which names it too.
+    public static func browserName(executable path: String) -> String {
+        for component in path.components(separatedBy: "/") {
+            for suffix in [".app", ".app.bundle"] where component.hasSuffix(suffix) && component.count > suffix.count {
+                return String(component.dropLast(suffix.count))
+            }
+        }
+        return path.isEmpty ? "unknown browser" : path
     }
 
     /// Browsers with more than one copy connected, sorted.

@@ -6,6 +6,8 @@
 #                                           cropped to the tile like the extension's own icons
 #   assets/edge-store/screenshot-*.png      1280×800, no alpha, each docs/images screenshot
 #                                           centred on a dark backdrop (ReleaseUtils/store-screenshot.swift)
+#   assets/chrome-store/promo-440x280.png   the Chrome Web Store's small promo tile, no alpha
+#                                           (ReleaseUtils/store-promo.swift)
 #
 # Rerun after the screenshots in docs/images change.
 set -euo pipefail
@@ -29,5 +31,8 @@ for name in meeting-apps menu settings; do
     n=$((n + 1))
 done
 
-echo "==> $OUT"
-ls -1 "$OUT"
+mkdir -p assets/chrome-store
+swift ReleaseUtils/store-promo.swift "$OUT/logo-300.png" assets/chrome-store/promo-440x280.png
+
+echo "==> $OUT, assets/chrome-store"
+ls -1 "$OUT" assets/chrome-store
