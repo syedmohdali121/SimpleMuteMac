@@ -12,7 +12,9 @@ Meeting tab (content/page.js) ⇄ service worker (background.js)
 ```
 
 - **Native messaging, not the network.** SimpleMuteMac registers its relay,
-  `SimpleMuteBridge`, with each browser it finds, for this extension's ID only. The
+  `SimpleMuteBridge`, with each browser it finds, for this extension's IDs only: the
+  unpacked copy's, the Edge Add-ons copy's and the Chrome Web Store copy's
+  (`BridgeEndpoint.copies`). The
   browser starts the relay when the extension connects. The relay passes messages, byte
   for byte, to the running app over a socket only this user can open; the app accepts
   only that relay.
@@ -97,8 +99,9 @@ node --test browser-extension/tests/*.test.js
 ```
 
 Load the folder unpacked (Extensions › Developer mode › Load unpacked). The `key` in
-`manifest.json` pins its ID to `geghhhjeichbmidiecodcecehlgndcbp`, which is the ID the app
-allows. Reload the extension after changing it, then reload any meeting tab: Chromium does not
+`manifest.json` pins the unpacked copy's ID to `geghhhjeichbmidiecodcecehlgndcbp`, one of
+the IDs the app allows; each store assigns its own (`./ReleaseUtils/package-extension.sh`
+leaves the `key` out). Reload the extension after changing it, then reload any meeting tab: Chromium does not
 add a reloaded extension's content script to pages already open. The app bundles a copy of
 this folder, with `version_name` stamped to the app's build, and keeps it at
 `~/Library/Application Support/SimpleMuteMac/BrowserExtension`. Settings says when a

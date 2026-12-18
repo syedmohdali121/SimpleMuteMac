@@ -423,9 +423,9 @@ folder (⌘⇧G, then paste the path). Reload any meeting tab that was already o
 enough: SimpleMuteMac keeps the folder up to date, and Settings says when to reload the
 extension to pick up an update.
 
-Install one copy per browser: with more than one, each tries to keep Meet in step. Moving
-from the unpacked copy to a store's? Remove the unpacked one first (Extensions › Remove) and
-reload any open meeting tab.
+Install one copy per browser profile: with more than one in a profile, each tries to keep
+Meet in step. Moving from the unpacked copy to a store's? Remove the unpacked one from that
+profile first (Extensions › Remove) and reload any open meeting tab.
 
 **With the Meet tab in the background** (another tab in front of it in its window), Meet
 still takes the press but does not show it until you look at the tab again. SimpleMuteMac

@@ -270,17 +270,25 @@ final class SettingsModel: ObservableObject {
                       + "choose Install › Edge Add-ons instead.")
     }
 
-    /// Opens `copy`'s store page in the first of `browsers` installed, or says why it cannot.
+    /// Opens `copy`'s store page in the first of `browsers` that opens it, or says why it cannot.
     private func openStore(_ copy: ExtensionCopy, in browsers: [String], missing: String, advice: String) {
         guard let store = copy.store else { return }
-        guard let browser = browsers.lazy.compactMap({ NSWorkspace.shared.urlForApplication(withBundleIdentifier: $0) }).first else {
-            let alert = NSAlert()
-            alert.messageText = missing
-            alert.informativeText = advice
-            alert.runModal()
-            return
+        let installed = browsers.compactMap { NSWorkspace.shared.urlForApplication(withBundleIdentifier: $0) }
+        func open(_ remaining: ArraySlice<URL>) {
+            guard let browser = remaining.first else {
+                let alert = NSAlert()
+                alert.messageText = installed.isEmpty ? missing : "The store page could not be opened"
+                alert.informativeText = advice
+                alert.runModal()
+                return
+            }
+            NSWorkspace.shared.open([store], withApplicationAt: browser, configuration: NSWorkspace.OpenConfiguration()) { _, error in
+                guard let error else { return }
+                Log.write("settings: cannot open \(store) in \(browser.lastPathComponent): \(error.localizedDescription)", level: .error)
+                DispatchQueue.main.async { open(remaining.dropFirst()) }
+            }
         }
-        NSWorkspace.shared.open([store], withApplicationAt: browser, configuration: NSWorkspace.OpenConfiguration())
+        open(installed[...])
     }
 
     func showWelcome() { actions.showWelcome() }
