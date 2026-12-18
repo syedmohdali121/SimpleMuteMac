@@ -115,6 +115,17 @@ final class BridgeProtocolTests: XCTestCase {
         XCTAssertEqual(ExtensionConnections.doubled([edgeStore, edgeUnpacked, chrome]), ["Microsoft Edge"])
         XCTAssertEqual(ExtensionConnections.labels([]), [])
     }
+
+    func testTheBrowserIsNamedFromItsAppEvenWhenChromeRunsFromAClone() {
+        XCTAssertEqual(ExtensionConnections.browserName(
+            executable: "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge"), "Microsoft Edge")
+        XCTAssertEqual(ExtensionConnections.browserName(
+            executable: "/private/var/folders/5p/zs88/X/com.google.Chrome.code_sign_clone/code_sign_clone.gSHZA7/"
+                + "Google Chrome.app.bundle/Contents/MacOS/Google Chrome"), "Google Chrome",
+            "Chrome's code-sign clone, as seen from a live Chrome")
+        XCTAssertEqual(ExtensionConnections.browserName(executable: "/usr/local/bin/chromium"), "/usr/local/bin/chromium")
+        XCTAssertEqual(ExtensionConnections.browserName(executable: ""), "unknown browser")
+    }
 }
 
 final class BrowserSessionsTests: XCTestCase {

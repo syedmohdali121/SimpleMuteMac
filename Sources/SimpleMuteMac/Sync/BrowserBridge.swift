@@ -202,13 +202,13 @@ final class BrowserBridge {
                 connection.introduced = true
                 connection.origin = origin
                 connection.browser = object["browser"] as? String ?? ""
-                Log.write("bridge: connection \(connection.id) from \(Self.browserName(connection.browser)), "
+                Log.write("bridge: connection \(connection.id) from \(ExtensionConnections.browserName(executable: connection.browser)), "
                           + "origin \(connection.origin)")
                 continue
             }
             if type == "relay" { return close(connection, "introduced twice") }
             let id = connection.id
-            let browser = Self.browserName(connection.browser)
+            let browser = ExtensionConnections.browserName(executable: connection.browser)
             let copy = BridgeEndpoint.copy(origin: connection.origin)?.name ?? "unknown"
             DispatchQueue.main.async { [weak self] in self?.onMessage?(id, browser, copy, object) }
         }
@@ -221,11 +221,5 @@ final class BrowserBridge {
         Log.write("bridge: connection \(connection.id) ended: \(why)")
         let id = connection.id
         DispatchQueue.main.async { [weak self] in self?.onClose?(id) }
-    }
-
-    /// "Microsoft Edge" from ".../Microsoft Edge.app/Contents/MacOS/Microsoft Edge".
-    static func browserName(_ path: String) -> String {
-        let app = path.components(separatedBy: "/").first { $0.hasSuffix(".app") }
-        return app.map { String($0.dropLast(4)) } ?? (path.isEmpty ? "unknown browser" : path)
     }
 }

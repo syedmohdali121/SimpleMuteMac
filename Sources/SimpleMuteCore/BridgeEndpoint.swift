@@ -82,6 +82,19 @@ public enum ExtensionConnections {
         Set(connections.map { "\($0.browser) (\($0.copy))" }).sorted()
     }
 
+    /// The browser's name from its executable's path: "Microsoft Edge" from
+    /// ".../Microsoft Edge.app/Contents/MacOS/Microsoft Edge". Chrome runs from a temporary
+    /// clone of itself, ".../code_sign_clone.XXXX/Google Chrome.app.bundle/Contents/MacOS/...",
+    /// which names it too.
+    public static func browserName(executable path: String) -> String {
+        for component in path.components(separatedBy: "/") {
+            for suffix in [".app", ".app.bundle"] where component.hasSuffix(suffix) && component.count > suffix.count {
+                return String(component.dropLast(suffix.count))
+            }
+        }
+        return path.isEmpty ? "unknown browser" : path
+    }
+
     /// Browsers with more than one copy connected, sorted.
     public static func doubled(_ connections: [Connection]) -> [String] {
         Dictionary(grouping: connections, by: \.browser)
