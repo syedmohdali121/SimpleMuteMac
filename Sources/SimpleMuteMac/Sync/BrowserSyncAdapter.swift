@@ -77,7 +77,7 @@ final class BrowserSyncAdapter: MeetingSyncAdapter {
     /// The connected browsers, each with its copy of the extension: "Microsoft Edge (Edge Add-ons)".
     var connectedBrowsers: [String] { ExtensionConnections.labels(connections) }
 
-    /// Browsers with two copies of the extension connected, for a note in Settings; a copy
+    /// Browsers with more than one copy of the extension connected, for a note in Settings; a copy
     /// waiting to be reloaded counts too.
     var doubledBrowsers: [String] { ExtensionConnections.doubled(connections + incompatible.values) }
 

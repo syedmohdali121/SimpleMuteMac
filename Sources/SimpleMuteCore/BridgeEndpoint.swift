@@ -22,9 +22,14 @@ public enum BridgeEndpoint {
     public static let edgeAddOns = ExtensionCopy(
         id: "dpmnjppcjnhkegcndjiokmhlefbkadel", name: "Edge Add-ons",
         store: URL(string: "https://microsoftedge.microsoft.com/addons/detail/dpmnjppcjnhkegcndjiokmhlefbkadel"))
+    /// The Chrome Web Store copy, whose ID the store assigned to the draft. Its page exists
+    /// only once the listing is approved.
+    public static let chromeWebStore = ExtensionCopy(
+        id: "neaeglbopppmapihgpgbmmjfhhekiake", name: "Chrome Web Store",
+        store: URL(string: "https://chromewebstore.google.com/detail/neaeglbopppmapihgpgbmmjfhhekiake"))
 
     /// Extensions allowed to reach the app.
-    public static let copies = [unpacked, edgeAddOns]
+    public static let copies = [unpacked, edgeAddOns, chromeWebStore]
     public static var extensionIDs: [String] { copies.map(\.id) }
 
     /// The copy an origin like "chrome-extension://<id>/" belongs to, or nil if none.
@@ -59,7 +64,7 @@ public enum BridgeEndpoint {
 }
 
 /// What Settings says about the connected extensions: which copy each browser runs, and any
-/// browser running two copies at once. Two copies in one profile both act on every meeting
+/// browser running more than one copy at once. Copies in one profile each act on every meeting
 /// tab; the relay cannot tell profiles apart, so a browser with one copy in each is named too.
 public enum ExtensionConnections {
     public struct Connection: Hashable, Sendable {

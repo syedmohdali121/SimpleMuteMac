@@ -45,7 +45,7 @@ final class SettingsModel: ObservableObject {
         var singleKeyStatus: SingleKeyStatus
         var meetingApps: [SyncController.AppStatus]
         /// Browsers whose extension is connected, each with its copy ("Microsoft Edge (Edge
-        /// Add-ons)"); those running an older copy of it; and those with two copies connected.
+        /// Add-ons)"); those running an older copy of it; and those with more than one copy connected.
         var browsers: [String] = []
         var outdatedBrowsers: [String] = []
         var doubledBrowsers: [String] = []

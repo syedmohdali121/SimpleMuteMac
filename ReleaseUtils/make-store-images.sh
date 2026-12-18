@@ -1,10 +1,11 @@
 #!/bin/bash
-# Builds the browser extension's store images, at the sizes Partner Center asks for:
+# Builds the browser extension's store images, at the sizes Partner Center (Edge Add-ons)
+# and the Chrome Web Store ask for; both stores take the same files:
 #
 #   assets/edge-store/logo-300.png          store logo, 300×300, drawn from Resources/AppIcon.svg
 #                                           cropped to the tile like the extension's own icons
-#   assets/edge-store/screenshot-*.png      1280×800, each docs/images screenshot centred on a
-#                                           dark backdrop (ReleaseUtils/store-screenshot.swift)
+#   assets/edge-store/screenshot-*.png      1280×800, no alpha, each docs/images screenshot
+#                                           centred on a dark backdrop (ReleaseUtils/store-screenshot.swift)
 #
 # Rerun after the screenshots in docs/images change.
 set -euo pipefail

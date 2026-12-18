@@ -1,7 +1,7 @@
 #!/usr/bin/env swift
-// Lays a screenshot onto a store-sized canvas (Partner Center wants 1280×800 or 640×400):
-// scaled to fit inside a margin, never enlarged, centred on a dark backdrop in the site's
-// colours, keeping the screenshot's own transparent window shadow.
+// Lays a screenshot onto a store-sized canvas (Partner Center and the Chrome Web Store want
+// 1280×800 or 640×400): scaled to fit inside a margin, never enlarged, centred on a dark
+// backdrop in the site's colours, keeping the screenshot's own transparent window shadow.
 //
 //   swift ReleaseUtils/store-screenshot.swift <source.png> <destination.png> [width height]
 
@@ -57,5 +57,14 @@ let frame = NSRect(x: ((CGFloat(width) - size.width) / 2).rounded(), y: ((CGFloa
 shot.draw(in: frame, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: false, hints: nil)
 
 NSGraphicsContext.restoreGraphicsState()
-guard let png = rep.representation(using: .png, properties: [:]) else { fail("cannot encode PNG") }
+// The backdrop covers the whole canvas, so the alpha channel carries nothing; the Chrome
+// Web Store refuses screenshots that have one. Written as 24-bit RGB.
+guard let drawn = rep.cgImage,
+      let opaque = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
+                             space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else {
+    fail("cannot flatten the canvas")
+}
+opaque.draw(drawn, in: CGRect(x: 0, y: 0, width: width, height: height))
+guard let flat = opaque.makeImage(),
+      let png = NSBitmapImageRep(cgImage: flat).representation(using: .png, properties: [:]) else { fail("cannot encode PNG") }
 do { try png.write(to: URL(fileURLWithPath: args[2])) } catch { fail("cannot write \(args[2]): \(error)") }

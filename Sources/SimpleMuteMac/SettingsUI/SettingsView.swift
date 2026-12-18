@@ -398,9 +398,9 @@ struct MeetingAppsPane: View {
                     .fixedSize()
                 }
                 if !model.doubledBrowsers.isEmpty {
-                    AttentionRow(message: "\(model.doubledBrowsers.joined(separator: " and ")) has two copies "
-                                     + "of the extension connected. Nothing to do if they are in different "
-                                     + "profiles; in one profile both act on every meeting tab, so keep one.")
+                    AttentionRow(message: "\(model.doubledBrowsers.joined(separator: " and ")) has more than one "
+                                     + "copy of the extension connected. Nothing to do if they are in different "
+                                     + "profiles; in one profile each acts on every meeting tab, so keep one.")
                 }
             } header: {
                 GroupTitle("Browser")
