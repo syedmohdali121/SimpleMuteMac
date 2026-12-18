@@ -11,6 +11,16 @@ TuanBT; its earlier history is in that repository.
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-18
+
+### Added
+- The browser extension is on the
+  [Chrome Web Store](https://chromewebstore.google.com/detail/neaeglbopppmapihgpgbmmjfhhekiake),
+  for Chrome and Brave. Settings › Meeting Apps › Browser extension › Install ›
+  **Chrome Web Store** opens it in Chrome (or Brave); the store keeps it up to date, so
+  Load unpacked is no longer needed there. Moving from the folder copy: remove it under
+  Extensions first, then reload any open meeting tab.
+
 ## [1.3.2] - 2026-12-18
 
 ### Changed

@@ -76,7 +76,8 @@ The Accessibility API is the remaining way to keep that indicator in sync.
   sites, in Edge, Chrome or Brave: the extension presses the site's own microphone
   button and follows a mute made there (its button, or ⌘D in Meet). It talks only to
   SimpleMuteMac on this Mac, through the browser's native messaging: no network, no open
-  port. In Edge, from [Edge Add-ons][edge-addons]. See *Does it work with Google Meet?*
+  port. From [Edge Add-ons][edge-addons] in Edge, or the [Chrome Web Store][chrome-web-store]
+  in Chrome or Brave. See *Does it work with Google Meet?*
   and *Other web meetings*
 - **Follows the meeting app, both ways** — the app is read for as long as the call has the
   microphone open: mute or unmute inside Teams, Zoom or WhatsApp — its button, its own shortcut, a
@@ -210,7 +211,7 @@ the menu bar icon is hidden. ⓘ buttons explain the less obvious settings.
 | Pane | What is there |
 |---|---|
 | **General** | **Mute shortcut**: click **Change…**, then press any key combination, with a live modifier preview; Esc cancels; **Reset** goes back to ⌃⌥⌘M, or tries it again if it could not be registered. ⌘W and ⌘Q cannot be bound. A red line says so if the shortcut could not be registered. **Single key**: None, Right Option or Right Command, tapped alone to mute or unmute; a row appears if it needs Input Monitoring. **Hold to Talk**: tap to toggle; hold to change the mic only while the key is down, for the shortcut and, separately, the single key. The single key is off by default: a modifier held while deciding on a shortcut would otherwise open a muted mic after 0.4 s. Also **Launch at Login**, and **Welcome › Show Again** |
-| **Meeting Apps** | A switch each for **Teams**, **Zoom** and **WhatsApp**, all on, with whether each is running or in a meeting. Under **Browser**, a **Web meetings** switch (on) for Google Meet and the other supported sites, and the **Browser extension**: which browsers it is connected in and which copy each runs (Edge Add-ons, Chrome Web Store, or from a folder), with a note if a browser has more than one, and an **Install** menu: **Edge Add-ons** opens the store page in Edge, **From a Folder…** prepares the copy for the browser's Load unpacked (Edge, Chrome, Brave or Chromium) |
+| **Meeting Apps** | A switch each for **Teams**, **Zoom** and **WhatsApp**, all on, with whether each is running or in a meeting. Under **Browser**, a **Web meetings** switch (on) for Google Meet and the other supported sites, and the **Browser extension**: which browsers it is connected in and which copy each runs (Edge Add-ons, Chrome Web Store, or from a folder), with a note if a browser has more than one, and an **Install** menu: **Edge Add-ons** opens the store page in Edge, **Chrome Web Store** in Chrome or Brave, **From a Folder…** prepares the copy for the browser's Load unpacked (Edge, Chrome, Brave or Chromium) |
 | **Sound** | The feedback sound (Off, Click, Soft, Marimba, Chime); **Play** previews it |
 | **Permissions** | Whether Input Monitoring and Accessibility are allowed. **Open…** takes you to Input Monitoring in System Settings; **Allow…** asks for Accessibility, or opens its System Settings page if macOS has asked once already |
 | **Troubleshooting** | **Force Unmute All** clears the mute on every input device, whatever put it there, sets any input level left at zero back to full, and asks Teams to unmute — the escape hatch for a microphone that is silent with nothing in macOS to explain it. **Report a problem**: choose a span (last hour, today, the last 3 days or everything kept) and click **Save Zip**, then **Show Zip** and **Open Issue…** to attach it to a new GitHub issue. **Verbose logging** lists every device after each change, for reproducing a problem, and switches itself off after a day. **Log files › Show in Finder** reveals the logs: one file per launch, each kept for a week after it was last written, 20 MB at most together |
@@ -409,7 +410,12 @@ turn the extension back on. It needs SimpleMuteMac 1.0.1 or later, the first to 
 store's copy, and 1.1.0 or later for sites like Scaler that release the microphone while
 muted.
 
-**In Chrome or Brave** (or in Edge, if you prefer): Settings › Meeting Apps ›
+**In Chrome or Brave:** install it from the [Chrome Web Store][chrome-web-store] (from
+SimpleMuteMac 1.4.0 also through Settings › Meeting Apps › Browser extension › **Install** ›
+**Chrome Web Store**), then reload any meeting tab that was already open. The store updates
+it, as above. It needs SimpleMuteMac 1.3.2 or later, the first to accept this store's copy.
+
+**From a folder** (in any of these browsers, if you prefer): Settings › Meeting Apps ›
 Browser extension › **Install** › **From a Folder…** shows its folder and copies its
 path. In the browser, open the Extensions page (Edge: `edge://extensions`, Chrome:
 `chrome://extensions`), turn on **Developer mode**, choose **Load unpacked**, and pick that
@@ -417,8 +423,8 @@ folder (⌘⇧G, then paste the path). Reload any meeting tab that was already o
 enough: SimpleMuteMac keeps the folder up to date, and Settings says when to reload the
 extension to pick up an update.
 
-Install one copy, not both: with both, each tries to keep Meet in step. Moving from the
-unpacked copy to the store's? Remove the unpacked one first (Extensions › Remove) and
+Install one copy per browser: with more than one, each tries to keep Meet in step. Moving
+from the unpacked copy to a store's? Remove the unpacked one first (Extensions › Remove) and
 reload any open meeting tab.
 
 **With the Meet tab in the background** (another tab in front of it in its window), Meet
@@ -459,7 +465,7 @@ the site. Joining muted starts the call too. Leaving the meeting ends it, and th
 cleared a few seconds later, as after any call.
 
 The sites today: **Google Meet**; **Scaler** live classes; and **Bosscoder Academy**
-sessions, where ⌘D works as in Meet (from extension 1.3.0, also on Edge Add-ons; tested
+sessions, where ⌘D works as in Meet (from extension 1.3.0, in both stores; tested
 in a mentor session in Edge, the student view not yet).
 
 Want a site added? [Ask for
@@ -548,8 +554,8 @@ around it. Known bugs and planned work are
 
 - macOS 13 or later
 - **Accessibility** permission — for Teams, Zoom and WhatsApp mute button sync (muting itself needs no permission)
-- For web meetings: the SimpleMuteMac extension, from [Edge Add-ons][edge-addons] in Edge,
-  or with Load unpacked in Chrome or Brave (or Edge)
+- For web meetings: the SimpleMuteMac extension, from [Edge Add-ons][edge-addons] in Edge
+  or the [Chrome Web Store][chrome-web-store] in Chrome or Brave (or with Load unpacked)
 
 ## How it works
 
@@ -647,3 +653,4 @@ report a security problem, please don't open an issue; see [SECURITY.md](SECURIT
 [MIT](LICENSE)
 
 [edge-addons]: https://microsoftedge.microsoft.com/addons/detail/dpmnjppcjnhkegcndjiokmhlefbkadel
+[chrome-web-store]: https://chromewebstore.google.com/detail/neaeglbopppmapihgpgbmmjfhhekiake
