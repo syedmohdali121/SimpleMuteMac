@@ -82,6 +82,9 @@ Logic that can be tested without a device belongs in `SimpleMuteCore`, with test
 - One change per pull request, with tests for what it adds or fixes.
 - Update `CHANGELOG.md` under **Unreleased** ([Keep a Changelog](https://keepachangelog.com)).
   Write it for users: what changed for them, not how.
+- When `VERSION` changes, add that version to `Resources/WhatsNew.json`, the short notes the
+  app shows after an update: one to four points, or `"points": []` for a release with
+  nothing worth opening a window for. The unit tests fail without an entry.
 - Update the README when behaviour you can see changes.
 - Versions follow [Semantic Versioning](https://semver.org); the maintainer sets the version
   when releasing.

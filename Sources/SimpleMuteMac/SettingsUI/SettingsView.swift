@@ -714,8 +714,17 @@ struct AboutPane: View {
                 SettingRow(title: "Source code", caption: "Issues, ideas and contributions welcome.") {
                     Button("GitHub") { model.open(AppInfo.repository) }
                 }
-                SettingRow(title: "What's new") {
-                    Button("Changelog") { model.open(AppInfo.changelog) }
+                if let release = model.whatsNew {
+                    SettingRow(title: "What's new",
+                               caption: release.version == AppInfo.version
+                                   ? "The main changes in this version."
+                                   : "The main changes in \(release.version).") {
+                        Button("Show…") { model.showWhatsNew(release) }
+                    }
+                } else {
+                    SettingRow(title: "What's new") {
+                        Button("Changelog") { model.open(AppInfo.changelog) }
+                    }
                 }
                 // The full notice, with every copyright holder, is bundled as LICENSE.txt.
                 SettingRow(title: "License", caption: "MIT License") {

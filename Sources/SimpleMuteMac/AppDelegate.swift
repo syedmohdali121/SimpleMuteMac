@@ -193,6 +193,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // sync: Accessibility is no longer requested on its own at launch.
         if TestHook.isActive {
             // Launched by the end-to-end harness: nothing on screen to get in its way.
+        } else if openWhatsNew(atLogin: atLogin, lostPermission: updated?.lostPermission ?? false) {
+            // Updated, by itself or otherwise, to a version with something to show.
         } else if let updated {
             // Relaunched by the update: say so, or ask again for what macOS forgot.
             openSettings(pane: updated.lostPermission ? .permissions : .about)
@@ -1213,6 +1215,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 BrowserExtensionFiles.reveal()
             },
             showWelcome: { [weak self] in self?.showWelcome() },
+            showWhatsNew: { [weak self] in self?.windows.showWhatsNew($0.points, version: $0.version) },
             openSettings: { [weak self] in self?.openSettings() },
             checkForUpdates: { [weak self] in self?.updater.check(manual: true) },
             installUpdate: { [weak self] in self?.installUpdate() },
@@ -1249,14 +1252,39 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func showWelcome() {
+        // A first run: nothing is new to someone who has not used it yet.
+        if !Settings.welcomeSeen { Settings.whatsNewSeen = AppInfo.version }
         endHold()
         configureSingleKey()
         windows.showWelcome()
     }
 
+    /// Opens What's New if this version, or one skipped on the way to it, has notes not
+    /// shown yet. False when something else should open.
+    private func openWhatsNew(atLogin: Bool = false, lostPermission: Bool = false) -> Bool {
+        // The first version with notes, on a copy already in use. Kept even if the notes
+        // have to wait, as only this launch knows which version the update came from.
+        if Settings.welcomeSeen, Settings.whatsNewSeen == nil {
+            Settings.whatsNewSeen = updated?.from ?? WhatsNew.lastVersionWithout
+        }
+        guard let notes = AppInfo.whatsNew else { return false }
+        switch notes.opening(seen: Settings.whatsNewSeen, current: AppInfo.version, launchedAtLogin: atLogin,
+                             welcomeSeen: Settings.welcomeSeen, lostPermission: lostPermission) {
+        case .none:
+            return false
+        case .settle:
+            Settings.whatsNewSeen = AppInfo.version
+            return false
+        case .show(let points):
+            windows.showWhatsNew(points, version: AppInfo.version, from: updated?.from)
+            Settings.whatsNewSeen = AppInfo.version
+            return true
+        }
+    }
+
     /// For a reopen or a second launch: whichever window is open; otherwise the
     /// welcome if it has not been seen (the app may have started at login, silently),
-    /// else Settings.
+    /// then What's New if it is still owed, else Settings.
     private func showFront() {
         // A copy under the end-to-end harness never puts a window in front of you.
         guard !TestHook.isActive else { return }
@@ -1264,6 +1292,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             || WelcomeGate.shouldShowOnReopen(windowOpen: windows.hasOpenWindow,
                                               welcomeSeen: Settings.welcomeSeen) {
             showWelcome()
+        } else if windows.bringWhatsNewForward() || (!windows.hasOpenWindow && openWhatsNew()) {
+            // Shown.
         } else {
             openSettings()
         }
