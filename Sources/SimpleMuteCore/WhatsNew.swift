@@ -49,6 +49,13 @@ public struct WhatsNew: Decodable, Equatable, Sendable {
             .sorted { AppVersion.compareParts($0.0, $1.0) > 0 }
     }
 
+    /// Whether `release`, opened by hand, showed everything still waiting after `seen`, so
+    /// it need not open by itself as well. False with nothing waiting.
+    public func settles(_ release: Release, seen: String?, current: String) -> Bool {
+        let waiting = seen.map { points(after: $0, upTo: current) } ?? []
+        return !waiting.isEmpty && waiting.allSatisfy(release.points.contains)
+    }
+
     // MARK: - Opening by itself
 
     public enum Opening: Equatable, Sendable {
@@ -60,11 +67,12 @@ public struct WhatsNew: Decodable, Equatable, Sendable {
     }
 
     /// What opening the app does with the notes. `seen` is the last version whose notes were
-    /// settled. A launch at login is silent, a first run gets the welcome, and a permission
-    /// lost in the update comes first; the notes wait for the next open.
+    /// settled. A launch at login is silent, a first run gets the welcome, and something
+    /// that needs attention in Settings, such as a permission lost in the update, comes
+    /// first; the notes wait for the next open.
     public func opening(seen: String?, current: String, launchedAtLogin: Bool = false,
-                        welcomeSeen: Bool, lostPermission: Bool = false) -> Opening {
-        guard !launchedAtLogin, welcomeSeen, !lostPermission,
+                        welcomeSeen: Bool, needsAttention: Bool = false) -> Opening {
+        guard !launchedAtLogin, welcomeSeen, !needsAttention,
               let seen, let before = AppVersion.numbers(seen), let now = AppVersion.numbers(current),
               AppVersion.compareParts(now, before) > 0 else { return .none }
         let points = points(after: seen, upTo: current)

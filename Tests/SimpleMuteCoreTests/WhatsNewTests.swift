@@ -40,11 +40,11 @@ final class WhatsNewTests: XCTestCase {
         XCTAssertEqual(notes.opening(seen: "1.9.0", current: "dev", welcomeSeen: true), .none)
     }
 
-    func testLoginFirstRunAndALostPermissionLeaveTheNotesForLater() throws {
+    func testLoginFirstRunAndSomethingNeedingAttentionLeaveTheNotesForLater() throws {
         let notes = try notes()
         XCTAssertEqual(notes.opening(seen: "1.9.0", current: "1.10.0", launchedAtLogin: true, welcomeSeen: true), .none)
         XCTAssertEqual(notes.opening(seen: "1.9.0", current: "1.10.0", welcomeSeen: false), .none)
-        XCTAssertEqual(notes.opening(seen: "1.9.0", current: "1.10.0", welcomeSeen: true, lostPermission: true), .none)
+        XCTAssertEqual(notes.opening(seen: "1.9.0", current: "1.10.0", welcomeSeen: true, needsAttention: true), .none)
     }
 
     func testAboutFallsBackToTheNewestReleaseWithNotes() throws {
@@ -52,6 +52,14 @@ final class WhatsNewTests: XCTestCase {
         XCTAssertEqual(notes.latest(upTo: "1.10.1")?.version, "1.10.0")
         XCTAssertEqual(notes.latest(upTo: "1.9.5")?.version, "1.9.0")
         XCTAssertNil(notes.latest(upTo: "1.7.0"))
+    }
+
+    func testReadingFromAboutSettlesOnlyWhenNothingElseIsWaiting() throws {
+        let notes = try notes()
+        let latest = try XCTUnwrap(notes.latest(upTo: "1.10.1"))
+        XCTAssertTrue(notes.settles(latest, seen: "1.9.0", current: "1.10.1"))
+        XCTAssertFalse(notes.settles(latest, seen: "1.8.0", current: "1.10.1"), "1.9.0's notes were not shown")
+        XCTAssertFalse(notes.settles(latest, seen: "1.10.1", current: "1.10.0"), "a downgrade keeps its record")
     }
 
     /// The file that ships: read, and with an entry for this version, even an empty one, so

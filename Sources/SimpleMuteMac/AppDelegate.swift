@@ -1215,7 +1215,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 BrowserExtensionFiles.reveal()
             },
             showWelcome: { [weak self] in self?.showWelcome() },
-            showWhatsNew: { [weak self] in self?.windows.showWhatsNew($0.points, version: $0.version) },
+            showWhatsNew: { [weak self] in self?.showWhatsNew($0) },
             openSettings: { [weak self] in self?.openSettings() },
             checkForUpdates: { [weak self] in self?.updater.check(manual: true) },
             installUpdate: { [weak self] in self?.installUpdate() },
@@ -1268,8 +1268,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             Settings.whatsNewSeen = updated?.from ?? WhatsNew.lastVersionWithout
         }
         guard let notes = AppInfo.whatsNew else { return false }
+        // The update may have come from Homebrew or a download, with no `updated` to say a
+        // permission was lost: Settings knows what is missing now.
+        windows.model.refresh()
+        let needsAttention = lostPermission || !windows.model.needingAttention.isEmpty
         switch notes.opening(seen: Settings.whatsNewSeen, current: AppInfo.version, launchedAtLogin: atLogin,
-                             welcomeSeen: Settings.welcomeSeen, lostPermission: lostPermission) {
+                             welcomeSeen: Settings.welcomeSeen, needsAttention: needsAttention) {
         case .none:
             return false
         case .settle:
@@ -1279,6 +1283,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             windows.showWhatsNew(points, version: AppInfo.version, from: updated?.from)
             Settings.whatsNewSeen = AppInfo.version
             return true
+        }
+    }
+
+    /// From Settings › About.
+    private func showWhatsNew(_ release: WhatsNew.Release) {
+        windows.showWhatsNew(release.points, version: release.version)
+        if !TestHook.isActive, AppInfo.whatsNew?.settles(release, seen: Settings.whatsNewSeen, current: AppInfo.version) == true {
+            Settings.whatsNewSeen = AppInfo.version
         }
     }
 
