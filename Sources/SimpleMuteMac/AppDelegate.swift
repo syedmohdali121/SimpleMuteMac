@@ -196,8 +196,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         } else if openWhatsNew(atLogin: atLogin, lostPermission: updated?.lostPermission ?? false) {
             // Updated, by itself or otherwise, to a version with something to show.
         } else if let updated {
-            // Relaunched by the update: say so, or ask again for what macOS forgot.
-            openSettings(pane: updated.lostPermission ? .permissions : .about)
+            // Relaunched by the update: ask again for what macOS forgot, show what else needs
+            // attention, or say it updated.
+            windows.model.refresh()
+            openSettings(pane: updated.lostPermission ? .permissions
+                : windows.model.needingAttention.first ?? .about)
         } else if WelcomeGate.shouldShow(launchedAtLogin: atLogin, welcomeSeen: Settings.welcomeSeen) {
             showWelcome()
         } else if !atLogin {
