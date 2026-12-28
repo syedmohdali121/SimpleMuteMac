@@ -13,6 +13,15 @@ struct AXApp {
     /// When the process the test started began, so a kill can check it is still that one.
     let startedAt: timeval?
 
+    /// Real apps opened so far and still to be used: each is opened once a run, and quit after
+    /// the last scenario that needs one (`quitAll`), if it was started here.
+    private static var opened: [String: (name: String, app: AXApp)] = [:]
+
+    static func quitAll(_ c: Context) {
+        for (_, entry) in opened { entry.app.quit(c, entry.name) }
+        opened = [:]
+    }
+
     /// Running, or started and waited for. nil when it is not installed or never shows a
     /// window. `enhanced`: Chromium-based apps (Teams) only build their tree when asked.
     /// Counts as started here only if the process found began after it was asked for: a
@@ -20,6 +29,11 @@ struct AXApp {
     /// Throws `Skip` with the reason: not installed, or started without showing a window in
     /// time, in which case what was started here is quit again.
     static func open(_ c: Context, _ name: String, _ bundleID: String, enhanced: Bool = false) throws -> AXApp {
+        if let app = opened[bundleID]?.app, app.isSameProcess {
+            // Out of its meeting: Zoom's own window takes a moment to come back.
+            guard waitFor(30, { !app.windows.isEmpty }) else { throw Skip(reason: "\(name) showed no window within 30 s") }
+            return app
+        }
         var asked: timeval?
         if NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).isEmpty {
             guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID)
@@ -43,7 +57,13 @@ struct AXApp {
             app.quit(c, name)
             throw Skip(reason: "\(name) showed no window within 30 s")
         }
+        opened[bundleID] = (name, app)
         return app
+    }
+
+    private var isSameProcess: Bool {
+        guard launchedHere else { return Self.processStart(running.processIdentifier) != nil }
+        return Self.processStart(running.processIdentifier).map { $0.tv_sec == startedAt?.tv_sec && $0.tv_usec == startedAt?.tv_usec } ?? false
     }
 
     /// Brought to the front: some menu items (Window › Close) only work for the key window.
@@ -118,8 +138,8 @@ struct AXApp {
         return false
     }
 
-    /// The end of a scenario in a meeting: left, then quit if it was started here. A meeting
-    /// that will not end is ended with the app, if the test started it; one you had running
+    /// The end of a scenario in a meeting: left, with the app kept open for the next one. A
+    /// meeting that will not end is ended with the app, if the test started it; one you had running
     /// is never killed, and fails the scenario instead. False when the meeting could not be
     /// left, so may still be open on the service's side.
     @discardableResult
@@ -128,8 +148,8 @@ struct AXApp {
         if inMeeting(), !leave(c, name, platform: platform, inMeeting: inMeeting, action) {
             left = false
             c.expect(launchedHere, "\(name)'s meeting could not be ended, and \(name) was already running: end it by hand")
+            quit(c, name)
         }
-        quit(c, name)
         return left
     }
 

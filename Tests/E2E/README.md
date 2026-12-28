@@ -8,11 +8,14 @@ app, quits any running SimpleMuteMac, runs the scenarios, then opens the copy th
 ./e2e.sh --failed        # only what failed, or was not reached, when last run
 ./e2e.sh                 # everything
 ./e2e.sh --quick toggle  # chosen scenarios; --quick shortens the idle CPU check
+./e2e.sh --real          # the real Teams and Zoom, not the stand-ins
 ./e2e.sh --list          # what there is
 ./e2e.sh --force         # run even while a microphone is in use (see below)
 ```
 
-**Which to run.** Before a pull request, `./e2e.sh --changed`; before a release, everything.
+**Which to run.** Before a pull request, `./e2e.sh --changed`. Before a release, everything
+with the real apps: `./e2e.sh --real`. Also `./e2e.sh --real zoom` (or `teams`) after changing
+how that app's control is found.
 `--changed` compares with `origin/main`, uncommitted and new files included, and says which
 scenarios each file asks for. The rules are in `Runner/Affected.swift`. A file no rule knows,
 and shared code such as `AppDelegate.swift`, runs everything, so add a rule only for a file
@@ -50,9 +53,20 @@ showed itself: reported, not counted as a failure (none at the moment).
   the page tells the runner when it would record (`@capture on|off`) and the runner records
   or stops, so the app sees a muted class as the real one looks: nothing recording. Checks
   that the call, the mute and the icon hold through that, and end when the class is left.
-- **Zoom and Teams** start a solo meeting through Accessibility, camera off, then end it,
-  and quit the app if the test started it. They are skipped, not failed, when the app is
-  not installed or not signed in.
+- **Zoom and Teams** are stood in for by a small app (`Tests/E2E/StandIn`): the same control,
+  found and pressed through Accessibility, as late to show a change and as quick to follow the
+  microphone as was measured on the real one. It has no window to see and never comes to the
+  front, so neither app opens and you can keep working. What only sometimes happens in the
+  real Teams (taking back a mute made in it) happens every time. The runner records from the
+  microphone, as the real app would.
+  - It only knows what was measured. A new version of Teams or Zoom that moves the control or
+    behaves differently shows only with `--real`.
+  - Typing or clicking can end a shortcut the test is holding; it is then held again.
+- **With `--real`**, Zoom and Teams start a solo meeting through Accessibility, camera off, then
+  end it. Each is opened once, and quit after the last scenario that needs it if the test
+  started it. They are skipped, not failed, when the app is not installed or not signed in.
+  They come to the front, so leave the Mac alone meanwhile. What fails is remembered
+  apart, for `./e2e.sh --failed --real`.
   - Ending the meeting is checked: it is retried until the app and SimpleMuteMac both say
     it is over.
   - An app the test started that will not quit is killed. A copy you had running is never

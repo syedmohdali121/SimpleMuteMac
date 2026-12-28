@@ -46,8 +46,8 @@ behind `#if canImport(…)`.
 so a file you forgot to commit shows. The maintainer runs it before merging.
 
 **End-to-end tests.** `./e2e.sh` runs the app for real on your Mac: real key presses,
-audio actually recorded from the microphone, solo Zoom and Teams meetings when those are
-installed and signed in, and web meetings (Google Meet and another site) in Playwright's Chromium. It won't start while a
+audio actually recorded from the microphone, meetings in stand-ins for Zoom and Teams (the
+real apps with `--real`), and web meetings (Google Meet and another site) in Playwright's Chromium. It won't start while a
 microphone is in use. It quits a running SimpleMuteMac, and opens the same copy again
 afterwards. Permissions:
 - your terminal needs **Microphone** and **Accessibility**;
@@ -57,7 +57,8 @@ afterwards. Permissions:
 
 See [Tests/E2E/README.md](Tests/E2E/README.md). `./e2e.sh --list` shows the scenarios, and
 `./e2e.sh <scenario>` runs only those. Before a pull request, run `./e2e.sh --changed`, which
-picks the ones your change can affect; the full suite runs before a release.
+picks the ones your change can affect; the full suite, with the real Zoom and Teams, runs
+before a release.
 
 **Permissions while developing.** Each ad-hoc build is a new app to macOS, so Accessibility
 and Input Monitoring have to be granted again after every rebuild. Create a local signing
@@ -115,7 +116,7 @@ A release starts with its own small pull request, which:
    update: one to four points, or `"points": []` for a release with nothing worth opening a
    window for. The unit tests fail without an entry.
 
-Run the full `./e2e.sh` on it. Once it is merged:
+Run the full `./e2e.sh --real` on it. Once it is merged:
 
 Tag `vX.Y.Z` on `main`; the Release workflow checks the tag against `VERSION` and
 `CHANGELOG.md` and leaves a draft. Then, on the Mac holding the update key,

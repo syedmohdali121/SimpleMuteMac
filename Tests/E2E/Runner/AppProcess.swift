@@ -5,6 +5,9 @@ import SimpleMuteCore
 /// Starting, quitting and killing the --e2e build, and reading what it logged.
 enum AppProcess {
     static var bundle = "dist/e2e/SimpleMuteMac.app"
+    /// Whether the app is to look for the stand-ins rather than Teams and Zoom. From its launch
+    /// on, so that it never touches a real meeting.
+    static var standIns = true
     /// Where the app under test logs: its own folder, never the user's logs.
     static let logs = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
         .appendingPathComponent("dist/e2e/logs", isDirectory: true)
@@ -15,6 +18,8 @@ enum AppProcess {
         unlink(Hook.socketPath)
         let open = Process()
         open.executableURL = URL(fileURLWithPath: "/usr/bin/open")
+        var env = env
+        if standIns { env["SIMPLEMUTE_STANDINS"] = "1" }
         let extra = env.sorted { $0.key < $1.key }.flatMap { ["--env", "\($0.key)=\($0.value)"] }
         open.arguments = ["-n", "--env", "SIMPLEMUTE_E2E=1", "--env", "SIMPLEMUTE_LOG_DIR=\(logs.path)"] + extra + [path]
         try open.run()

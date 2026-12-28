@@ -17,11 +17,13 @@ struct KnownIssue: Error { let reproduced: Bool; let what: String }
 
 final class Context {
     let quick: Bool
+    /// The real Teams and Zoom, rather than the stand-ins.
+    let real: Bool
     private(set) var failures: [String] = []
     private(set) var notes: [String] = []
     private var capture: Capture?
 
-    init(quick: Bool) { self.quick = quick }
+    init(quick: Bool, real: Bool) { self.quick = quick; self.real = real }
 
     func expect(_ condition: Bool, _ what: @autoclosure () -> String) {
         if !condition { failures.append(what()) }
@@ -82,6 +84,8 @@ final class Context {
         endCall()
         return false
     }
+
+    var isRecording: Bool { capture != nil }
 
     func endCall() {
         capture?.stop()
@@ -421,10 +425,31 @@ enum Scenarios {
         }
     }
 
+    /// A meeting in the stand-in for `name`, with the runner recording as the real app would.
+    static func inStandIn(_ c: Context, _ name: String, _ run: (_ muted: @escaping () -> Bool?, _ press: @escaping () -> Bool) throws -> Void) throws {
+        // Next to another meeting, the microphone is that one's to stop.
+        let first = !c.isRecording
+        try c.startCall()
+        defer { if first { c.endCall() } }
+        let app = try StandIn(name)
+        defer {
+            app.leave()
+            c.expect(waitFor(10) { (try? Hook.state()).map { !$0.platform.contains(name) } == true },
+                     "\(name)'s meeting was left, yet the app still sees it")
+        }
+        try app.join()
+        c.note("\(name): stand-in")
+        guard waitFor(15, { (try? Hook.state().platform.contains(name)) == true }) else {
+            return c.expect(false, "\(name) is in a meeting, yet the app does not see it")
+        }
+        try run({ app.muted }, { app.press() })
+    }
+
     /// A solo Zoom meeting, camera off. `run` gets Zoom's own mute reading and press; the
     /// meeting is ended and Zoom quit (if started here) afterwards.
     static func inZoomMeeting(_ c: Context, _ run: (_ muted: @escaping () -> Bool?, _ press: @escaping () -> Bool) throws -> Void) throws {
         guard Keys.trusted else { throw Skip(reason: "this terminal needs Accessibility") }
+        guard c.real else { return try inStandIn(c, "Zoom", run) }
         let zoom = try AXApp.open(c, "Zoom", "us.zoom.xos")
         let item = { (title: String) in zoom.find(inMenus: true) { $0.role == "AXMenuItem" && $0.title == title } }
         // Zoom's Meeting menu says what a press would do: "Unmute audio" while muted.
@@ -432,21 +457,18 @@ enum Scenarios {
             zoom.find(inMenus: true) { $0.role == "AXMenuItem" && ($0.title == "Mute audio" || $0.title == "Unmute audio") }
                 .map { $0.title == "Unmute audio" }
         }
-        // Until the meeting is started, quitting (if started here) is all there is to undo.
-        var started = false
-        defer { if !started { zoom.quit(c, "Zoom") } }
         // A cold start lists the menu item before it is signed in and ready to use it.
         guard let start = wait(zoom.launchedHere ? 40 : 5, every: 0.5, { item("Start meeting").flatMap { $0.enabled ? $0 : nil } })
         else { throw Skip(reason: "Zoom is not ready to start a meeting (signed out?)") }
+        guard muted() == nil, item("Join audio") == nil, item("Join Audio") == nil
+        else { throw Skip(reason: "Zoom is already in a meeting, which may be yours") }
         start.press()
-        started = true
         c.note("Zoom: Start meeting")
         // A meeting still open on Zoom's side is in the way. Never ended from here: which
         // meeting it is cannot be checked, and it may be yours, on another device.
         let endOther = { (e: AXApp.Element) in e.role == "AXButton" && (e.title == "End other meeting" || e.label == "End other meeting") }
         if zoom.await(5, endOther) != nil {
             zoom.find { $0.role == "AXButton" && ($0.title == "Cancel" || $0.label == "Cancel") }?.press()
-            started = false
             throw Skip(reason: "Zoom says a meeting is already in progress: end it in Zoom (a test meeting left open, "
                        + "or yours), then run again")
         }
@@ -481,10 +503,8 @@ enum Scenarios {
     /// the meeting is left and Teams quit (if started here) afterwards.
     static func inTeamsMeeting(_ c: Context, _ run: (_ muted: @escaping () -> Bool?, _ press: () -> Bool) throws -> Void) throws {
         guard Keys.trusted else { throw Skip(reason: "this terminal needs Accessibility") }
+        guard c.real else { return try inStandIn(c, "Teams") { try run($0, $1) } }
         let teams = try AXApp.open(c, "Teams", "com.microsoft.teams2", enhanced: true)
-        // Until the meeting screens open, quitting (if started here) is all there is to undo.
-        var started = false
-        defer { if !started { teams.quit(c, "Teams") } }
         let button = { (title: String) in teams.find { $0.role == "AXButton" && $0.title == title } }
         let muted = { () -> Bool? in
             teams.find { $0.role == "AXButton" && ($0.title == "Mute mic" || $0.title == "Unmute mic") }
@@ -497,9 +517,9 @@ enum Scenarios {
             meetNow = teams.await(15) { $0.role == "AXButton" && $0.title == "Meet now" }
         }
         guard let meetNow else { throw Skip(reason: "no Meet now in Teams (signed out?)") }
+        guard muted() == nil, button("Leave") == nil else { throw Skip(reason: "Teams is already in a meeting, which may be yours") }
         // In front, as a person would have it: in the background Teams drops presses.
         teams.activate()
-        started = true
         defer {
             teams.endMeeting(c, "Teams", platform: "Teams",
                              inMeeting: { button("Leave") != nil || muted() != nil
@@ -619,14 +639,19 @@ enum Scenarios {
                      muted: () -> Bool?, press: () -> Bool) throws {
         guard let mic = InputDevice.defaultInput else { throw Skip(reason: "no default input") }
         let shortcut = try c.state.shortcut
-        let notExercised = { (why: String) in Skip(reason: "the race was not exercised: \(why)") }
+        // The real apps can be late. A stand-in is not, so there it is the app that failed.
+        let standIn = StandIn.inMeeting(name)
+        let tooLate = { (why: String) in Skip(reason: "the race was not exercised: \(why)") }
+        let notExercised = { (why: String) -> Error in standIn == nil ? tooLate(why) : E2EError(why) }
         guard muted() == false else { throw notExercised("\(name) did not start live") }
         Keys.pressShortcut(keyCode: shortcut.keyCode, carbonModifiers: shortcut.modifiers)
         guard wait(4, every: 0.3, { muted() == true ? true : nil }) != nil else { throw notExercised("the shortcut's mute did not reach \(name)") }
         settle(c)
         if late { _ = try Hook.send(["do": "delayFollow", "seconds": 0.6]) }
         defer { if late { _ = try? Hook.send(["do": "delayFollow"]) } }
-        if behind {
+        if behind, let standIn {
+            try standIn.setBehind(true)
+        } else if behind {
             // Whichever open app agrees to come forward; Finder with no window does not.
             let others = NSWorkspace.shared.runningApplications
                 .filter { $0.activationPolicy == .regular && !$0.isHidden }.compactMap(\.bundleIdentifier)
@@ -638,7 +663,8 @@ enum Scenarios {
         let unmuted = Date()
         Keys.pressShortcut(keyCode: shortcut.keyCode, carbonModifiers: shortcut.modifiers)
         Thread.sleep(forTimeInterval: max(0, 0.3 - Date().timeIntervalSince(unmuted)))
-        if behind { _ = AXApp.bringForward("com.microsoft.teams2") }
+        if behind, let standIn { try standIn.setBehind(false) }
+        else if behind { _ = AXApp.bringForward("com.microsoft.teams2") }
         guard showsLate || wait(behind ? 1.5 : 0.15, every: 0.02, { muted() == false ? true : nil }) != nil else {
             throw notExercised("\(name) did not show the unmute in time")
         }
@@ -647,7 +673,7 @@ enum Scenarios {
         guard press() else { throw notExercised("\(name)'s own mute could not be pressed") }
         let pressed = Date(), at = pressed.timeIntervalSince(unmuted)
         c.note(String(format: "muted inside \(name) %.2f s after the shortcut's unmute", at))
-        guard at < (behind ? 1.9 : showsLate ? 1.4 : 0.5) else { throw notExercised("that was past the app's check") }
+        guard at < (behind ? 1.9 : showsLate ? 1.4 : 0.5) else { throw tooLate("that was past the app's check") }
         // Any press by the app after the mute: a first one too, and one that may have timed out.
         let undone = { AppProcess.logSince(mutedInside).contains {
             $0.contains("\(name.lowercased()): press") && ($0.contains("pressed \"unmute") || $0.contains("press on \"unmute"))
@@ -660,10 +686,20 @@ enum Scenarios {
         microphone.stop()
         let state = try c.state, shows = muted(), device = mic.muted, silent = microphone.silent
         c.note("\(name): microphone muted " + (silent.map { String(format: "%.2f s after", $0) } ?? "never"))
-        if late { c.note("\(name) took the mute back, and was muted again: \(AppProcess.logSince(mutedInside).contains { $0.contains("again right after it was muted there") } ? "yes" : "not this time")") }
+        if late {
+            let tookBack = AppProcess.logSince(mutedInside).contains { $0.contains("again right after it was muted there") }
+            c.note("\(name) took the mute back, and was muted again: \(tookBack ? "yes" : "not this time")")
+            // The real one does so nearly every time, the stand-in always.
+            c.expect(tookBack || standIn == nil, "\(name) took the mute back, and the app did not see it")
+        }
         let pressedOver = undone()
         // Left live, as found.
-        if muted() == true { _ = press(); settle(c) }
+        if muted() == true {
+            _ = press()
+            // Seen by the app too: a shortcut before that would act on the mute.
+            c.expect(waitFor(4) { muted() == false && (try? Hook.state().muted) == false }, "an unmute inside \(name) after the race did not take")
+            settle(c)
+        }
         guard !pressedOver else { return c.expect(false, "the app pressed \(name) back to live over the mute made inside it") }
         c.expect(!microphone.reopened, "the microphone was open again after the mute made inside \(name)")
         if !showsLate && !late {
@@ -688,10 +724,25 @@ enum Scenarios {
         Keys.pressShortcut(keyCode: shortcut.keyCode, carbonModifiers: shortcut.modifiers)
         c.expect(agree(true), "Hold to Talk on: a tap did not mute \(name) and \(mic)")
         settle(c)
-        try Keys.holdShortcut(keyCode: shortcut.keyCode, carbonModifiers: shortcut.modifiers) {
-            c.expect(agree(false), "holding the shortcut did not open \(name) and \(mic)")
-            Thread.sleep(forTimeInterval: 2)
-            c.expect(try muted() == false && !c.state.muted, "\(name) did not stay live while the shortcut was held")
+        for attempt in 1...3 {
+            let mark = AppProcess.logMark()
+            var opened = false, stayed = false
+            try Keys.holdShortcut(keyCode: shortcut.keyCode, carbonModifiers: shortcut.modifiers) {
+                opened = agree(false)
+                Thread.sleep(forTimeInterval: 2)
+                stayed = try muted() == false && !c.state.muted
+            }
+            // The app checks that the modifier keys are down. Someone using the Mac meanwhile
+            // clears the ones held here, and that ends the hold.
+            if attempt < 3, AppProcess.logSince(mark).contains(where: { $0.contains("modifiers up without a release event") }) {
+                c.note("\(name): the hold was cut short, by the keyboard or mouse in use? Held again")
+                c.expect(agree(true), "a hold cut short did not mute \(name) and \(mic) again")
+                settle(c)
+                continue
+            }
+            c.expect(opened, "holding the shortcut did not open \(name) and \(mic)")
+            c.expect(stayed, "\(name) did not stay live while the shortcut was held")
+            break
         }
         c.expect(agree(true), "letting the shortcut go did not mute \(name) and \(mic) again")
         settle(c)
@@ -707,6 +758,10 @@ enum Scenarios {
         try inTeamsMeeting(c) { teamsMuted, _ in
             let shortcut = try c.state.shortcut
             let press = { Keys.pressShortcut(keyCode: shortcut.keyCode, carbonModifiers: shortcut.modifiers) }
+            // Teams follows the microphone by itself, and would match whatever the app does.
+            // Not here, so that only the app can bring it in step.
+            let standIn = StandIn.inMeeting("Teams")
+            standIn?.stopFollowing()
             try inZoomMeeting(c) { zoomMuted, _ in
                 guard waitFor(20, { zoomMuted() == false && (try? Hook.state().platform.contains("Zoom")) == true })
                 else { throw Skip(reason: "Zoom did not start live next to Teams") }
@@ -715,6 +770,7 @@ enum Scenarios {
                 c.expect(waitFor(5) { zoomMuted() == true }, "Zoom, joined last, did not follow the shortcut's mute")
                 c.expect(try c.state.muted, "the shortcut did not mute with two meetings on")
                 settle(c)
+                c.expect(standIn == nil || teamsMuted() == false, "Teams was pressed while Zoom was the one kept in step")
             }
             c.expect(waitFor(15) { (try? Hook.state().platform.contains("Teams")) == true }, "Teams did not take over once Zoom was left")
             c.expect(waitFor(8) { teamsMuted() == true }, "Teams took over, yet was not muted to match")
