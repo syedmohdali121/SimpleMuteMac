@@ -171,14 +171,14 @@ public enum BridgeProtocol {
 
     /// A whole number, not a JSON `true`, within what a Double holds exactly.
     static func int(_ raw: Any?) -> Int? {
-        guard let number = raw as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID() else { return nil }
+        guard let number = raw as? NSNumber, !isBoolean(number) else { return nil }
         let value = number.doubleValue
         guard value.isFinite, value == value.rounded(), abs(value) < 9e15 else { return nil }
         return Int(value)
     }
 
     static func double(_ raw: Any?) -> Double? {
-        guard let number = raw as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID() else { return nil }
+        guard let number = raw as? NSNumber, !isBoolean(number) else { return nil }
         return number.doubleValue.isFinite ? number.doubleValue : nil
     }
 
@@ -189,8 +189,17 @@ public enum BridgeProtocol {
         return name
     }
 
+    /// JSON's true and false, not the numbers 1 and 0, which read as the same `NSNumber`.
+    private static func isBoolean(_ number: NSNumber) -> Bool {
+        #if canImport(Darwin)
+        return CFGetTypeID(number) == CFBooleanGetTypeID()
+        #else
+        return number.objCType.pointee == CChar(UInt8(ascii: "c"))
+        #endif
+    }
+
     static func bool(_ raw: Any?) -> Bool? {
-        guard let number = raw as? NSNumber, CFGetTypeID(number) == CFBooleanGetTypeID() else { return nil }
+        guard let number = raw as? NSNumber, isBoolean(number) else { return nil }
         return number.boolValue
     }
 
