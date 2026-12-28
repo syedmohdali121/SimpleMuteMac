@@ -1612,6 +1612,10 @@ extension AppDelegate {
             lastInstallProblem = ""
             let simulation = (command["fail"] as? String).flatMap(Updater.Simulation.init(rawValue:))
             updater.install(simulating: simulation) { [weak self] problem in self?.lastInstallProblem = problem ?? "" }
+        case "delayFollow":
+            sync.e2eFollowDelay = command["seconds"] as? Double
+        case "setHoldToTalk":
+            Settings.e2eHoldToTalk = command["on"] as? Bool
         case "setVerbose":
             setVerboseLogging(command["on"] as? Bool ?? false)
         case "log":

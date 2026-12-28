@@ -85,6 +85,9 @@ final class SyncController {
     var inCall: Bool { coordinator.inCall }
 
     #if E2E
+    /// Holds back the microphone's next mute after an unmute the app took back: Teams then
+    /// takes the mute back nearly every time, which it otherwise does not.
+    var e2eFollowDelay: TimeInterval?
     /// Still pressing, or waiting on what a meeting app shows, for the harness to wait out.
     var isChecking: Bool {
         !pending.isEmpty || adapters.values.contains { ($0 as? MuteControlAdapter)?.isChecking == true }
@@ -288,6 +291,13 @@ final class SyncController {
         case .ignore(let reason):
             Timing.note(reason)
         case .follow(let muted, let reason, let from):
+            #if E2E
+            if answersUser, let delay = e2eFollowDelay {
+                e2eFollowDelay = nil
+                DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in self?.onFollow?(muted, reason, answersUser) }
+                break
+            }
+            #endif
             onFollow?(muted, reason, answersUser)
             inStep(muted, with: from)
         case .inStep(let muted, let reason, let from):

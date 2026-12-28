@@ -45,7 +45,12 @@ enum Settings {
     /// Off by default: it changes what an existing muscle-memory press does when it
     /// runs long, and nobody should discover that during a meeting.
     static var holdToTalk: Bool {
-        get { UserDefaults.standard.bool(forKey: holdKey) }
+        get {
+            #if E2E
+            if TestHook.isActive, let on = e2eHoldToTalk { return on }
+            #endif
+            return UserDefaults.standard.bool(forKey: holdKey)
+        }
         set { UserDefaults.standard.set(newValue, forKey: holdKey) }
     }
 
@@ -122,6 +127,8 @@ enum Settings {
     }
     #if E2E
     private static var e2eVerboseUntil: Date?
+    /// Set by the harness, in memory only: your own setting is shared with the copy under test.
+    static var e2eHoldToTalk: Bool?
     #endif
 
     /// When a check last found nothing newer.

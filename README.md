@@ -362,9 +362,10 @@ An unmute is pressed only once. If Teams still shows muted after it, you may hav
 yourself there meanwhile, so SimpleMuteMac mutes the microphone too, with the mute tone,
 rather than put you back live. If you did mean to unmute, press the shortcut again. While an
 organiser keeps you muted, the microphone stays muted as well. (Holding a key to talk is
-pressed again: letting go mutes.) Teams itself often still goes live again if you mute there
-within about a second of unmuting with the shortcut
-([#54](https://github.com/syedmohdali121/SimpleMuteMac/issues/54)).
+pressed again: letting go mutes.) Teams itself could take back a mute made
+in it right after an unmute with the shortcut, and go live again. For a second after such a
+mute, SimpleMuteMac keeps you muted and mutes Teams again if it shows live, whatever the
+reason: to unmute that soon, use the shortcut.
 Some USB microphones need no press at all: Teams matches its mute to the device's on its
 own, and a press on top of that toggles it straight back. Once SimpleMuteMac sees that in a
 call, it gives Teams half a second to follow by itself and only presses if it did not.
@@ -544,9 +545,6 @@ around it. Known bugs and planned work are
   joined most recently has its Mute button kept in step; the microphone mute still covers
   both. See *What if I am in calls in two of these apps at once?* and
   [#26](https://github.com/syedmohdali121/SimpleMuteMac/issues/26).
-- **A mute inside Teams within about a second of unmuting with the shortcut can be undone by
-  Teams itself.** Look at the menu bar icon, and mute again if it shows you live
-  ([#54](https://github.com/syedmohdali121/SimpleMuteMac/issues/54)).
 - **Meeting sync reads English labels** in Zoom, WhatsApp and Google Meet. With another
   language those apps may not be kept in step.
 - **Only the web meeting sites the extension lists are kept in step** (Google Meet, and the
