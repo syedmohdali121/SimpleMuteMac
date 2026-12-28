@@ -1,15 +1,23 @@
+#if canImport(CryptoKit)
 import CryptoKit
+#endif
 import XCTest
 @testable import SimpleMuteCore
 
 final class UpdateCheckTests: XCTestCase {
+    #if canImport(CryptoKit)
     private let key = Curve25519.Signing.PrivateKey()
     private var publicKey: Data { key.publicKey.rawRepresentation }
+    #endif
     private let cdhash = String(repeating: "ab", count: 20)
 
     private func manifest(version: String = "0.8.0", build: Int = 10, zip: Data = Data("zip".utf8),
                           minimum: String = "13.0") -> (UpdateManifest, Data) {
+        #if canImport(CryptoKit)
         let digest = SHA256.hash(data: zip).map { String(format: "%02x", $0) }.joined()
+        #else
+        let digest = String(repeating: "a", count: 64)
+        #endif
         let m = UpdateManifest(version: version, build: build, zip: "SimpleMuteMac-\(version)-\(build).zip",
                                size: zip.count, sha256: digest, minimumSystem: minimum, cdhash: cdhash)
         return (m, try! JSONEncoder().encode(m))
@@ -27,6 +35,8 @@ final class UpdateCheckTests: XCTestCase {
         XCTAssertNil(AppVersion("0..8", build: 1))
     }
 
+    // Signatures and hashes are checked with CryptoKit, so only on a Mac.
+    #if canImport(CryptoKit)
     func testOnlyASignedManifestIsRead() throws {
         let (expected, data) = manifest()
         let signature = try key.signature(for: data)
@@ -47,6 +57,7 @@ final class UpdateCheckTests: XCTestCase {
         XCTAssertFalse(UpdateCheck.matches(Data("the real zap".utf8), m), "same size, other bytes")
         XCTAssertFalse(UpdateCheck.matches(zip + Data([0]), m))
     }
+    #endif
 
     func testOnlyANewerReleaseForThisSystemIsOffered() {
         let current = AppVersion("0.7.0", build: 9)!

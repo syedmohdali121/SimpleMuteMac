@@ -13,7 +13,7 @@ enum Affected {
         // Never in the app under test, or covered by unit tests alone: it opens no window.
         // VERSION and BUILD move in most pull requests, without changing what the app does.
         ("docs/", []), ("assets/", []), (".github/", []), (".gitignore", []), ("LICENSE", []),
-        ("VERSION", []), ("BUILD", []), ("ReleaseUtils/", []), ("package-dmg.sh", []),
+        ("VERSION", []), ("BUILD", []), ("ReleaseUtils/", []), ("package-dmg.sh", []), ("check.sh", []),
         ("Resources/WhatsNew.json", []), ("Resources/AppIcon.icns", []), ("Resources/AppIcon.svg", []), ("Resources/Sounds/", []),
         ("Tests/SimpleMuteCoreTests/", []), ("browser-extension/tests/", []),
         ("Sources/SimpleMuteCore/WhatsNew.swift", []), ("Sources/SimpleMuteCore/SettingsPane.swift", []),
