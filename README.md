@@ -362,7 +362,7 @@ An unmute is pressed only once. If Teams still shows muted after it, you may hav
 yourself there meanwhile, so SimpleMuteMac mutes the microphone too, with the mute tone,
 rather than put you back live. If you did mean to unmute, press the shortcut again. While an
 organiser keeps you muted, the microphone stays muted as well. (Holding a key to talk is
-pressed again: letting go mutes.) Teams itself can still go live again if you mute there
+pressed again: letting go mutes.) Teams itself often still goes live again if you mute there
 within about a second of unmuting with the shortcut
 ([#54](https://github.com/syedmohdali121/SimpleMuteMac/issues/54)).
 Some USB microphones need no press at all: Teams matches its mute to the device's on its

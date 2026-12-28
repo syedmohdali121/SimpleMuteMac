@@ -26,8 +26,9 @@ TuanBT; its earlier history is in that repository.
   mute tone.
 
 ### Known issue
-- Teams can still go live again by itself if you mute there within about a second of
-  unmuting with the shortcut. (#54)
+- Teams often still goes live again by itself if you mute there within about a second of
+  unmuting with the shortcut: look at the menu bar icon, and mute again if it shows you live.
+  (#54)
 
 ## [1.5.0] - 2026-12-27
 
