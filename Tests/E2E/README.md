@@ -1,7 +1,7 @@
 # End-to-end tests
 
 `./e2e.sh` checks SimpleMuteMac the way you would, on this Mac. It builds a test copy of the
-app, quits any running SimpleMuteMac, runs the scenarios, then starts your normal copy again.
+app, quits any running SimpleMuteMac, runs the scenarios, then opens the copy that was running again.
 
 ```bash
 ./e2e.sh --changed       # only what your changes since main can affect

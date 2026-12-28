@@ -38,9 +38,8 @@ run.
 **End-to-end tests.** `./e2e.sh` runs the app for real on your Mac: real key presses,
 audio actually recorded from the microphone, solo Zoom and Teams meetings when those are
 installed and signed in, and web meetings (Google Meet and another site) in Playwright's Chromium. It won't start while a
-microphone is in use. It quits any running SimpleMuteMac, and afterwards reopens
-`dist/SimpleMuteMac.app` if there is one, so run `./build.sh` first (or reopen your copy
-yourself). Permissions:
+microphone is in use. It quits a running SimpleMuteMac, and opens the same copy again
+afterwards. Permissions:
 - your terminal needs **Microphone** and **Accessibility**;
 - the test build (`dist/e2e/SimpleMuteMac.app`) is a separate app to macOS. It needs its
   own **Accessibility** for the Zoom and Teams scenarios, and **Input Monitoring** for the

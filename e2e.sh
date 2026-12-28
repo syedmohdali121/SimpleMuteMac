@@ -3,7 +3,7 @@
 #   ./e2e.sh [--quick] [scenario ...]      (./e2e.sh --list for the scenarios)
 #   ./e2e.sh --changed     only what the changes since main can affect (Runner/Affected.swift)
 #   ./e2e.sh --failed      only what failed, or was not reached, when last run
-# Quits a running SimpleMuteMac first, and starts the normal build again afterwards. It
+# Quits a running SimpleMuteMac first, and opens that same copy again afterwards. It
 # will not start while a microphone is in use (quitting unmutes): --force overrides that.
 # Needs, once, for the terminal running it: Microphone and Accessibility.
 set -uo pipefail
@@ -58,7 +58,12 @@ args+=(${chosen[@]+"${chosen[@]}"})
 if (( ! force )); then "$RUNNER" --preflight || exit 3; fi
 
 # One SimpleMuteMac at a time: quit whichever is running, by its pid.
+reopen=""
 for pid in $(pgrep -f "SimpleMuteMac.app/Contents/MacOS/SimpleMuteMac$"); do
+    app="$(ps -o comm= -p "$pid")"
+    app="${app%/Contents/MacOS/SimpleMuteMac}"
+    # Not a test build left over from a run cut short.
+    [[ "$app" == *.app && "$app" != */dist/e2e/* ]] && reopen="$app"
     kill "$pid"
 done
 sleep 1
@@ -66,5 +71,5 @@ sleep 1
 "$RUNNER" ${args[@]+"${args[@]}"}
 status=$?
 
-[[ -d dist/SimpleMuteMac.app ]] && open dist/SimpleMuteMac.app
+[[ -d "$reopen" ]] && open "$reopen"
 exit $status
