@@ -359,7 +359,8 @@ enum Scenarios {
         }
         guard let mic = InputDevice.defaultInput else { throw Skip(reason: "no default input") }
         let shortcut = try c.state.shortcut
-        c.expect(muted() == false, "\(name) did not start live")
+        // Every check below counts presses from live: from muted, each would be one out.
+        guard muted() == false else { return c.expect(false, "\(name) did not start live") }
         Keys.pressShortcut(keyCode: shortcut.keyCode, carbonModifiers: shortcut.modifiers)
         c.expect(wait(4, every: 0.3) { muted() == true ? true : nil } ?? false, "\(name) did not follow the shortcut's mute")
         c.expect(mic.muted == true && (try? c.state.muted) == true, "the shortcut did not mute \(mic)")
@@ -491,6 +492,19 @@ enum Scenarios {
         guard wait(25, every: 0.5, { muted() }) != nil else { throw Skip(reason: "Teams's meeting did not start (signed out?)") }
         guard waitFor(15, { (try? Hook.state().platform.contains("Teams")) == true }) else {
             return c.expect(false, "Teams is in a meeting, yet the app does not see it")
+        }
+        // Teams joins with the microphone as you last joined, and remembers only that: turned
+        // on here rather than before joining, so your next meeting starts as you left it.
+        if muted() == true {
+            guard waitFor(5, { (try? Hook.state().muted) == true }) else {
+                return c.expect(false, "Teams joined muted, yet the app did not follow it")
+            }
+            button("Unmute mic")?.press()
+            guard waitFor(5, { muted() == false && (try? Hook.state().muted) == false }) else {
+                return c.expect(false, "Teams joined muted, and an unmute inside it did not take")
+            }
+            c.note("Teams: joined muted, unmuted inside")
+            Thread.sleep(forTimeInterval: Self.settle)
         }
         try run(muted) { (button("Mute mic") ?? button("Unmute mic"))?.press() ?? false }
     }
