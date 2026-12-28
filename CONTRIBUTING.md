@@ -31,9 +31,19 @@ node --test browser-extension/tests/*.test.js   # the extension's logic
 ./build.sh                                      # dist/SimpleMuteMac.app
 ```
 
-CI runs those three once per pull request, when it is marked ready for review (and again for
-pushes after that), and on every push to `main`. While a pull request is a draft, CI does not
-run.
+CI runs once per pull request, when it is marked ready for review (and again for pushes after
+that), and on every push to `main`. While a pull request is a draft, CI does not run.
+- **`test`**, on Linux, is required to merge: the extension's tests and the unit tests, except
+  the few that check update signatures and hashes, which need a Mac.
+- **`build`**, on a Mac, runs all three. It is not required, as GitHub can take many minutes to
+  find a free Mac, and cancels the job after 15. A red `build` that says no runner was acquired
+  is only that; re-run it. Any other failure is real.
+
+`SimpleMuteCore` and its tests therefore have to build on Linux too: put anything Apple-only
+behind `#if canImport(…)`.
+
+`./check.sh` does what `build` does on your own Mac, from a fresh clone of the current commit,
+so a file you forgot to commit shows. The maintainer runs it before merging.
 
 **End-to-end tests.** `./e2e.sh` runs the app for real on your Mac: real key presses,
 audio actually recorded from the microphone, solo Zoom and Teams meetings when those are
@@ -77,7 +87,7 @@ Logic that can be tested without a device belongs in `SimpleMuteCore`, with test
 3. Fix its comments in one commit and push; reply to each thread with the fix and
    resolve it. No CI runs while it is a draft.
 4. Mark it ready: `gh pr ready <N>`. This starts the one CI run.
-5. Merge (squash) once CI is green and the maintainer approves.
+5. Run `./check.sh`, then merge (squash) once CI's `test` is green and the maintainer approves.
 
 - One change per pull request, with tests for what it adds or fixes.
 - Update `CHANGELOG.md` under **Unreleased** ([Keep a Changelog](https://keepachangelog.com)).
