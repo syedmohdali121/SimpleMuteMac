@@ -103,6 +103,7 @@ final class StandIn: NSObject, NSApplicationDelegate {
         case "join": join()
         case "leave": leave()
         case "press": change(!muted)
+        case "stopFollowing": (behaviour.followsMute, behaviour.followsUnmute) = (nil, nil)
         case "label": behaviour.label = command["after"] as? Double ?? behaviour.label
         default: break
         }

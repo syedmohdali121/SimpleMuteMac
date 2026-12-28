@@ -46,8 +46,8 @@ enum Affected {
         ("Tests/E2E/meet/bosscoder.e2e.js", ["bosscoder"]), ("Tests/E2E/meet/fixture/bosscoder.html", ["bosscoder"]),
         ("Tests/E2E/meet/", web),
 
-        ("Sources/SimpleMuteMac/Sync/ZoomControl.swift", ["zoom"]),
-        ("Sources/SimpleMuteMac/Sync/TeamsControl.swift", teams),
+        ("Sources/SimpleMuteMac/Sync/ZoomControl.swift", ["zoom", "two-meetings"]),
+        ("Sources/SimpleMuteMac/Sync/TeamsControl.swift", teams + ["two-meetings"]),
         ("Sources/SimpleMuteCore/TeamsSync.swift", pressed),
         ("Sources/SimpleMuteMac/Sync/MuteControlAdapter.swift", pressed),
         ("Sources/SimpleMuteMac/Sync/AXApp.swift", pressed), ("Tests/E2E/Runner/AXApp.swift", pressed),

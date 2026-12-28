@@ -34,6 +34,7 @@ if args.contains("--list") {
 }
 if args.contains("--affected") { Affected.report(); exit(0) }
 if let i = args.firstIndex(of: "--app"), i + 1 < args.count { AppProcess.bundle = args[i + 1] }
+AppProcess.standIns = !real
 
 let unknown = names.filter { n in !Scenarios.all.contains { $0.name == n } }
 guard unknown.isEmpty else { print("unknown scenario(s): \(unknown.joined(separator: ", ")); see --list"); exit(2) }
@@ -180,6 +181,11 @@ for (index, scenario) in chosen.enumerated() {
         break
     }
 }
+// Still open only when the run was stopped early.
+let leftOpen = Context(quick: quick, real: real)
+AXApp.quitAll(leftOpen)
+for failure in leftOpen.failures { say("✖ \(failure)") }
+if !leftOpen.failures.isEmpty { failed += 1 }
 if let originalInput, InputDevice.defaultInput?.uid != originalInput.uid { _ = InputDevice.setDefaultInput(originalInput) }
 say("\(passed) passed, \(failed) failed, \(skipped) skipped"
     + (reached.count < selected.count ? ", \(selected.count - reached.count) not run" : "")

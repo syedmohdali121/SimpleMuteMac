@@ -624,8 +624,8 @@ the shortcut and single key as real key presses, an outside unmute, switching in
 mid-call, quitting and crashing while muted, idle CPU, the amber and badge states, an
 update served from this Mac (refused when tampered with, never mid-call, rolled back on
 failure, relaunched as the new version), Google
-Meet and a site that stops recording while muted (Playwright's Chromium against stand-in pages), and solo Zoom and Teams meetings when
-those apps are installed and signed in. See [Tests/E2E/README.md](Tests/E2E/README.md).
+Meet and a site that stops recording while muted (Playwright's Chromium against stand-in pages), and meetings in stand-ins for Zoom and
+Teams, or in the real apps with `./e2e.sh --real`. See [Tests/E2E/README.md](Tests/E2E/README.md).
 It needs a microphone, so CI does not run it.
 
 Each ad-hoc build is a new app to macOS, so Accessibility and Input Monitoring have to

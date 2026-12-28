@@ -10,10 +10,11 @@
 set -uo pipefail
 cd "$(dirname "$0")"
 
-if [[ "${1:-}" == "--list" ]]; then
+for arg in "$@"; do
+    [[ "$arg" == "--list" ]] || continue
     swift run -q -c release SimpleMuteE2E --list
     exit 0
-fi
+done
 
 force=0
 only=""

@@ -36,7 +36,7 @@ final class StandIn {
         Self.inMeeting.removeAll { $0 === self }
         try? Self.inMeeting.last?.setBehind(false)
         try? input.fileHandleForWriting.close()
-        if !waitFor(2, { !self.process.isRunning }) { process.terminate() }
+        if !waitFor(2, { !self.process.isRunning }) { kill(process.processIdentifier, SIGKILL) }
     }
 
     /// What its control says; nil when it is in no meeting.
@@ -47,18 +47,27 @@ final class StandIn {
     /// Behind another app the label is up to 1.2 s late, and the app allows for that.
     func setBehind(_ behind: Bool) throws {
         if name == "Teams" { _ = send(["do": "label", "after": behind ? 1.0 : 0.05]) }
-        _ = try Hook.send(["do": "standIns", "on": true].merging(behind ? [:] : ["front": kind]) { $1 })
+        _ = try Hook.send(["do": "standInFront"].merging(behind ? [:] : ["name": kind]) { $1 })
     }
 
+    /// No longer follows the microphone by itself.
+    func stopFollowing() { _ = send(["do": "stopFollowing"]) }
+
+    /// Empty when it does not answer within 3 s: it is then killed, and what follows fails.
     private func send(_ command: [String: Any]) -> [String: Any] {
         guard process.isRunning, var line = try? JSONSerialization.data(withJSONObject: command) else { return [:] }
         line.append(UInt8(ascii: "\n"))
         guard (try? input.fileHandleForWriting.write(contentsOf: line)) != nil else { return [:] }
-        var reply = Data()
+        var reply = Data(), buffer = [UInt8](repeating: 0, count: 1024)
+        let pipe = output.fileHandleForReading.fileDescriptor, end = Date().addingTimeInterval(3)
         while reply.last != UInt8(ascii: "\n") {
-            let more = output.fileHandleForReading.availableData
-            if more.isEmpty { return [:] }
-            reply.append(more)
+            var ready = pollfd(fd: pipe, events: Int16(POLLIN), revents: 0)
+            let count = poll(&ready, 1, Int32(max(0, end.timeIntervalSinceNow) * 1000)) > 0 ? read(pipe, &buffer, buffer.count) : -1
+            guard count > 0 else {
+                kill(process.processIdentifier, SIGKILL)
+                return [:]
+            }
+            reply.append(buffer, count: count)
         }
         return (try? JSONSerialization.jsonObject(with: reply)) as? [String: Any] ?? [:]
     }
