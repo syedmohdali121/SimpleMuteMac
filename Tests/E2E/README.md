@@ -24,9 +24,8 @@ unmutes, so a call going on would be opened. End the call, or pass `--force`.
 Results print as they go and are saved to `dist/e2e/report.txt`, with the app's log for any
 scenario that fails. A scenario that leaves a microphone recording that was not when it began
 fails ("left … in use") and the run stops there, so the scenarios after it are not blamed. The app under test logs to `dist/e2e/logs/`, never to your own logs. ✔ passed, ✖ failed, – skipped (not possible on this Mac right now: the
-app is not installed, a device cannot be recorded from), and **!** a known issue that showed
-itself (`teams-race`, when Teams goes live again by itself, #54): not counted as a failure. If
-the app itself undoes the mute there, that is a failure.
+app is not installed, a device cannot be recorded from), and **!** a known issue that
+showed itself: reported, not counted as a failure (none at the moment).
 
 ## What it checks, and how
 
@@ -59,6 +58,10 @@ the app itself undoes the mute there, that is a failure.
   - An app the test started that will not quit is killed. A copy you had running is never
     killed; the scenario fails and asks you to end the meeting yourself.
   - `teams` and `teams-race` run in one Teams meeting when both are chosen.
+  - Both also hold the shortcut to talk. That setting is switched on in the copy under test
+    only, in memory; yours is not touched.
+  - `two-meetings` joins Zoom on top of Teams, leaves it while muted, and checks that Teams
+    takes over.
   - Between steps the runner waits until the app says it is done pressing and checking the
     meeting app, rather than for a fixed time.
   - Teams joins with the microphone as you last joined. If that is off, it is turned on

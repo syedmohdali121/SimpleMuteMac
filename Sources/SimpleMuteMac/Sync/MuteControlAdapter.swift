@@ -73,6 +73,8 @@ final class MuteControlAdapter: MeetingSyncAdapter {
     private static let watchInterval: TimeInterval = 0.5
     /// Between looks at an app left to follow the microphone by itself.
     private static let followLook: TimeInterval = 0.1
+    /// Between looks while a mute made in the app is held.
+    private static let closeLook: TimeInterval = 0.02
     /// Scans in a row that found nothing before the app counts as out of its meeting.
     /// One miss is not a leave: a busy app can fail to answer once.
     private static let missesToLeave = 2
@@ -108,6 +110,7 @@ final class MuteControlAdapter: MeetingSyncAdapter {
     private var reportedMissing = false
     /// Numbers the looks scheduled for a request, so only the latest is taken.
     private var looks = 0
+    private var closeLooks = 0
     private var reportedUnreadable = false
     /// When the control was first found unreadable in the current run, or nil while it
     /// reads.
@@ -145,6 +148,7 @@ final class MuteControlAdapter: MeetingSyncAdapter {
         queue.async { [weak self] in
             guard let self else { return }
             let checking = self.sync.request != nil || self.sync.wait(at: self.now) > 0
+                || self.sync.isHolding(at: self.now)
             DispatchQueue.main.async {
                 self.lastChecking = checking
                 self.checkingAsked = nil
@@ -171,6 +175,7 @@ final class MuteControlAdapter: MeetingSyncAdapter {
             self.sync.ask(muted, serial: serial, at: self.now, inBackground: self.inBackground, held: held)
             self.reportedMissing = false
             self.deliver()
+            self.watchClosely()
         }
     }
 
@@ -286,7 +291,7 @@ final class MuteControlAdapter: MeetingSyncAdapter {
         }
         let wait = sync.wait(at: now)
         let leftToFollow = wait > 0 && sync.isLeftToFollow(at: now)
-        guard wait == 0 || leftToFollow else {
+        guard wait == 0 || leftToFollow || sync.isHolding(at: now) else {
             // A press is still settling and its label has not flipped. Reading it now is
             // how two presses 8 ms apart used to undo each other.
             schedule(after: wait, for: request.serial)
@@ -302,7 +307,7 @@ final class MuteControlAdapter: MeetingSyncAdapter {
         let (button, label, teamsMuted) = found
         let waited = sync.followsDevice(toward: request.target)
         let moving = sync.inFlight(at: now)
-        let step = sync.read(teamsMuted, at: now)
+        let step = sync.read(teamsMuted, at: now, lastInput: lastInput())
         if sync.followsDevice(toward: request.target) && !waited {
             Log.write("\(log): \(name) follows the microphone's own \(request.target ? "mute" : "unmute") "
                       + "this call, waiting for it before pressing from now on")
@@ -329,6 +334,8 @@ final class MuteControlAdapter: MeetingSyncAdapter {
                 Log.write("\(log): shows \"\(label)\", did not follow the microphone this time, pressing")
             }
             press(button, label, serial: request.serial)
+        case .takeBack:
+            takeBack(button, label)
         case .mutedSince:
             Log.write("\(log): shows \"\(label)\" after the press: \(name) muted since, or the press was lost. "
                       + "Not pressed again, as that could open the microphone over a mute of yours")
@@ -340,7 +347,7 @@ final class MuteControlAdapter: MeetingSyncAdapter {
             report(true, .afterOurUnmute)
         case .nothing, .changed:
             // Looked at again soon, so that Teams following is seen as it happens.
-            if leftToFollow { schedule(after: min(wait, Self.followLook), for: request.serial) }
+            if wait > 0 { schedule(after: leftToFollow ? min(wait, Self.followLook) : wait, for: request.serial) }
         }
     }
 
@@ -379,15 +386,59 @@ final class MuteControlAdapter: MeetingSyncAdapter {
             queue.asyncAfter(deadline: .now() + Self.watchInterval) { [weak self] in self?.tick(watch) }
         }
         // A press waiting to be delivered has the button until it lands or gives up.
+        look()
+    }
+
+    /// One look at the app: for the request waiting, or for a change made inside it.
+    private func look() {
         guard sync.request == nil else { return deliver() }
-        guard sync.wait(at: now) == 0,
+        guard sync.wait(at: now) == 0 || sync.isHolding(at: now),
               let found = currentButton(scanGap: sync.scanGap(at: now)) else { return }
         let label = found.1
-        guard case .changed(let muted, let first) = sync.read(found.2, at: now)
-        else { return }
+        let step = sync.read(found.2, at: now, lastInput: lastInput())
+        if step == .takeBack { return takeBack(found.0, label) }
+        if step == .mutedSince {
+            Log.write("\(log): now shows \"\(label)\", muted inside \(name) right after the unmute")
+            return report(true, .afterOurUnmute)
+        }
+        guard case .changed(let muted, let first) = step else { return }
         Log.write(first ? "\(log): first reading \"\(label)\" -> \(name) is \(Self.state(muted))"
                         : "\(log): now shows \"\(label)\", changed inside \(name)")
         report(muted, first ? .first : .inApp)
+    }
+
+    /// The app went live by itself over a mute the user has just made in it. The microphone
+    /// is muted already and stays so; the app is pressed back.
+    private func takeBack(_ button: AXUIElement, _ label: String) {
+        guard let request = sync.request else { return }
+        Log.write("\(log): shows \"\(label)\" again with nothing clicked or pressed since it was muted there: "
+                  + "\(name) did that by itself. Not followed, muting it again")
+        press(button, label, serial: request.serial)
+    }
+
+    /// Reads the button often for as long as a mute made in the app is held: one the app takes
+    /// back shows for as little as 0.03 s. Under a millisecond a read, for 1.5 s an unmute.
+    private func watchClosely() {
+        closeLooks += 1
+        let watch = closeLooks
+        func again() {
+            queue.asyncAfter(deadline: .now() + Self.closeLook) { [weak self] in
+                guard let self, watch == self.closeLooks, self.sync.isHolding(at: self.now) else { return }
+                self.look()
+                again()
+            }
+        }
+        if sync.isHolding(at: now) { again() }
+    }
+
+    /// When the user last clicked or pressed a key, on `now`'s clock. macOS says only how long
+    /// ago, not where or what.
+    /// Asked only while it decides anything: just after an unmute.
+    private func lastInput() -> TimeInterval {
+        guard sync.isHolding(at: now) else { return -.infinity }
+        let kinds: [CGEventType] = [.leftMouseDown, .rightMouseDown, .otherMouseDown, .keyDown]
+        let ago = kinds.map { CGEventSource.secondsSinceLastEventType(.hidSystemState, eventType: $0) }.min() ?? .infinity
+        return now - ago
     }
 
     /// Hands a change made in the app to the caller, with what it was read under.

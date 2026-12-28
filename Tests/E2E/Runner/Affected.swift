@@ -7,7 +7,7 @@ import Foundation
 enum Affected {
     static let web = ["meet", "scaler", "bosscoder"]
     static let teams = ["teams", "teams-race"]
-    static let pressed = ["zoom"] + teams
+    static let pressed = ["zoom"] + teams + ["two-meetings"]
 
     static let rules: [(path: String, scenarios: [String])] = [
         // Never in the app under test, or covered by unit tests alone: it opens no window.

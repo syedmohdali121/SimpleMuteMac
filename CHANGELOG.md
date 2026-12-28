@@ -23,10 +23,10 @@ TuanBT; its earlier history is in that repository.
 - A microphone that refuses a mute made inside a meeting app plays the error tone, not the
   mute tone.
 
-### Known issue
-- Teams often still goes live again by itself if you mute there within about a second of
-  unmuting with the shortcut: look at the menu bar icon, and mute again if it shows you live.
-  (#54)
+- Teams could take back a mute made in it within about half a second of unmuting with the
+  shortcut, going live again by itself with the microphone open. SimpleMuteMac now mutes the
+  microphone the moment you mute there, and mutes Teams again if it goes live without a click
+  or key press from you. (#54)
 
 ## [1.5.0] - 2026-12-27
 

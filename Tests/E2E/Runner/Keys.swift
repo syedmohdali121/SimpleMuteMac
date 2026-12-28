@@ -26,6 +26,31 @@ enum Keys {
         }
     }
 
+    /// The shortcut held down while `body` runs, its modifier keys too: the app looks at those
+    /// itself, and ends a hold when they are up.
+    static func holdShortcut(keyCode: UInt16, carbonModifiers: UInt32, _ body: () throws -> Void) rethrows {
+        let source = CGEventSource(stateID: .hidSystemState)
+        let all: [(Int, CGKeyCode, CGEventFlags)] = [(controlKey, 59, .maskControl), (optionKey, 58, .maskAlternate),
+                                                     (shiftKey, 56, .maskShift), (cmdKey, 55, .maskCommand)]
+        let modifiers = all.filter { carbonModifiers & UInt32($0.0) != 0 }
+        var flags: CGEventFlags = []
+        func post(_ key: CGKeyCode, _ down: Bool) {
+            let event = CGEvent(keyboardEventSource: source, virtualKey: key, keyDown: down)!
+            event.flags = flags
+            event.post(tap: .cghidEventTap)
+            usleep(15_000)
+        }
+        for (_, key, flag) in modifiers { flags.insert(flag); post(key, true) }
+        Hook.lastAction = Date()
+        post(keyCode, true)
+        defer {
+            Hook.lastAction = Date()
+            post(keyCode, false)
+            for (_, key, flag) in modifiers.reversed() { flags.remove(flag); post(key, false) }
+        }
+        try body()
+    }
+
     /// A tap of a modifier-only single key: a flagsChanged with its device bit, then clear.
     static func tap(_ key: SingleKey, hold: TimeInterval = 0.08) {
         Hook.lastAction = Date()
