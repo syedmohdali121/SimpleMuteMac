@@ -570,6 +570,36 @@ enum Scenarios {
         try inTeamsMeeting(c) { muted, press in try raceTwice(c, muted: muted, press: press) }
     }
 
+    /// Reads a microphone's mute every 10 ms from the moment it is made, on its own: finding a
+    /// meeting app's button takes longer than what is being timed.
+    final class Watch: @unchecked Sendable {
+        private let lock = NSLock()
+        private var running = true, first: TimeInterval?, wasOpen = false
+        /// How long until it was muted.
+        var silent: TimeInterval? { lock.withLock { first } }
+        /// Open again after that for over 0.1 s: longer than putting back a mute takes.
+        var reopened: Bool { lock.withLock { wasOpen } }
+        func stop() { lock.withLock { running = false } }
+
+        init(_ mic: InputDevice) {
+            let began = Date()
+            Thread.detachNewThread { [self] in
+                var openSince: Date?
+                while lock.withLock({ running }) {
+                    let muted = mic.muted == true, now = Date()
+                    lock.withLock {
+                        if muted { first = first ?? now.timeIntervalSince(began); openSince = nil }
+                        else if first != nil {
+                            openSince = openSince ?? now
+                            if now.timeIntervalSince(openSince!) > 0.1 { wasOpen = true }
+                        }
+                    }
+                    Thread.sleep(forTimeInterval: 0.01)
+                }
+            }
+        }
+    }
+
     static func raceTwice(_ c: Context, muted: () -> Bool?, press: () -> Bool) throws {
         try race(c, "Teams", muted: muted, press: press)
         try race(c, "Teams", late: true, muted: muted, press: press)
@@ -599,7 +629,8 @@ enum Scenarios {
         guard showsLate || wait(0.15, every: 0.02, { muted() == false ? true : nil }) != nil else {
             throw notExercised("\(name) did not show the unmute in time")
         }
-        let mutedInside = AppProcess.logMark()
+        let mutedInside = AppProcess.logMark(), microphone = Watch(mic)
+        defer { microphone.stop() }
         guard press() else { throw notExercised("\(name)'s own mute could not be pressed") }
         let pressed = Date(), at = pressed.timeIntervalSince(unmuted)
         c.note(String(format: "muted inside \(name) %.2f s after the shortcut's unmute", at))
@@ -611,23 +642,17 @@ enum Scenarios {
         guard showsLate || wait(0.2, every: 0.02, { muted() == true ? true : nil }) != nil || undone() else {
             throw notExercised("\(name) did not take its own mute")
         }
-        // The microphone from here on: when it was muted, and whether it was open again after,
-        // for longer than it takes to put back a mute something else took off.
-        var silent: TimeInterval?, open = 0, reopened = false
-        while Date().timeIntervalSince(pressed) < 2 {
-            if mic.muted == true { silent = silent ?? Date().timeIntervalSince(pressed); open = 0 }
-            else if silent != nil { open += 1; if open >= 5 { reopened = true } }
-            Thread.sleep(forTimeInterval: 0.02)
-        }
+        Thread.sleep(forTimeInterval: max(0, 2 - Date().timeIntervalSince(pressed)))
         settle(c)
-        let state = try c.state, shows = muted(), device = mic.muted
+        microphone.stop()
+        let state = try c.state, shows = muted(), device = mic.muted, silent = microphone.silent
         c.note("\(name): microphone muted " + (silent.map { String(format: "%.2f s after", $0) } ?? "never"))
         if late { c.note("\(name) took the mute back, and was muted again: \(AppProcess.logSince(mutedInside).contains { $0.contains("again right after it was muted there") } ? "yes" : "not this time")") }
         let pressedOver = undone()
         // Left live, as found.
         if muted() == true { _ = press(); settle(c) }
         guard !pressedOver else { return c.expect(false, "the app pressed \(name) back to live over the mute made inside it") }
-        c.expect(!reopened, "the microphone was open again after the mute made inside \(name)")
+        c.expect(!microphone.reopened, "the microphone was open again after the mute made inside \(name)")
         if !showsLate && !late {
             c.expect((silent ?? .infinity) < 0.25, "the microphone was not muted at once after the mute made inside \(name)")
         }

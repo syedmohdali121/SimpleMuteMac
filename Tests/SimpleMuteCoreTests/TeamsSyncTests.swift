@@ -788,21 +788,39 @@ final class TeamsSyncTests: XCTestCase {
         XCTAssertEqual(sync.read(true, at: 10.7), .mutedSince)
     }
 
-    /// The same, 0.05 s apart, as a mouse button that fires twice: the mute seen first is ours.
-    func testOurOwnMuteYetToShowIsNotTakenForTheUsers() {
+    /// A mouse button that fires twice, 8 ms apart: our own mute may show for a moment, or be
+    /// missed altogether, and the user's after it is held either way.
+    func testAMuteInTeamsAfterADoubleFiringButtonIsHeld() {
+        for shown in [true, false] {
+            var sync = TeamsSync()
+            sync.begin(at: 0)
+            _ = sync.read(false, at: 0.4)
+            sync.ask(true, serial: 1, at: 10)
+            XCTAssertEqual(sync.read(false, at: 10), .press)
+            sync.pressed(at: 10)
+            sync.ask(false, serial: 2, at: 10.008)
+            XCTAssertEqual(sync.read(false, at: 10.008), .press, "reverses it")
+            sync.pressed(at: 10.008)
+            if shown { XCTAssertEqual(sync.read(true, at: 10.1), .nothing, "ours") }
+            XCTAssertEqual(sync.read(false, at: 10.27), .nothing)
+            XCTAssertEqual(sync.read(true, at: 10.31), .mutedSince, "the user's")
+        }
+    }
+
+    /// Unmute, mute, unmute within a tenth of a second, all landing: live is what was asked.
+    func testThreeQuickShortcutsEndWhereTheLastOneSaid() {
         var sync = TeamsSync()
         sync.begin(at: 0)
-        _ = sync.read(false, at: 0.4)
-        sync.ask(true, serial: 1, at: 10)
-        XCTAssertEqual(sync.read(false, at: 10), .press)
-        sync.pressed(at: 10)
-        sync.ask(false, serial: 2, at: 10.05)
-        XCTAssertEqual(sync.read(false, at: 10.05), .press, "reverses it")
-        sync.pressed(at: 10.05)
-        XCTAssertEqual(sync.read(false, at: 10.08), .nothing, "from before both")
-        XCTAssertEqual(sync.read(true, at: 10.1), .nothing, "ours")
-        XCTAssertEqual(sync.read(false, at: 10.15), .nothing)
-        XCTAssertEqual(sync.read(true, at: 10.4), .mutedSince, "the user's")
+        _ = sync.read(true, at: 0.4)
+        for (serial, at, mute) in [(1, 10.0, false), (2, 10.04, true), (3, 10.08, false)] {
+            sync.ask(mute, serial: serial, at: at)
+            XCTAssertEqual(sync.read(true, at: at), .press)
+            sync.pressed(at: at)
+        }
+        XCTAssertEqual(sync.read(false, at: 10.11), .nothing)
+        XCTAssertEqual(sync.read(true, at: 10.15), .nothing)
+        XCTAssertEqual(sync.read(false, at: 10.19), .nothing)
+        XCTAssertEqual(sync.read(false, at: 10.08 + settle), .settled(pressed: true))
     }
 
     /// Behind another app labels are over a second late, so nothing is made of them until every
@@ -841,6 +859,37 @@ final class TeamsSyncTests: XCTestCase {
 
         held.ask(true, serial: 2, at: 10.9)
         XCTAssertFalse(held.isHolding(at: 10.9), "a real hold: letting go mutes anyway")
+    }
+
+    /// Talking for longer than the check takes: the key is still down, and nothing is muted.
+    func testATalkKeyStillDownAfterTheCheckIsNotMuted() {
+        var sync = TeamsSync()
+        sync.begin(at: 0)
+        _ = sync.read(true, at: 0.4)
+        sync.ask(false, serial: 1, at: 10, held: true)
+        _ = sync.read(true, at: 10)
+        sync.pressed(at: 10)
+        _ = sync.read(false, at: 10.1)
+        _ = sync.read(true, at: 10.3)
+        _ = sync.read(false, at: 10.42)
+        XCTAssertEqual(sync.read(false, at: 10 + settle), .settled(pressed: true))
+        XCTAssertEqual(sync.read(false, at: 10.52), .nothing)
+        XCTAssertEqual(sync.read(false, at: 10.9), .nothing)
+    }
+
+    /// Judged by when Teams showed it, not by when the key came up.
+    func testASlowTapStillTeachesThatTeamsFollows() {
+        var sync = TeamsSync()
+        sync.begin(at: 0)
+        _ = sync.read(true, at: 0.4)
+        sync.ask(false, serial: 1, at: 10, held: true)
+        _ = sync.read(true, at: 10)
+        sync.pressed(at: 10)
+        _ = sync.read(false, at: 10.04)
+        XCTAssertEqual(sync.read(true, at: 10.1), .nothing)
+        sync.keyReleased(serial: 1)
+        XCTAssertEqual(sync.read(true, at: 10.32), .mutedSince)
+        XCTAssertTrue(sync.followsDevice(toward: false))
     }
 
     /// With a microphone Teams follows by itself, our press takes it back within a moment.

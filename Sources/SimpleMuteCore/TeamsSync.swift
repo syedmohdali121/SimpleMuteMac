@@ -124,6 +124,9 @@ public struct TeamsSync {
     /// following the device. Nobody mutes that fast. Behind another app the label is too late
     /// to say, and it is taken for that either way.
     private static let ownDoing: TimeInterval = 0.2
+    /// In front, a label shows a press within about 0.1 s: until this long after it, what it
+    /// says may still be about that press.
+    private static let showTime: TimeInterval = 0.25
 
     /// How long a press is given to show, with the app in front and behind another.
     public let settleTime: TimeInterval
@@ -152,20 +155,20 @@ public struct TeamsSync {
     private var lastSettle: TimeInterval
     /// What the last press, if it reached the button, is moving Teams to.
     private var lastTarget: Bool?
-    /// Until when a mute made in Teams is looked out for or held, and from when: behind another
-    /// app, a command before the unmute is first given its time to show.
+    /// Until when a mute made in Teams is looked out for or held, and from when: a command
+    /// before the unmute is first given its time to show, or its mute would be taken for the
+    /// user's.
     private var holdUntil: TimeInterval?
     private var holdFrom: TimeInterval = 0
-    /// Our own mute from just before the unmute has not shown yet, and is expected by then.
-    private var ownMuteDue: TimeInterval?
     /// Teams was seen to go live since that unmute, so muted after that is new.
     private var wentLive = false
-    /// Muted there while the key was down: counts if that turns out a tap.
-    private var mutedUnderKey = false
+    /// When Teams was first seen muted since. Believed at once, or, with the key that asked
+    /// still down, only once that turns out to have been a tap.
+    private var mutedSinceLive: TimeInterval?
+    /// The key that asked last is still down. Outlives its request, which settles sooner.
+    private var keyDown = false
     /// A mute made in Teams is being held.
     private var holdingMute = false
-    /// What the button last said, whatever was made of it.
-    private var lastLabel: Bool?
     private var lastSerial = 0
 
     /// Whether this app can match the device's mute by itself before our press arrives, which
@@ -194,7 +197,6 @@ public struct TeamsSync {
         isWatching = true
         began = now
         seen = nil
-        lastLabel = nil
         request = nil
         follows = [:]
         lastTarget = nil
@@ -206,7 +208,6 @@ public struct TeamsSync {
         isWatching = false
         holdNothing()
         seen = nil
-        lastLabel = nil
         request = nil
         follows = [:]
         lastTarget = nil
@@ -256,19 +257,17 @@ public struct TeamsSync {
         // With nothing asked and no press settling, the label is what Teams shows.
         let settling = lastPress.map { now < $0 + lastSettle } ?? false
         asked.labelIsCurrent = seen != nil && request == nil && !settling
-        let ownMute = request?.target == true || (settling && lastTarget == true)
         let behind = max(asked.settle, settling ? lastSettle : 0) > settleTime
-        let unsettled = request != nil || settling
-        request = asked
-        lastSerial = serial
-        holdNothing()
-        guard !target else { return }
-        if unsettled && behind {
+        if behind, settling || request != nil {
             holdFrom = max(now + asked.settle, lastPress.map { $0 + lastSettle } ?? now)
         } else {
-            holdFrom = now
-            if ownMute, lastLabel != true { ownMuteDue = now + settleTime }
+            holdFrom = max(now, (lastPress ?? -.infinity) + Self.showTime, (request?.made ?? -.infinity) + Self.showTime)
         }
+        request = asked
+        lastSerial = serial
+        keyDown = held
+        holdNothing()
+        guard !target else { return }
         hold(from: now)
     }
 
@@ -276,9 +275,8 @@ public struct TeamsSync {
 
     private mutating func holdNothing() {
         holdUntil = nil
-        ownMuteDue = nil
         wentLive = false
-        mutedUnderKey = false
+        mutedSinceLive = nil
         holdingMute = false
     }
 
@@ -298,9 +296,10 @@ public struct TeamsSync {
         holdingMute && isHolding(at: now)
     }
 
-    private mutating func believeMute(at now: TimeInterval) -> Step {
+    /// `shown` is when Teams was first seen muted.
+    private mutating func believeMute(at now: TimeInterval, shown: TimeInterval) -> Step {
         if let request, request.presses == 1, lastTarget == false, let lastPress,
-           now - lastPress < (lastSettle > settleTime ? lastSettle : Self.ownDoing) {
+           shown - lastPress < (lastSettle > settleTime ? lastSettle : Self.ownDoing) {
             follows[false] = true
             if follows[true] == nil { follows[true] = true }
         }
@@ -338,25 +337,19 @@ public struct TeamsSync {
             request?.corrective = true
             return .takeBack
         }
-        if let due = ownMuteDue, now < due {
-            if teamsMuted { ownMuteDue = nil }
-            return nil
-        }
-        let keyDown = request?.held == true
-        if !teamsMuted {
+        if teamsMuted {
+            guard wentLive else { return nil }
+            if mutedSinceLive == nil { mutedSinceLive = now }
+        } else {
             wentLive = true
-            return mutedUnderKey && !keyDown ? believeMute(at: now) : nil
         }
-        guard wentLive else { return nil }
-        guard !keyDown else {
-            mutedUnderKey = true
-            return nil
-        }
-        return believeMute(at: now)
+        guard !keyDown, let shown = mutedSinceLive else { return nil }
+        return believeMute(at: now, shown: shown)
     }
 
     /// The key that asked came up again as a tap: the request stands, as any other would.
     public mutating func keyReleased(serial: Int) {
+        if serial == lastSerial { keyDown = false }
         if request?.serial == serial { request?.held = false }
     }
 
@@ -407,7 +400,6 @@ public struct TeamsSync {
 
     /// One reading of the button, true when it says Teams is muted.
     public mutating func read(_ teamsMuted: Bool, at now: TimeInterval) -> Step {
-        defer { lastLabel = teamsMuted }
         if let step = holdStep(teamsMuted, at: now) { return step }
         guard wait(at: now) == 0 else {
             guard let request, isLeftToFollow(at: now) else { return .nothing }

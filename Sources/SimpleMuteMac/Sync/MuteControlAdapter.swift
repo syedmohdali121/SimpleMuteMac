@@ -349,6 +349,7 @@ final class MuteControlAdapter: MeetingSyncAdapter {
                 DispatchQueue.main.async { [weak self] in self?.onGaveUp?(false) }
                 return
             }
+            watchClosely()
             report(true, .afterOurUnmute)
         case .nothing, .changed:
             // Looked at again soon, so that Teams following is seen as it happens.
@@ -405,6 +406,7 @@ final class MuteControlAdapter: MeetingSyncAdapter {
         if step == .takeBack { return takeBack(found.0, label) }
         if step == .mutedSince {
             Log.write("\(log): now shows \"\(label)\", muted inside \(name) right after the unmute")
+            watchClosely()
             return report(true, .afterOurUnmute)
         }
         guard case .changed(let muted, let first) = step else { return }
