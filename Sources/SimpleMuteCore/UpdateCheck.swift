@@ -1,6 +1,8 @@
+#if canImport(CryptoKit)
 import CryptoKit
-import Foundation
 import Security
+#endif
+import Foundation
 
 /// A release, as the app numbers it: the marketing version and the build counter that
 /// rises with every release (`VERSION`, `BUILD`).
@@ -127,6 +129,7 @@ public enum UpdateCheck {
         }
     }
 
+    #if canImport(CryptoKit)
     /// The manifest, only if `signature` is the key's Ed25519 signature of exactly these
     /// bytes. Decoded after, never before: unsigned JSON is not looked at.
     public static func manifest(_ data: Data, signature: Data, publicKey: Data) -> UpdateManifest? {
@@ -134,6 +137,7 @@ public enum UpdateCheck {
               key.isValidSignature(signature, for: data) else { return nil }
         return try? JSONDecoder().decode(UpdateManifest.self, from: data)
     }
+    #endif
 
     public enum Verdict: Equatable, Sendable {
         case install(AppVersion)
@@ -164,12 +168,14 @@ public enum UpdateCheck {
         return .install(offered)
     }
 
+    #if canImport(CryptoKit)
     /// The downloaded zip is the one the manifest signed for.
     public static func matches(_ zip: Data, _ manifest: UpdateManifest) -> Bool {
         guard zip.count == manifest.size else { return false }
         let digest = SHA256.hash(data: zip).map { String(format: "%02x", $0) }.joined()
         return digest == manifest.sha256.lowercased()
     }
+    #endif
 
     /// The unpacked app is this app, at the version the manifest promised, and exactly the
     /// code that was signed for.
@@ -179,6 +185,7 @@ public enum UpdateCheck {
             && cdhash != nil && cdhash?.lowercased() == manifest.cdhash.lowercased()
     }
 
+    #if canImport(CryptoKit)
     /// The code directory hash of the bundle at `url`, as codesign reports it; nil when it
     /// is not signed or cannot be read.
     public static func codeDirectoryHash(of url: URL) -> String? {
@@ -189,6 +196,7 @@ public enum UpdateCheck {
               let hash = (info as? [String: Any])?[kSecCodeInfoUnique as String] as? Data else { return nil }
         return hash.map { String(format: "%02x", $0) }.joined()
     }
+    #endif
 
     /// The CPU types a Mach-O executable holds (`CPU_TYPE_ARM64`, `CPU_TYPE_X86_64`, ...),
     /// from its first bytes: one for a thin binary, each slice of a universal one. Empty

@@ -1,4 +1,6 @@
+#if canImport(Darwin)
 import Darwin
+#endif
 import Foundation
 
 /// A copy of the extension the app accepts: the unpacked one SimpleMuteMac installs, or a
@@ -47,6 +49,7 @@ public enum BridgeEndpoint {
 
     public static var socket: URL { directory.appendingPathComponent("bridge.sock") }
 
+    #if canImport(Darwin)
     /// The executable at the other end of a connected Unix socket, run by this user, or nil.
     /// Read through the connection's audit token, so a process that has since exited and
     /// had its PID reused is never mistaken for the one that connected.
@@ -60,6 +63,7 @@ public enum BridgeEndpoint {
         guard proc_pidpath_audittoken(&token, &buffer, UInt32(buffer.count)) > 0 else { return nil }
         return URL(fileURLWithPath: String(cString: buffer)).resolvingSymlinksInPath().path
     }
+    #endif
 }
 
 /// What Settings says about the connected extensions: which copy each browser runs, and any

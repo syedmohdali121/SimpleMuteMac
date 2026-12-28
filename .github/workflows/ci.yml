@@ -18,11 +18,11 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # Decides on a cheap Linux runner whether the macOS build is needed. A pull request that
-  # changes only documentation skips it; a skipped job still satisfies the required "build"
-  # check. Pushes to main, manual runs, and any doubt (this job failing, the diff not
-  # reading) build. A draft pull request runs neither job; `build` checks that itself,
-  # since it would otherwise build when this job is skipped.
+  # Decides whether there is anything to test. A pull request that changes only documentation
+  # skips both jobs below; a skipped job still satisfies the required "test" check. Pushes to
+  # main, manual runs, and any doubt (this job failing, the diff not reading) run them. A
+  # draft pull request runs nothing; the jobs check that themselves, since they would
+  # otherwise run when this one is skipped.
   changes:
     if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ubuntu-latest
@@ -52,6 +52,28 @@ jobs:
           echo "code=$code" >> "$GITHUB_OUTPUT"
           echo "code=$code"
 
+  # The required check. On Linux, where a runner is free at once: a Mac can take many minutes
+  # to come, and GitHub cancels a job that got none in 15. Everything but the app itself and
+  # the few tests that need CryptoKit.
+  test:
+    needs: changes
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || !github.event.pull_request.draft) && (needs.changes.result != 'success' || needs.changes.outputs.code != 'false') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Show toolchain
+        run: swift --version
+
+      - name: Test
+        run: swift test
+
+      - name: Test browser extension
+        run: node --test browser-extension/tests/*.test.js
+
+  # The app, and every test, on a Mac. Not required, so a pull request does not wait for a
+  # Mac to be free; look at it when it is red. If it says no runner was acquired, re-run it.
   build:
     needs: changes
     if: ${{ !cancelled() && (github.event_name != 'pull_request' || !github.event.pull_request.draft) && (needs.changes.result != 'success' || needs.changes.outputs.code != 'false') }}
