@@ -31,11 +31,15 @@ if args.contains("--list") {
     for s in Scenarios.all { print("\(s.name.padding(toLength: 16, withPad: " ", startingAt: 0)) \(s.summary)") }
     exit(0)
 }
+if args.contains("--affected") { Affected.report(); exit(0) }
 if let i = args.firstIndex(of: "--app"), i + 1 < args.count { AppProcess.bundle = args[i + 1] }
 
 let unknown = names.filter { n in !Scenarios.all.contains { $0.name == n } }
 guard unknown.isEmpty else { print("unknown scenario(s): \(unknown.joined(separator: ", ")); see --list"); exit(2) }
-let chosen = names.isEmpty ? Scenarios.all : Scenarios.all.filter { names.contains($0.name) }
+var chosen = names.isEmpty ? Scenarios.all : Scenarios.all.filter { names.contains($0.name) }
+// Both need a Teams meeting: the race runs in the one `teams` starts.
+let shareTeams = chosen.contains { $0.name == "teams" } && chosen.contains { $0.name == "teams-race" }
+if shareTeams { chosen.removeAll { $0.name == "teams-race" } }
 
 setvbuf(stdout, nil, _IOLBF, 0)
 var report = ["SimpleMuteMac e2e \(ISO8601DateFormatter().string(from: Date()))\(quick ? " (quick)" : "")"]
@@ -48,6 +52,8 @@ do {
 }
 let originalInput = InputDevice.defaultInput
 var passed = 0, failed = 0, skipped = 0, knownIssues = 0, ran = 0
+/// Failed or never reached, for `./e2e.sh --failed`.
+var toRerun = Set<String>(), done = Set<String>()
 /// Inputs some process is recording from now; nil when they cannot be read.
 func busyInputs() -> Set<String>? { InputDevice.recording() }
 
@@ -66,6 +72,7 @@ func leftInUse(since before: Set<String>) -> Set<String>? {
 var stoppedBy: String?
 for scenario in chosen {
     let context = Context(quick: quick)
+    context.sharesMeeting = shareTeams && scenario.name == "teams"
     context.reset()
     // What was already in use is not this scenario's doing.
     let busyBefore = busyInputs()
@@ -115,11 +122,29 @@ for scenario in chosen {
     say(String(format: "%@ %@ (%.1f s) — %@", status, scenario.name, Date().timeIntervalSince(started), scenario.summary))
     for note in context.notes { say("    · \(note)") }
     for failure in context.failures { say("    ✖ \(failure)") }
+    done.insert(scenario.name)
+    if status == "✖" { toRerun.insert(scenario.name) }
+    if context.sharesMeeting {
+        let race = Scenarios.all.first { $0.name == "teams-race" }!
+        let part = context.part
+        let mark: String, note: String?
+        if let error = part?.error { mark = "✖"; note = error; failed += 1 }
+        else if let issue = part?.issue {
+            mark = issue.reproduced ? "!" : "✔"
+            note = (issue.reproduced ? "known issue, still there: " : "no longer reproduces: ") + issue.what
+            if issue.reproduced { knownIssues += 1 } else { passed += 1 }
+        } else { mark = "–"; note = "skipped: " + (part?.skip?.reason ?? "teams did not get that far in the meeting they share"); skipped += 1 }
+        say(String(format: "%@ %@ (%.1f s, in the same meeting) — %@", mark, race.name, part?.seconds ?? 0, race.summary))
+        if let note { say("    · \(note)") }
+        done.insert(race.name)
+        if mark == "✖" { toRerun.insert(race.name) }
+    }
     if status == "✖" {
         for line in AppProcess.logSince(mark).suffix(25) { report.append("      | \(line)") }
     }
     if let stoppedBy {
         let rest = chosen.drop { $0.name != scenario.name }.dropFirst().map(\.name)
+        toRerun.formUnion(rest)
         if !rest.isEmpty { say("stopped: \(stoppedBy); not run: \(rest.joined(separator: ", "))") }
         break
     }
@@ -133,5 +158,10 @@ if !keepApp, let state = AppProcess.running() { _ = AppProcess.signal(state.pid,
 let out = URL(fileURLWithPath: "dist/e2e/report.txt")
 try? FileManager.default.createDirectory(at: out.deletingLastPathComponent(), withIntermediateDirectories: true)
 try? (report.joined(separator: "\n") + "\n").write(to: out, atomically: true, encoding: .utf8)
+// What an earlier run left failing stays listed until it has been run again.
+let failedList = URL(fileURLWithPath: "dist/e2e/failed.txt")
+let earlier = Set(((try? String(contentsOf: failedList, encoding: .utf8)) ?? "").split(separator: "\n").map(String.init))
+let stillFailing = Scenarios.all.map(\.name).filter(earlier.subtracting(done).union(toRerun).contains)
+try? stillFailing.map { $0 + "\n" }.joined().write(to: failedList, atomically: true, encoding: .utf8)
 print("report: \(out.path)")
 exit(failed == 0 ? 0 : 1)

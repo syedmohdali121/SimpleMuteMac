@@ -4,11 +4,19 @@
 app, quits any running SimpleMuteMac, runs the scenarios, then starts your normal copy again.
 
 ```bash
-./e2e.sh                 # everything, about 5 minutes
+./e2e.sh --changed       # only what your changes since main can affect
+./e2e.sh --failed        # only what failed, or was not reached, when last run
+./e2e.sh                 # everything
 ./e2e.sh --quick toggle  # chosen scenarios; --quick shortens the idle CPU check
 ./e2e.sh --list          # what there is
 ./e2e.sh --force         # run even while a microphone is in use (see below)
 ```
+
+**Which to run.** Before a pull request, `./e2e.sh --changed`; before a release, everything.
+`--changed` compares with `origin/main`, uncommitted and new files included, and says which
+scenarios each file asks for. The rules are in `Runner/Affected.swift`. A file no rule knows,
+and shared code such as `AppDelegate.swift`, runs everything, so add a rule only for a file
+whose reach is certain.
 
 It will not start while any microphone is in use: it quits SimpleMuteMac first, and quitting
 unmutes, so a call going on would be opened. End the call, or pass `--force`.
@@ -50,6 +58,11 @@ failure, and reported as no longer reproducing once it is fixed.
     it is over.
   - An app the test started that will not quit is killed. A copy you had running is never
     killed; the scenario fails and asks you to end the meeting yourself.
+  - `teams` and `teams-race` run in one Teams meeting when both are chosen.
+  - Between steps the runner waits until the app says it is done pressing and checking the
+    meeting app, rather than for a fixed time.
+  - Teams joins with the microphone as you last joined. If that is off, it is turned on
+    inside the meeting, which Teams does not remember, so your setting stays.
   - If Zoom says a meeting is already in progress, the scenario is skipped and asks you to
     end it: it is never ended from here, as it may be yours, on another device.
 - **Updates** (`update`): a copy of the test build, stamped 99.0.0 and zipped as a release

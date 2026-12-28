@@ -47,7 +47,8 @@ yourself). Permissions:
   single key; without them those scenarios are skipped or fail.
 
 See [Tests/E2E/README.md](Tests/E2E/README.md). `./e2e.sh --list` shows the scenarios, and
-`./e2e.sh <scenario>` runs only those: run the ones your change touches.
+`./e2e.sh <scenario>` runs only those. Before a pull request, run `./e2e.sh --changed`, which
+picks the ones your change can affect; the full suite runs before a release.
 
 **Permissions while developing.** Each ad-hoc build is a new app to macOS, so Accessibility
 and Input Monitoring have to be granted again after every rebuild. Create a local signing

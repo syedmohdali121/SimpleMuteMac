@@ -1650,7 +1650,7 @@ extension AppDelegate {
             "visible": state.isVisible, "summary": state.summary, "synced": state.isSynced,
             "unconfirmed": state.unconfirmedInputs, "badge": state.triggerBadge,
             "triggerProblems": triggerHealth.problems,
-            "platform": state.activePlatformName ?? "", "shortcutRegistered": shortcutRegistered,
+            "platform": state.activePlatformName ?? "", "checking": sync.isChecking, "shortcutRegistered": shortcutRegistered,
             "trusted": AX.isTrusted, "devices": devices,
             "shortcut": ["keyCode": shortcut.keyCode, "modifiers": shortcut.modifiers],
             "singleKey": Settings.singleKey?.rawValue ?? "", "holdToTalk": Settings.holdToTalk,

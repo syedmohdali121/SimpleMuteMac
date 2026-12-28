@@ -1,6 +1,8 @@
 #!/bin/bash
 # Runs the end-to-end suite on this Mac against a --e2e build of SimpleMuteMac.
 #   ./e2e.sh [--quick] [scenario ...]      (./e2e.sh --list for the scenarios)
+#   ./e2e.sh --changed     only what the changes since main can affect (Runner/Affected.swift)
+#   ./e2e.sh --failed      only what failed, or was not reached, when last run
 # Quits a running SimpleMuteMac first, and starts the normal build again afterwards. It
 # will not start while a microphone is in use (quitting unmutes): --force overrides that.
 # Needs, once, for the terminal running it: Microphone and Accessibility.
@@ -13,14 +15,38 @@ if [[ "${1:-}" == "--list" ]]; then
 fi
 
 force=0
+only=""
 args=()
 for arg in "$@"; do
-    if [[ "$arg" == "--force" ]]; then force=1; else args+=("$arg"); fi
+    case "$arg" in
+        --force) force=1 ;;
+        --changed|--failed) only="$arg" ;;
+        *) args+=("$arg") ;;
+    esac
 done
 
-./build.sh --e2e | tail -1 || exit 2
 swift build -q -c release --product SimpleMuteE2E || exit 2
 RUNNER="$(swift build -c release --show-bin-path)/SimpleMuteE2E"
+
+# Decided before anything is quit: there may be nothing to run.
+if [[ "$only" == "--changed" ]]; then
+    base="$(git merge-base origin/main HEAD)" || exit 2
+    echo "Changed since main ($(git rev-parse --short "$base")):"
+    # Both names of a renamed file, and files not added yet.
+    changed="$(git diff --name-only --no-renames "$base" && git ls-files --others --exclude-standard)" || exit 2
+    names="$("$RUNNER" --affected <<< "$changed")" || exit 2
+    [[ -n "$names" ]] || { echo "Nothing here for the end-to-end tests."; exit 0; }
+    echo "Running: $names"
+    [[ "$names" == "all" ]] || read -r -a chosen <<< "$names"
+elif [[ "$only" == "--failed" ]]; then
+    names="$(cat dist/e2e/failed.txt 2>/dev/null | tr '\n' ' ')"
+    [[ -n "${names// }" ]] || { echo "Nothing failed when last run."; exit 0; }
+    echo "Running: $names"
+    read -r -a chosen <<< "$names"
+fi
+args+=(${chosen[@]+"${chosen[@]}"})
+
+./build.sh --e2e | tail -1 || exit 2
 if (( ! force )); then "$RUNNER" --preflight || exit 3; fi
 
 # One SimpleMuteMac at a time: quit whichever is running, by its pid.

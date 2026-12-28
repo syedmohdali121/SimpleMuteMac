@@ -127,6 +127,11 @@ final class MuteControlAdapter: MeetingSyncAdapter {
                               qos: .userInitiated)
     }
 
+    #if E2E
+    /// A press is on its way, or not yet confirmed by what the app shows.
+    var isChecking: Bool { queue.sync { sync.request != nil || sync.wait(at: now) > 0 } }
+    #endif
+
     private var now: TimeInterval { ProcessInfo.processInfo.systemUptime }
 
     /// Moves the app to where the user just sent the microphone. Fire and forget: returns

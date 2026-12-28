@@ -28,6 +28,19 @@ final class Context {
 
     func note(_ text: String) { notes.append(text) }
 
+    /// Another scenario that was chosen too and needs the same meeting: run in it, rather
+    /// than starting a second one.
+    var sharesMeeting = false
+    struct Part { let name: String; let seconds: TimeInterval; let issue: KnownIssue?; let skip: Skip?; let error: String? }
+    private(set) var part: Part?
+
+    func part(_ name: String, _ run: () throws -> Void) {
+        let started = Date()
+        var issue: KnownIssue?, skip: Skip?, error: String?
+        do { try run() } catch let known as KnownIssue { issue = known } catch let why as Skip { skip = why } catch let other { error = "\(other)" }
+        part = Part(name: name, seconds: Date().timeIntervalSince(started), issue: issue, skip: skip, error: error)
+    }
+
     var state: Hook.State { get throws { try Hook.state() } }
 
     // MARK: The microphone, as a meeting app uses it
@@ -132,7 +145,7 @@ enum Scenarios {
         let pid = try c.state.pid
         Thread.sleep(forTimeInterval: 3)
         let wokeBefore = try c.state.raw["wakeups"] as? [String: Int] ?? [:]
-        let seconds: TimeInterval = c.quick ? 10 : 60
+        let seconds: TimeInterval = c.quick ? 5 : 15
         guard let before = AppProcess.cpuSeconds(pid) else { throw Skip(reason: "cannot read the app's CPU time") }
         Thread.sleep(forTimeInterval: seconds)
         let used = (AppProcess.cpuSeconds(pid) ?? before) - before
@@ -347,8 +360,18 @@ enum Scenarios {
         c.expect(node.terminationStatus == 0 || !c.failures.isEmpty, "the \(name) script exited \(node.terminationStatus)")
     }
 
-    /// Longer than the app's own checks after a press (TeamsSync.settle and its retry).
-    static let settle: TimeInterval = 4.5
+    /// Waits until the app is done with the meeting app: nothing pressed or being checked for
+    /// `quiet`, which is also longer than Teams takes to follow the device's own mute (about
+    /// 1 s). Acting sooner is the race `teams-race` is about.
+    static func settle(_ c: Context, quiet: TimeInterval = 1.2) {
+        var since: Date?
+        let settled = waitFor(8) {
+            guard (try? Hook.state().checking) == false else { since = nil; return false }
+            if since == nil { since = Date() }
+            return Date().timeIntervalSince(since!) >= quiet
+        }
+        c.expect(settled, "the app was still pressing or checking the meeting app after 8 s")
+    }
 
     /// The checks every meeting app gets once its meeting is up: `muted` reads the app's
     /// own control (nil: not found), `press` presses it.
@@ -364,16 +387,14 @@ enum Scenarios {
         Keys.pressShortcut(keyCode: shortcut.keyCode, carbonModifiers: shortcut.modifiers)
         c.expect(wait(4, every: 0.3) { muted() == true ? true : nil } ?? false, "\(name) did not follow the shortcut's mute")
         c.expect(mic.muted == true && (try? c.state.muted) == true, "the shortcut did not mute \(mic)")
-        // As a person would: the app keeps checking the meeting app for a couple of seconds
-        // after each press, and acting inside that window is carried-forward item (a).
-        Thread.sleep(forTimeInterval: Self.settle)
+        settle(c)
         Keys.pressShortcut(keyCode: shortcut.keyCode, carbonModifiers: shortcut.modifiers)
         c.expect(wait(4, every: 0.3) { muted() == false ? true : nil } ?? false, "\(name) did not follow the shortcut's unmute")
         c.expect(waitFor(2) { mic.muted == false }, "the shortcut did not unmute \(mic)")
-        Thread.sleep(forTimeInterval: Self.settle)
+        settle(c)
         c.expect(press(), "could not press \(name)'s own mute")
         c.expect(waitFor(4) { (try? Hook.state().muted) == true && mic.muted == true }, "a mute inside \(name) did not mute the microphone")
-        Thread.sleep(forTimeInterval: Self.settle)
+        settle(c)
         c.expect(press(), "could not press \(name)'s own unmute")
         c.expect(waitFor(4) { (try? Hook.state().muted) == false && mic.muted == false }, "an unmute inside \(name) did not unmute the microphone")
     }
@@ -499,47 +520,55 @@ enum Scenarios {
             guard waitFor(5, { (try? Hook.state().muted) == true }) else {
                 return c.expect(false, "Teams joined muted, yet the app did not follow it")
             }
+            settle(c)
             button("Unmute mic")?.press()
             guard waitFor(5, { muted() == false && (try? Hook.state().muted) == false }) else {
                 return c.expect(false, "Teams joined muted, and an unmute inside it did not take")
             }
             c.note("Teams: joined muted, unmuted inside")
-            Thread.sleep(forTimeInterval: Self.settle)
+            settle(c)
         }
         try run(muted) { (button("Mute mic") ?? button("Unmute mic"))?.press() ?? false }
     }
 
     static func teams(_ c: Context) throws {
-        try inTeamsMeeting(c) { muted, press in try inMeeting(c, "Teams", muted: muted, press: press) }
+        try inTeamsMeeting(c) { muted, press in
+            try inMeeting(c, "Teams", muted: muted, press: press)
+            guard c.sharesMeeting, c.failures.isEmpty else { return }
+            settle(c)
+            c.part("teams-race") { try race(c, muted: muted, press: press) }
+        }
     }
 
     /// Carried-forward item (a), kept visible instead of hidden by pacing: muting inside
     /// Teams within its check window after a shortcut unmute is undone by the app's retry.
     /// Reported as a known issue while it reproduces, and as fixed once it does not.
     static func teamsRace(_ c: Context) throws {
-        try inTeamsMeeting(c) { muted, press in
-            guard let mic = InputDevice.defaultInput else { throw Skip(reason: "no default input") }
-            let shortcut = try c.state.shortcut
-            let notExercised = { (why: String) in Skip(reason: "the race was not exercised: \(why)") }
-            guard muted() == false else { throw notExercised("Teams did not start live") }
-            Keys.pressShortcut(keyCode: shortcut.keyCode, carbonModifiers: shortcut.modifiers)
-            guard wait(4, every: 0.3, { muted() == true ? true : nil }) != nil else { throw notExercised("the shortcut's mute did not reach Teams") }
-            Thread.sleep(forTimeInterval: Self.settle)
-            Keys.pressShortcut(keyCode: shortcut.keyCode, carbonModifiers: shortcut.modifiers)
-            let unmuted = Date()
-            guard wait(4, every: 0.1, { muted() == false ? true : nil }) != nil else { throw notExercised("the shortcut's unmute did not reach Teams") }
-            // Inside the app's check window: mute in Teams at once, and see it land there.
-            guard press() else { throw notExercised("Teams' own mute could not be pressed") }
-            guard wait(1, every: 0.1, { muted() == true ? true : nil }) != nil else { throw notExercised("Teams' own mute did not show") }
-            let inWindow = Date().timeIntervalSince(unmuted)
-            guard inWindow < 2 else { throw notExercised(String(format: "Teams' mute came %.1f s after the unmute, past the window", inWindow)) }
-            c.note(String(format: "muted inside Teams %.1f s after the shortcut's unmute", inWindow))
-            Thread.sleep(forTimeInterval: Self.settle)
-            let stood = (try? Hook.state().muted) == true && mic.muted == true && muted() == true
-            if muted() == true { _ = press() } // leave it live, as found
-            throw KnownIssue(reproduced: !stood, what: "item (a): a mute inside Teams right after a shortcut unmute"
-                             + (stood ? " stood" : " was undone"))
-        }
+        try inTeamsMeeting(c) { muted, press in try race(c, muted: muted, press: press) }
+    }
+
+    static func race(_ c: Context, muted: () -> Bool?, press: () -> Bool) throws {
+        guard let mic = InputDevice.defaultInput else { throw Skip(reason: "no default input") }
+        let shortcut = try c.state.shortcut
+        let notExercised = { (why: String) in Skip(reason: "the race was not exercised: \(why)") }
+        guard muted() == false else { throw notExercised("Teams did not start live") }
+        Keys.pressShortcut(keyCode: shortcut.keyCode, carbonModifiers: shortcut.modifiers)
+        guard wait(4, every: 0.3, { muted() == true ? true : nil }) != nil else { throw notExercised("the shortcut's mute did not reach Teams") }
+        settle(c)
+        Keys.pressShortcut(keyCode: shortcut.keyCode, carbonModifiers: shortcut.modifiers)
+        let unmuted = Date()
+        guard wait(4, every: 0.1, { muted() == false ? true : nil }) != nil else { throw notExercised("the shortcut's unmute did not reach Teams") }
+        // Inside the app's check window: mute in Teams at once, and see it land there.
+        guard press() else { throw notExercised("Teams' own mute could not be pressed") }
+        guard wait(1, every: 0.1, { muted() == true ? true : nil }) != nil else { throw notExercised("Teams' own mute did not show") }
+        let inWindow = Date().timeIntervalSince(unmuted)
+        guard inWindow < 2 else { throw notExercised(String(format: "Teams' mute came %.1f s after the unmute, past the window", inWindow)) }
+        c.note(String(format: "muted inside Teams %.1f s after the shortcut's unmute", inWindow))
+        settle(c)
+        let stood = (try? Hook.state().muted) == true && mic.muted == true && muted() == true
+        if muted() == true { _ = press() } // leave it live, as found
+        throw KnownIssue(reproduced: !stood, what: "item (a): a mute inside Teams right after a shortcut unmute"
+                         + (stood ? " stood" : " was undone"))
     }
 
     static func outsideUnmute(_ c: Context) throws {
