@@ -426,4 +426,33 @@ final class SyncCoordinatorTests: XCTestCase {
         XCTAssertTrue(sync.isReady(asked: [.teams, .zoom], answered: [.zoom]))
         XCTAssertFalse(sync.isReady(asked: [.teams, .zoom], answered: [.teams]))
     }
+
+    // MARK: - Muted in the app while a key is down
+
+    /// With Hold to Talk on, every press may be a hold until the key is up. A mute made in
+    /// Teams before that was ignored as if one were, and never looked at again.
+    func testAMuteMadeWhileAKeyIsDownIsFollowedIfItWasATap() {
+        sync.callStarted()
+        change(muted: true, first: true, mic: true)
+        _ = sync.command(.pressed(.shortcut), target: false)
+        change(muted: false, mic: false, holding: true)
+        XCTAssertTrue(isIgnored(change(muted: true, mic: false, holding: true)))
+        guard case .follow(muted: true, _, from: .teams) = sync.settled(.tap(.shortcut), micMuted: false) else {
+            return XCTFail("the mute was dropped")
+        }
+        XCTAssertEqual(sync.settled(.tap(.shortcut), micMuted: false), .nothing, "once")
+    }
+
+    func testAMuteTakenBackOrOverruledWhileTheKeyIsDownIsNotFollowed() {
+        sync.callStarted()
+        change(muted: true, first: true, mic: true)
+        _ = sync.command(.pressed(.shortcut), target: false)
+        change(muted: true, mic: false, holding: true)
+        change(muted: false, mic: false, holding: true)
+        XCTAssertEqual(sync.settled(.tap(.shortcut), micMuted: false), .nothing, "live again in Teams")
+
+        change(muted: true, mic: false, holding: true)
+        _ = sync.command(.holdEnded(.shortcut), target: false)
+        XCTAssertEqual(sync.settled(.tap(.shortcut), micMuted: false), .nothing, "a newer command")
+    }
 }

@@ -574,26 +574,33 @@ enum Scenarios {
         Keys.pressShortcut(keyCode: shortcut.keyCode, carbonModifiers: shortcut.modifiers)
         guard wait(4, every: 0.3, { muted() == true ? true : nil }) != nil else { throw notExercised("the shortcut's mute did not reach \(name)") }
         settle(c)
-        let mark = AppProcess.logMark(), unmuted = Date()
+        let unmuted = Date()
         Keys.pressShortcut(keyCode: shortcut.keyCode, carbonModifiers: shortcut.modifiers)
         Thread.sleep(forTimeInterval: max(0, 0.3 - Date().timeIntervalSince(unmuted)))
         guard showsLate || wait(0.15, every: 0.02, { muted() == false ? true : nil }) != nil else {
             throw notExercised("\(name) did not show the unmute in time")
         }
+        let mutedInside = AppProcess.logMark()
         guard press() else { throw notExercised("\(name)'s own mute could not be pressed") }
         let at = Date().timeIntervalSince(unmuted)
         c.note(String(format: "muted inside \(name) %.2f s after the shortcut's unmute", at))
         guard at < (showsLate ? 1.4 : 0.5) else { throw notExercised("that was past the app's check") }
+        guard showsLate || wait(0.2, every: 0.02, { muted() == true ? true : nil }) != nil else {
+            throw notExercised("\(name) did not take its own mute")
+        }
         Thread.sleep(forTimeInterval: 2)
         settle(c)
-        let state = try c.state, log = AppProcess.logSince(mark)
-        let stood = muted() == true && state.muted && mic.muted == true
-        let pressed = log.filter { $0.contains("\(name.lowercased()): pressed") }.count
+        let state = try c.state, shows = muted(), device = mic.muted
+        // Any press by the app after the mute, a first one included.
+        let undone = AppProcess.logSince(mutedInside).contains { $0.contains("\(name.lowercased()): pressed \"unmute") }
         // Left live, as found.
         if muted() == true { _ = press(); settle(c) }
-        guard pressed <= 1 else { return c.expect(false, "the app pressed \(name) \(pressed) times: it undid the mute made inside \(name)") }
-        guard !stood else { return }
-        guard !showsLate else { return c.expect(false, "the mute made inside \(name) did not stand: app muted=\(state.muted), \(mic) mute=\(String(describing: mic.muted))") }
+        guard !undone else { return c.expect(false, "the app pressed \(name) back to live over the mute made inside it") }
+        if shows == true {
+            return c.expect(state.muted && device == true,
+                            "\(name) stayed muted, yet the app says \(state.muted ? "muted" : "live") and \(mic) mute=\(String(describing: device))")
+        }
+        guard name == "Teams" else { return c.expect(false, "\(name) went live again after the mute made inside it") }
         throw KnownIssue(reproduced: true, what: "#54: \(name) took back a mute made right after an unmute by itself, with no press of ours")
     }
 

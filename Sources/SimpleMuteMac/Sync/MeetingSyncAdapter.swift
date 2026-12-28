@@ -1,6 +1,16 @@
 import Foundation
 import SimpleMuteCore
 
+/// What a change an app showed is about.
+enum MeetingChange {
+    /// The first reading of its meeting: how the call starts.
+    case first
+    /// Made inside the app.
+    case inApp
+    /// The app shows muted after our press to unmute it: the user is told, whenever it is.
+    case afterOurUnmute
+}
+
 /// Talks to one meeting app: presses its mute, watches it while a microphone is in use,
 /// and answers one-off questions about it. What the readings mean is decided by the
 /// `SyncCoordinator`; an adapter only reports them.
@@ -14,7 +24,7 @@ protocol MeetingSyncAdapter: AnyObject {
 
     /// The app showed something it was not asked to: a change made inside it, or the
     /// first reading of its meeting.
-    var onChange: ((_ muted: Bool, _ serial: Int, _ call: Int, _ first: Bool) -> Void)? { get set }
+    var onChange: ((_ muted: Bool, _ serial: Int, _ call: Int, _ kind: MeetingChange) -> Void)? { get set }
     /// The app would not follow a command, however often it was pressed.
     var onGaveUp: ((_ target: Bool) -> Void)? { get set }
     /// What the app shows, when that changes or a new command has been made since: true

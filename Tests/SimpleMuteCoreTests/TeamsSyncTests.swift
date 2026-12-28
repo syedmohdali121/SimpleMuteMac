@@ -77,7 +77,7 @@ final class TeamsSyncTests: XCTestCase {
         sync.ask(false, serial: 1, at: 10)
         XCTAssertEqual(sync.read(true, at: 10), .press)
         sync.pressed(at: 10)
-        XCTAssertEqual(sync.read(true, at: 10 + settle), .changed(muted: true, first: false))
+        XCTAssertEqual(sync.read(true, at: 10 + settle), .mutedSince)
         XCTAssertNil(sync.request, "nothing left that could press again")
         XCTAssertEqual(sync.read(true, at: 11), .nothing)
         XCTAssertEqual(sync.read(false, at: 12), .changed(muted: false, first: false), "an unmute there still counts")
@@ -90,7 +90,7 @@ final class TeamsSyncTests: XCTestCase {
         XCTAssertEqual(sync.read(true, at: 1), .press)
         sync.pressed(at: 1, inBackground: true)
         XCTAssertEqual(sync.read(true, at: 1 + settle), .nothing)
-        XCTAssertEqual(sync.read(true, at: 1 + TeamsSync.backgroundSettle), .changed(muted: true, first: false))
+        XCTAssertEqual(sync.read(true, at: 1 + TeamsSync.backgroundSettle), .mutedSince)
     }
 
     /// Nothing moved, so there is no mute of the user's to undo.
@@ -99,10 +99,46 @@ final class TeamsSyncTests: XCTestCase {
         sync.begin(at: 0)
         sync.ask(false, serial: 1, at: 1)
         XCTAssertEqual(sync.read(true, at: 1), .press)
-        sync.pressed(at: 1, landed: false)
+        sync.pressed(at: 1, outcome: .failed)
         XCTAssertEqual(sync.read(true, at: 1 + settle), .press)
         sync.pressed(at: 1 + settle)
-        XCTAssertEqual(sync.read(true, at: 1 + 2 * settle), .changed(muted: true, first: false), "that one landed")
+        XCTAssertEqual(sync.read(true, at: 1 + 2 * settle), .mutedSince, "that one landed")
+    }
+
+    /// The last press allowed is no different: it landed, so a mute since is the user's.
+    func testAnUnmuteThatLandsOnTheLastPressIsBelievedToo() {
+        var sync = TeamsSync()
+        sync.begin(at: 0)
+        sync.ask(false, serial: 1, at: 1)
+        for attempt in 0..<TeamsSync.maxPresses {
+            let now = 1 + Double(attempt) * settle
+            XCTAssertEqual(sync.read(true, at: now), .press)
+            sync.pressed(at: now, outcome: attempt == TeamsSync.maxPresses - 1 ? .landed : .failed)
+        }
+        XCTAssertEqual(sync.read(true, at: 1 + Double(TeamsSync.maxPresses) * settle), .mutedSince)
+    }
+
+    /// A busy app that does not answer in time may still carry the press out.
+    func testAnUnmuteWhosePressTimedOutIsNotPressedAgain() {
+        var sync = TeamsSync()
+        sync.begin(at: 0)
+        sync.ask(false, serial: 1, at: 1)
+        XCTAssertEqual(sync.read(true, at: 1), .press)
+        sync.pressed(at: 1, outcome: .unknown)
+        XCTAssertNil(sync.inFlight(at: 1.1), "but nothing is built on it")
+        XCTAssertEqual(sync.read(true, at: 1 + settle), .mutedSince)
+    }
+
+    /// A key let go as a meeting is handed over: its unmute, then one to match the meeting.
+    func testTheSameUnmuteAskedTwiceIsPressedOnce() {
+        var sync = TeamsSync()
+        sync.begin(at: 0)
+        _ = sync.read(true, at: 0.4)
+        sync.ask(false, serial: 1, at: 10)
+        XCTAssertEqual(sync.read(true, at: 10), .press)
+        sync.pressed(at: 10)
+        sync.ask(false, serial: 2, at: 10.01)
+        XCTAssertEqual(sync.read(true, at: 10 + settle), .mutedSince, "muted there since the one press")
     }
 
     /// Talking with the key down: asking to be heard, and letting go mutes again.
@@ -125,7 +161,7 @@ final class TeamsSyncTests: XCTestCase {
         sync.keyReleased(serial: 6)
         XCTAssertEqual(sync.request?.held, true, "another command's key")
         sync.keyReleased(serial: 7)
-        XCTAssertEqual(sync.read(true, at: 1 + settle), .changed(muted: true, first: false))
+        XCTAssertEqual(sync.read(true, at: 1 + settle), .mutedSince)
     }
 
     /// A remapped mouse button sends the shortcut twice, 8 ms apart. The second press
@@ -176,7 +212,7 @@ final class TeamsSyncTests: XCTestCase {
 
         sync.ask(true, serial: 1, at: 10)
         XCTAssertEqual(sync.read(false, at: 10), .press)
-        sync.pressed(at: 10, landed: false)
+        sync.pressed(at: 10, outcome: .failed)
         XCTAssertNil(sync.inFlight(at: 10.1))
         sync.ask(false, serial: 2, at: 10.2)
         XCTAssertGreaterThan(sync.wait(at: 10.2), 0)
@@ -456,14 +492,40 @@ final class TeamsSyncTests: XCTestCase {
         XCTAssertEqual(sync.read(true, at: 20.3), .changed(muted: true, first: false))
     }
 
+    /// Teams can follow within milliseconds, before it is first looked at.
+    func testTeamsThatFollowedBeforeTheFirstLookIsSeenToHave() {
+        var sync = following()
+        sync.ask(false, serial: 2, at: 20)
+        XCTAssertEqual(sync.read(false, at: 20.01), .settled(pressed: false))
+        XCTAssertEqual(sync.read(true, at: 20.3), .changed(muted: true, first: false), "the user's mute, not pressed away")
+    }
+
     /// Unmute right after a mute Teams has not shown yet: still showing live is the old
     /// label, not Teams having followed the unmute.
     func testAnOldLabelIsNotTakenForTeamsHavingFollowed() {
         var sync = following()
         sync.ask(false, serial: 2, at: 20)
-        XCTAssertEqual(sync.read(false, at: 20.1), .nothing)
-        XCTAssertEqual(sync.read(true, at: 20.2), .nothing, "now it shows the mute")
-        XCTAssertEqual(sync.read(true, at: 20 + settle), .press)
+        _ = sync.read(false, at: 20.2)
+        sync.ask(true, serial: 3, at: 30)
+        sync.ask(false, serial: 4, at: 30.1)
+        XCTAssertEqual(sync.read(false, at: 30.15), .nothing)
+        XCTAssertEqual(sync.read(true, at: 30.2), .nothing, "now it shows the mute")
+        XCTAssertEqual(sync.read(true, at: 30.1 + settle), .press)
+    }
+
+    /// Zoom and WhatsApp: a mute made there must not teach that they follow the device, or
+    /// the next unmute would wait for it, and a short hold to talk would never be sent.
+    func testAnAppThatCannotFollowTheDeviceIsNeverLeftToIt() {
+        var sync = TeamsSync(settle: 1.5, backgroundSettle: 1.5, canFollowDevice: false)
+        sync.begin(at: 0)
+        _ = sync.read(true, at: 0.4)
+        sync.ask(false, serial: 1, at: 10)
+        XCTAssertEqual(sync.read(true, at: 10), .press)
+        sync.pressed(at: 10)
+        XCTAssertEqual(sync.read(true, at: 11.5), .mutedSince)
+        XCTAssertFalse(sync.followsDevice)
+        sync.ask(false, serial: 2, at: 20, held: true)
+        XCTAssertEqual(sync.read(true, at: 20), .press, "at once")
     }
 
     func testANewCallForgetsThatTeamsFollowedTheDevice() {

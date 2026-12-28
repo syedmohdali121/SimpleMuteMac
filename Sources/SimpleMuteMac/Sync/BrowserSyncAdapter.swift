@@ -18,7 +18,7 @@ final class BrowserSyncAdapter: MeetingSyncAdapter {
     let app = MeetingApp.meet
     var isRunning: Bool { !browsers.isEmpty }
 
-    var onChange: ((_ muted: Bool, _ serial: Int, _ call: Int, _ first: Bool) -> Void)?
+    var onChange: ((_ muted: Bool, _ serial: Int, _ call: Int, _ kind: MeetingChange) -> Void)?
     var onGaveUp: ((_ target: Bool) -> Void)?
     var onSeen: ((_ muted: Bool?, _ call: Int, _ serial: Int) -> Void)?
     /// The connected browsers changed.
@@ -340,7 +340,7 @@ final class BrowserSyncAdapter: MeetingSyncAdapter {
         for event in events {
             switch event {
             case .changed(let muted, let first):
-                onChange?(muted, stamped, call, first)
+                onChange?(muted, stamped, call, first ? .first : .inApp)
             case .seen(let muted):
                 guard reported != .some(muted) || (muted != nil && reportedSerial != stamped) else { continue }
                 reported = .some(muted)

@@ -390,8 +390,8 @@ Yes, from 0.5.0, in 1:1 voice and video calls. During a call SimpleMuteMac press
 WhatsApp forward, and whether the call is in its full window or the small floating one —
 and reads that item's checkmark twice a second, so muting inside WhatsApp (its button or
 ⌃⌘M) mutes the microphone too. In testing with WhatsApp 26.48 the checkmark followed a
-change within a second, so a press is checked a second and a half later and pressed
-again if WhatsApp did not follow. WhatsApp neither mutes the device itself nor reacts to
+change within a second, so a press is checked a second and a half later, and a mute is
+pressed again if WhatsApp did not follow (an unmute is pressed only once, as in Teams). WhatsApp neither mutes the device itself nor reacts to
 the device being muted, so with Accessibility off its own button and the microphone are
 independent, and a mute made by something else during a live WhatsApp call (a headset
 button, another app) is kept rather than undone. Chat › *Mute*, which silences a chat's
@@ -544,9 +544,9 @@ around it. Known bugs and planned work are
   joined most recently has its Mute button kept in step; the microphone mute still covers
   both. See *What if I am in calls in two of these apps at once?* and
   [#26](https://github.com/syedmohdali121/SimpleMuteMac/issues/26).
-- **A mute inside Teams within about a second and a half of unmuting with the shortcut can
-  be undone.** Press it again after a moment
-  ([#23](https://github.com/syedmohdali121/SimpleMuteMac/issues/23)).
+- **A mute inside Teams within about a second of unmuting with the shortcut can be undone by
+  Teams itself.** Look at the menu bar icon, and mute again if it shows you live
+  ([#54](https://github.com/syedmohdali121/SimpleMuteMac/issues/54)).
 - **Meeting sync reads English labels** in Zoom, WhatsApp and Google Meet. With another
   language those apps may not be kept in step.
 - **Only the web meeting sites the extension lists are kept in step** (Google Meet, and the
