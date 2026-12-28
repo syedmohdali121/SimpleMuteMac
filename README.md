@@ -640,6 +640,9 @@ you use it in a way that breaks what you had raises the major version (1.x → 2
 with new features the minor version (1.0.0 → 1.1.0), and one with only fixes the patch
 version (1.0.0 → 1.0.1). What changed in each version is in [CHANGELOG.md](CHANGELOG.md).
 
+Merged changes wait on `main` and are released together, so this page can describe something
+that is not in the latest release yet: see **Unreleased** in the changelog.
+
 Releasing: push a `vX.Y.Z` tag on `main`. `release.yml` checks it and leaves a draft
 release with its notes; nothing is built in CI. Then, on the Mac that holds the update key,
 `./ReleaseUtils/publish-update.sh vX.Y.Z` builds the `.dmg`, `.zip` and `.pkg` from a clean
