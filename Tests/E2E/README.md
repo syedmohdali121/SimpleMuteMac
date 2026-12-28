@@ -24,9 +24,9 @@ unmutes, so a call going on would be opened. End the call, or pass `--force`.
 Results print as they go and are saved to `dist/e2e/report.txt`, with the app's log for any
 scenario that fails. A scenario that leaves a microphone recording that was not when it began
 fails ("left … in use") and the run stops there, so the scenarios after it are not blamed. The app under test logs to `dist/e2e/logs/`, never to your own logs. ✔ passed, ✖ failed, – skipped (not possible on this Mac right now: the
-app is not installed, a device cannot be recorded from), and **!** a known issue that still
-reproduces (`teams-race`, carried-forward item (a)): shown on every run, not counted as a
-failure, and reported as no longer reproducing once it is fixed.
+app is not installed, a device cannot be recorded from), and **!** a known issue that showed
+itself (`teams-race`, when Teams goes live again by itself, #54): not counted as a failure. If
+the app itself undoes the mute there, that is a failure.
 
 ## What it checks, and how
 

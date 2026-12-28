@@ -561,9 +561,9 @@ enum Scenarios {
     /// Mutes in the app 0.3 s after the shortcut's unmute: the app checks its press after
     /// 0.5 s in Teams and 1.5 s in Zoom. It must not press again, and the mute must stand.
     ///
-    /// Teams can take it back by itself, with no press of ours: it follows the device's own
-    /// unmute up to about a second later (3 of 14 mutes made 0.2 to 1.5 s after the shortcut,
-    /// none of the 6 made after 1 s; 2026-12-28). That is reported, not failed.
+    /// Teams can take it back by itself, with no press of ours (issue #54): 3 of 10 mutes made
+    /// within a second of the shortcut, none of 6 made later (2026-12-28). That is reported as
+    /// a known issue, not failed.
     /// `showsLate`: the menu shows even the unmute too late to wait for (Zoom, about 1 s).
     static func race(_ c: Context, _ name: String, showsLate: Bool = false,
                      muted: () -> Bool?, press: () -> Bool) throws {
@@ -594,7 +594,7 @@ enum Scenarios {
         guard pressed <= 1 else { return c.expect(false, "the app pressed \(name) \(pressed) times: it undid the mute made inside \(name)") }
         guard !stood else { return }
         guard !showsLate else { return c.expect(false, "the mute made inside \(name) did not stand: app muted=\(state.muted), \(mic) mute=\(String(describing: mic.muted))") }
-        throw KnownIssue(reproduced: true, what: "\(name) took back a mute made right after an unmute by itself, with no press of ours")
+        throw KnownIssue(reproduced: true, what: "#54: \(name) took back a mute made right after an unmute by itself, with no press of ours")
     }
 
     static func outsideUnmute(_ c: Context) throws {

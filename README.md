@@ -67,8 +67,8 @@ The Accessibility API is the remaining way to keep that indicator in sync.
   (some virtual devices) can't be silenced by any app; while muted, the icon turns amber
   when one in use does not confirm it is silent
 - **Teams, Zoom and WhatsApp mute sync** — presses the real Mute button inside Teams, Zoom's
-  **Meeting › Mute audio** and WhatsApp's **Call › Mute Microphone**, and presses again if
-  the app does not follow. With some USB
+  **Meeting › Mute audio** and WhatsApp's **Call › Mute Microphone**, and presses a mute
+  again if the app does not follow. With some USB
   microphones Teams matches the device's mute by itself, and then it is left to do so
   rather than pressed into flickering back. Each app can be switched off in
   **Settings › Meeting Apps** (requires Accessibility permission)
@@ -353,11 +353,18 @@ SimpleMuteMac follows. While a call has the microphone open it reads the Teams M
 twice a second, so clicking it, using Teams' own shortcut or pressing a headset button
 that Teams listens to moves SimpleMuteMac's mute too, with the same tone the shortcut plays.
 When the call ends the mute is cleared, so the next call starts from Teams' own setting. The other direction works
-as before: the shortcut presses the Teams button, and presses it again if Teams does not
-follow. Behind another app — a full-screen remote desktop, say — Teams can show a press
+as before: the shortcut presses the Teams button, and a mute is pressed again if Teams does
+not follow. Behind another app — a full-screen remote desktop, say — Teams can show a press
 over a second late, so there it gets two seconds before it is pressed again; any sooner, and the
 second press undid the first, sending a mute straight back to live. If Teams still
-refuses — an organiser's hard mute does — you hear the error tone.
+refuses, you hear the error tone.
+An unmute is pressed only once. If Teams still shows muted after it, you may have muted
+yourself there meanwhile, so SimpleMuteMac mutes the microphone too, with the mute tone,
+rather than put you back live. If you did mean to unmute, press the shortcut again. While an
+organiser keeps you muted, the microphone stays muted as well. (Holding a key to talk is
+pressed again: letting go mutes.) Teams itself can still go live again if you mute there
+within about a second of unmuting with the shortcut
+([#54](https://github.com/syedmohdali121/SimpleMuteMac/issues/54)).
 Some USB microphones need no press at all: Teams matches its mute to the device's on its
 own, and a press on top of that toggles it straight back. Once SimpleMuteMac sees that in a
 call, it gives Teams half a second to follow by itself and only presses if it did not.
@@ -367,8 +374,8 @@ call, it gives Teams half a second to follow by itself and only presses if it di
 Yes, from 0.4.0. In a Zoom meeting SimpleMuteMac presses **Meeting › Mute audio** /
 **Unmute audio** in Zoom's menu bar — without opening the menu or bringing Zoom forward —
 and reads that item twice a second, so muting inside Zoom mutes the microphone too. Zoom
-shows a change about a second after it, so it is given a second and a half before being
-pressed again. Zoom does not mute the device itself, unlike Teams, so a mute made in Zoom
+shows a change about a second after it, so it is given a second and a half before a mute is
+pressed again (an unmute is pressed only once, as in Teams). Zoom does not mute the device itself, unlike Teams, so a mute made in Zoom
 is only seen through that menu; with Accessibility off, Zoom's own button and the
 microphone are independent. Host controls such as *Mute all* are never touched.
 

@@ -11,6 +11,20 @@ TuanBT; its earlier history is in that repository.
 
 ## [Unreleased]
 
+## [1.5.1] - 2026-12-28
+
+### Fixed
+- Muting inside Teams, Zoom or WhatsApp right after unmuting with the shortcut could be
+  undone, leaving you live there with the microphone open. SimpleMuteMac took your mute for
+  its own press having been lost, and pressed again. It now presses an unmute only once: if
+  the app still shows muted, the microphone is muted too, with the mute tone. If you did mean
+  to unmute, press the shortcut again. (#23)
+- With a meeting organiser keeping you muted, the microphone no longer stays live under it.
+
+### Known issue
+- Teams can still go live again by itself if you mute there within about a second of
+  unmuting with the shortcut. (#54)
+
 ## [1.5.0] - 2026-12-27
 
 ### Added

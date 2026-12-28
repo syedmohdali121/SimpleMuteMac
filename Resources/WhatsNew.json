@@ -1,5 +1,6 @@
 {
   "releases": [
+    { "version": "1.5.1", "points": [] },
     {
       "version": "1.5.0",
       "points": [
