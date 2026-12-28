@@ -52,6 +52,15 @@ struct AXApp {
         Thread.sleep(forTimeInterval: 0.8)
     }
 
+    /// Brings a running app in front, and says whether it is. Asked through Accessibility: what
+    /// `NSWorkspace` says is in front is only brought up to date by a run loop.
+    static func bringForward(_ bundleID: String, within seconds: TimeInterval = 3) -> Bool {
+        guard let app = NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).first else { return false }
+        let element = AXUIElementCreateApplication(app.processIdentifier)
+        AXUIElementSetAttributeValue(element, kAXFrontmostAttribute as CFString, kCFBooleanTrue)
+        return waitFor(seconds) { value(element, kAXFrontmostAttribute) as? Bool == true }
+    }
+
     /// Closes the app's dialogs (Zoom asks "How was your experience?" after a meeting,
     /// and will not quit while it is open).
     func closeDialogs() {

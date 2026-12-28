@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import SimpleMuteCore
 
@@ -559,7 +560,7 @@ enum Scenarios {
             if c.failures.isEmpty { settle(c); try talkKey(c, "Teams", muted: muted) }
             guard c.sharesMeeting, c.failures.isEmpty else { return }
             settle(c)
-            c.part { try raceTwice(c, muted: muted, press: press) }
+            c.part { try races(c, muted: muted, press: press) }
         }
     }
 
@@ -567,7 +568,7 @@ enum Scenarios {
     /// checked its press. The app took it for a press that was lost, and pressed the user
     /// back to live.
     static func teamsRace(_ c: Context) throws {
-        try inTeamsMeeting(c) { muted, press in try raceTwice(c, muted: muted, press: press) }
+        try inTeamsMeeting(c) { muted, press in try races(c, muted: muted, press: press) }
     }
 
     /// Reads a microphone's mute every 10 ms from the moment it is made, on its own: finding a
@@ -600,9 +601,10 @@ enum Scenarios {
         }
     }
 
-    static func raceTwice(_ c: Context, muted: () -> Bool?, press: () -> Bool) throws {
+    static func races(_ c: Context, muted: () -> Bool?, press: () -> Bool) throws {
         try race(c, "Teams", muted: muted, press: press)
         try race(c, "Teams", late: true, muted: muted, press: press)
+        try race(c, "Teams", behind: true, muted: muted, press: press)
     }
 
     /// Mutes in the app 0.3 s after the shortcut's unmute: the app checks its press after
@@ -611,8 +613,9 @@ enum Scenarios {
     /// Teams took about half of these back by itself (issue #54), which muting the microphone at
     /// once prevents: that is timed, and it must not reopen. `late` holds that mute back 0.6 s,
     /// so that Teams does it nearly every time, and must then be pressed back to muted.
+    /// `behind`: another app is in front at the shortcut, and Teams is brought forward to mute in it.
     /// `showsLate`: the menu shows even the unmute too late to wait for (Zoom, about 1 s).
-    static func race(_ c: Context, _ name: String, showsLate: Bool = false, late: Bool = false,
+    static func race(_ c: Context, _ name: String, showsLate: Bool = false, late: Bool = false, behind: Bool = false,
                      muted: () -> Bool?, press: () -> Bool) throws {
         guard let mic = InputDevice.defaultInput else { throw Skip(reason: "no default input") }
         let shortcut = try c.state.shortcut
@@ -623,10 +626,20 @@ enum Scenarios {
         settle(c)
         if late { _ = try Hook.send(["do": "delayFollow", "seconds": 0.6]) }
         defer { if late { _ = try? Hook.send(["do": "delayFollow"]) } }
+        if behind {
+            // Whichever open app agrees to come forward; Finder with no window does not.
+            let others = NSWorkspace.shared.runningApplications
+                .filter { $0.activationPolicy == .regular && !$0.isHidden }.compactMap(\.bundleIdentifier)
+                .filter { $0 != "com.microsoft.teams2" && $0 != "com.apple.finder" }
+            guard let front = others.first(where: { AXApp.bringForward($0, within: 1) }) else { throw notExercised("no other app could be brought in front") }
+            c.note("\(name) behind \(front)")
+            Thread.sleep(forTimeInterval: 0.3)
+        }
         let unmuted = Date()
         Keys.pressShortcut(keyCode: shortcut.keyCode, carbonModifiers: shortcut.modifiers)
         Thread.sleep(forTimeInterval: max(0, 0.3 - Date().timeIntervalSince(unmuted)))
-        guard showsLate || wait(0.15, every: 0.02, { muted() == false ? true : nil }) != nil else {
+        if behind { _ = AXApp.bringForward("com.microsoft.teams2") }
+        guard showsLate || wait(behind ? 1.5 : 0.15, every: 0.02, { muted() == false ? true : nil }) != nil else {
             throw notExercised("\(name) did not show the unmute in time")
         }
         let mutedInside = AppProcess.logMark(), microphone = Watch(mic)
@@ -634,7 +647,7 @@ enum Scenarios {
         guard press() else { throw notExercised("\(name)'s own mute could not be pressed") }
         let pressed = Date(), at = pressed.timeIntervalSince(unmuted)
         c.note(String(format: "muted inside \(name) %.2f s after the shortcut's unmute", at))
-        guard at < (showsLate ? 1.4 : 0.5) else { throw notExercised("that was past the app's check") }
+        guard at < (behind ? 1.9 : showsLate ? 1.4 : 0.5) else { throw notExercised("that was past the app's check") }
         // Any press by the app after the mute: a first one too, and one that may have timed out.
         let undone = { AppProcess.logSince(mutedInside).contains {
             $0.contains("\(name.lowercased()): press") && ($0.contains("pressed \"unmute") || $0.contains("press on \"unmute"))

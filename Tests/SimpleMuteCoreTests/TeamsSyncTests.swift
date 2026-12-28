@@ -842,6 +842,22 @@ final class TeamsSyncTests: XCTestCase {
         XCTAssertEqual(sync.read(true, at: shown + 0.3), .mutedSince)
     }
 
+    /// One unmute behind another app, showing late, then a mute there that Teams takes back
+    /// before the check at two seconds: looked out for all that time, and held for its second.
+    func testBehindAnotherAppALateUnmuteIsStillWatchedForAMute() {
+        var sync = TeamsSync()
+        sync.begin(at: 0)
+        _ = sync.read(true, at: 0.4)
+        sync.ask(false, serial: 1, at: 10, inBackground: true)
+        XCTAssertEqual(sync.read(true, at: 10), .press)
+        sync.pressed(at: 10, inBackground: true)
+        XCTAssertEqual(sync.read(false, at: 11.2), .nothing)
+        XCTAssertTrue(sync.isHolding(at: 11.5))
+        XCTAssertEqual(sync.read(true, at: 11.5), .mutedSince)
+        XCTAssertEqual(sync.read(false, at: 11.6), .takeBack)
+        XCTAssertFalse(sync.isHoldingMute(at: 11.5 + TeamsSync.holdTime), "the hold itself is no longer")
+    }
+
     /// With Hold to Talk on, muted in Teams before a quick tap's key is up, and taken back.
     func testAMuteUnderAKeyThatWasOnlyTappedIsHeld() {
         var sync = TeamsSync()

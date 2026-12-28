@@ -268,7 +268,7 @@ public struct TeamsSync {
         keyDown = held
         holdNothing()
         guard !target else { return }
-        hold(from: now)
+        lookOut(from: now, settle: asked.settle)
     }
 
     // MARK: - Holding a mute made in Teams
@@ -280,9 +280,11 @@ public struct TeamsSync {
         holdingMute = false
     }
 
-    private mutating func hold(from now: TimeInterval) {
+    /// Looks out for a mute for `holdTime` from when the unmute can be expected to show: at
+    /// once in front, up to `settle` later behind another app.
+    private mutating func lookOut(from now: TimeInterval, settle: TimeInterval) {
         guard canFollowDevice else { return }
-        holdUntil = max(now, holdFrom) + Self.holdTime
+        holdUntil = max(holdFrom, now + (settle > settleTime ? settle : 0)) + Self.holdTime
     }
 
     /// A mute made in Teams now would be held, or is: worth reading the button often, as Teams
@@ -314,7 +316,7 @@ public struct TeamsSync {
         holdNothing()
         holdingMute = true
         holdFrom = now
-        hold(from: now)
+        holdUntil = now + Self.holdTime
     }
 
     /// What a reading means for a mute made in Teams just after an unmute, or nil when it is
@@ -467,7 +469,7 @@ public struct TeamsSync {
         lastTarget = outcome == .landed ? request?.target : nil
         request?.presses += 1
         if outcome != .failed { request?.mayHaveLanded = true }
-        if request?.target == false { hold(from: now) }
+        if request?.target == false { lookOut(from: now, settle: lastSettle) }
     }
 
     /// How old the last scan that found nothing must be before another is worth it.
