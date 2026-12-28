@@ -22,8 +22,11 @@ protocol MeetingSyncAdapter: AnyObject {
     /// Sent with the call and the command it was read under.
     var onSeen: ((_ muted: Bool?, _ call: Int, _ serial: Int) -> Void)? { get set }
 
-    /// Moves the app to `muted`, in the background, until it shows it or gives up.
-    func setMuted(_ muted: Bool, serial: Int)
+    /// Moves the app to `muted`, in the background, until it shows it or gives up. `held`:
+    /// asked by a key that is still down, and may be talking.
+    func setMuted(_ muted: Bool, serial: Int, held: Bool)
+    /// The key that asked for command `serial` came up again as a tap.
+    func keyReleased(serial: Int)
     /// A microphone opened. Watches the app until `stopWatching`; `serial` is the
     /// latest command and `call` the call being watched, both sent back with readings.
     func startWatching(serial: Int, call: Int)

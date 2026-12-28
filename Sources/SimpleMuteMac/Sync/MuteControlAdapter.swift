@@ -69,6 +69,8 @@ final class MuteControlAdapter: MeetingSyncAdapter {
     /// that is two attribute reads; the scan that finds the element again runs far less
     /// often, at the pace `TeamsSync.scanGap` sets.
     private static let watchInterval: TimeInterval = 0.5
+    /// Between looks at an app left to follow the microphone by itself.
+    private static let followLook: TimeInterval = 0.1
     /// Scans in a row that found nothing before the app counts as out of its meeting.
     /// One miss is not a leave: a busy app can fail to answer once.
     private static let missesToLeave = 2
@@ -153,7 +155,7 @@ final class MuteControlAdapter: MeetingSyncAdapter {
 
     /// Moves the app to where the user just sent the microphone. Fire and forget: returns
     /// at once, and keeps at it in the background until the app shows it or gives up.
-    func setMuted(_ muted: Bool, serial: Int) {
+    func setMuted(_ muted: Bool, serial: Int, held: Bool) {
         guard AX.isTrusted else {
             Log.write("\(log): no Accessibility permission, button not touched")
             return
@@ -161,10 +163,14 @@ final class MuteControlAdapter: MeetingSyncAdapter {
         queue.async { [weak self] in
             guard let self else { return }
             self.serial = serial
-            self.sync.ask(muted, serial: serial, at: self.now, inBackground: self.inBackground)
+            self.sync.ask(muted, serial: serial, at: self.now, inBackground: self.inBackground, held: held)
             self.reportedMissing = false
             self.deliver()
         }
+    }
+
+    func keyReleased(serial: Int) {
+        queue.async { [weak self] in self?.sync.keyReleased(serial: serial) }
     }
 
     /// Something opened a microphone. Reads the button until `stopWatching`. Calling it
@@ -274,7 +280,8 @@ final class MuteControlAdapter: MeetingSyncAdapter {
             return
         }
         let wait = sync.wait(at: now)
-        guard wait == 0 else {
+        let leftToFollow = wait > 0 && sync.isLeftToFollow(at: now)
+        guard wait == 0 || leftToFollow else {
             // A press is still settling and its label has not flipped. Reading it now is
             // how two presses 8 ms apart used to undo each other.
             schedule(after: wait, for: request.serial)
@@ -317,8 +324,13 @@ final class MuteControlAdapter: MeetingSyncAdapter {
                 Log.write("\(log): shows \"\(label)\", did not follow the microphone this time, pressing")
             }
             press(button, label, serial: request.serial)
-        case .nothing, .changed:
-            break
+        case .changed(let muted, let first):
+            Log.write("\(log): shows \"\(label)\" after the press: \(name) muted since, or the press was lost. "
+                      + "Not pressed again, as that could open the microphone over a mute of yours")
+            report(muted, first: first)
+        case .nothing:
+            // Looked at again soon, so that Teams following is seen as it happens.
+            if leftToFollow { schedule(after: min(wait, Self.followLook), for: request.serial) }
         }
     }
 
@@ -359,6 +371,11 @@ final class MuteControlAdapter: MeetingSyncAdapter {
         else { return }
         Log.write(first ? "\(log): first reading \"\(label)\" -> \(name) is \(Self.state(muted))"
                         : "\(log): now shows \"\(label)\", changed inside \(name)")
+        report(muted, first: first)
+    }
+
+    /// Hands a change made in the app to the caller, with what it was read under.
+    private func report(_ muted: Bool, first: Bool) {
         let serial = self.serial
         let session = self.session
         let call = self.call

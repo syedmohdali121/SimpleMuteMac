@@ -143,13 +143,14 @@ final class SyncController {
         let synced = coordinator.synced
         for adapter in active {
             let told = synced.map { $0 == adapter.app } ?? adapter.isRunning
-            if told { adapter.setMuted(muted, serial: serial) } else { adapter.adopt(serial: serial) }
+            if told { adapter.setMuted(muted, serial: serial, held: command.keyIsDown) } else { adapter.adopt(serial: serial) }
         }
     }
 
     /// A press turned out to be a tap: recorded, nothing new is sent.
     func settled(_ command: UserCommand) {
         coordinator.settled(command)
+        for adapter in active { adapter.keyReleased(serial: coordinator.serial) }
     }
 
     /// The keys are up, a tap or a hold settled: an app kept in step again meanwhile is
@@ -274,7 +275,7 @@ final class SyncController {
         Log.write("sync: matching \(app.displayName) to the microphone (\(muted ? "muted" : "live"))")
         let serial = coordinator.command(.meetingSync(app))
         for adapter in active {
-            if adapter.app == app { adapter.setMuted(muted, serial: serial) } else { adapter.adopt(serial: serial) }
+            if adapter.app == app { adapter.setMuted(muted, serial: serial, held: false) } else { adapter.adopt(serial: serial) }
         }
     }
 
@@ -294,7 +295,7 @@ final class SyncController {
             Timing.note(reason)
             // Under the current number: telling one app is no reason to make the others'
             // readings stale, a first reading of their own included.
-            adapters[app]?.setMuted(muted, serial: coordinator.serial)
+            adapters[app]?.setMuted(muted, serial: coordinator.serial, held: false)
         case .openSilenced:
             onOpenSilenced?()
         case .noticeMuteKept:
@@ -304,7 +305,7 @@ final class SyncController {
             coordinator.refused(apps)
             onNoticeMuteKept?()
             for app in apps where enabled.contains(app) {
-                adapters[app]?.setMuted(true, serial: coordinator.serial)
+                adapters[app]?.setMuted(true, serial: coordinator.serial, held: false)
             }
         }
         onStatusChange?()

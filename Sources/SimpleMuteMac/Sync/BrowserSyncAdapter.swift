@@ -175,11 +175,14 @@ final class BrowserSyncAdapter: MeetingSyncAdapter {
 
     // MARK: - MeetingSyncAdapter
 
-    func setMuted(_ muted: Bool, serial: Int) {
+    /// The extension has its own rule for a click of the user's over one of ours.
+    func setMuted(_ muted: Bool, serial: Int, held: Bool) {
         self.serial = max(self.serial, serial)
         waiting = (muted, serial, now)
         deliverWaiting()
     }
+
+    func keyReleased(serial: Int) {}
 
     func startWatching(serial latest: Int, call: Int) {
         guard !watching else { return }

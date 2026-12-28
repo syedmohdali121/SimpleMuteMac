@@ -71,6 +71,14 @@ public enum UserCommand: Equatable, Sendable {
         }
     }
 
+    /// Made by a key that is still down.
+    public var keyIsDown: Bool {
+        switch self {
+        case .pressed, .holdBegan: return true
+        case .tap, .holdEnded, .meetingSync: return false
+        }
+    }
+
     public var label: String {
         switch self {
         case .tap(let source): return "tap from \(source.rawValue)"

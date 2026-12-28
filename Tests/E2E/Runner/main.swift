@@ -153,6 +153,8 @@ for scenario in chosen {
         else if let issue = part?.issue {
             mark = issue.reproduced ? "!" : "✔"
             notes.append((issue.reproduced ? "known issue, still there: " : "no longer reproduces: ") + issue.what)
+        } else if let part, part.skip == nil {
+            mark = "✔"
         } else {
             mark = "–"
             notes.append("skipped: " + (part?.skip?.reason ?? "teams did not get that far in the meeting they share"))
