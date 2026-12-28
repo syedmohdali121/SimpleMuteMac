@@ -11,8 +11,6 @@ TuanBT; its earlier history is in that repository.
 
 ## [Unreleased]
 
-## [1.5.1] - 2026-12-28
-
 ### Fixed
 - Muting inside Teams, Zoom or WhatsApp right after unmuting with the shortcut could be
   undone, leaving you live there with the microphone open. SimpleMuteMac took your mute for
