@@ -559,7 +559,7 @@ enum Scenarios {
             if c.failures.isEmpty { settle(c); try talkKey(c, "Teams", muted: muted) }
             guard c.sharesMeeting, c.failures.isEmpty else { return }
             settle(c)
-            c.part { try race(c, "Teams", muted: muted, press: press) }
+            c.part { try raceTwice(c, muted: muted, press: press) }
         }
     }
 
@@ -567,16 +567,22 @@ enum Scenarios {
     /// checked its press. The app took it for a press that was lost, and pressed the user
     /// back to live.
     static func teamsRace(_ c: Context) throws {
-        try inTeamsMeeting(c) { muted, press in try race(c, "Teams", muted: muted, press: press) }
+        try inTeamsMeeting(c) { muted, press in try raceTwice(c, muted: muted, press: press) }
+    }
+
+    static func raceTwice(_ c: Context, muted: () -> Bool?, press: () -> Bool) throws {
+        try race(c, "Teams", muted: muted, press: press)
+        try race(c, "Teams", late: true, muted: muted, press: press)
     }
 
     /// Mutes in the app 0.3 s after the shortcut's unmute: the app checks its press after
     /// 0.5 s in Teams and 1.5 s in Zoom. It must not press again, and the mute must stand.
     ///
-    /// Teams takes about half of these back by itself (issue #54); the app then has to press it
-    /// to muted again, with the microphone never reopened.
+    /// Teams took about half of these back by itself (issue #54), which muting the microphone at
+    /// once prevents: that is timed, and it must not reopen. `late` holds that mute back 0.6 s,
+    /// so that Teams does it nearly every time, and must then be pressed back to muted.
     /// `showsLate`: the menu shows even the unmute too late to wait for (Zoom, about 1 s).
-    static func race(_ c: Context, _ name: String, showsLate: Bool = false,
+    static func race(_ c: Context, _ name: String, showsLate: Bool = false, late: Bool = false,
                      muted: () -> Bool?, press: () -> Bool) throws {
         guard let mic = InputDevice.defaultInput else { throw Skip(reason: "no default input") }
         let shortcut = try c.state.shortcut
@@ -585,6 +591,8 @@ enum Scenarios {
         Keys.pressShortcut(keyCode: shortcut.keyCode, carbonModifiers: shortcut.modifiers)
         guard wait(4, every: 0.3, { muted() == true ? true : nil }) != nil else { throw notExercised("the shortcut's mute did not reach \(name)") }
         settle(c)
+        if late { _ = try Hook.send(["do": "delayFollow", "seconds": 0.6]) }
+        defer { if late { _ = try? Hook.send(["do": "delayFollow"]) } }
         let unmuted = Date()
         Keys.pressShortcut(keyCode: shortcut.keyCode, carbonModifiers: shortcut.modifiers)
         Thread.sleep(forTimeInterval: max(0, 0.3 - Date().timeIntervalSince(unmuted)))
@@ -593,7 +601,7 @@ enum Scenarios {
         }
         let mutedInside = AppProcess.logMark()
         guard press() else { throw notExercised("\(name)'s own mute could not be pressed") }
-        let at = Date().timeIntervalSince(unmuted)
+        let pressed = Date(), at = pressed.timeIntervalSince(unmuted)
         c.note(String(format: "muted inside \(name) %.2f s after the shortcut's unmute", at))
         guard at < (showsLate ? 1.4 : 0.5) else { throw notExercised("that was past the app's check") }
         // Any press by the app after the mute: a first one too, and one that may have timed out.
@@ -603,13 +611,26 @@ enum Scenarios {
         guard showsLate || wait(0.2, every: 0.02, { muted() == true ? true : nil }) != nil || undone() else {
             throw notExercised("\(name) did not take its own mute")
         }
-        Thread.sleep(forTimeInterval: 2)
+        // The microphone from here on: when it was muted, and whether it was open again after,
+        // for longer than it takes to put back a mute something else took off.
+        var silent: TimeInterval?, open = 0, reopened = false
+        while Date().timeIntervalSince(pressed) < 2 {
+            if mic.muted == true { silent = silent ?? Date().timeIntervalSince(pressed); open = 0 }
+            else if silent != nil { open += 1; if open >= 5 { reopened = true } }
+            Thread.sleep(forTimeInterval: 0.02)
+        }
         settle(c)
         let state = try c.state, shows = muted(), device = mic.muted
+        c.note("\(name): microphone muted " + (silent.map { String(format: "%.2f s after", $0) } ?? "never"))
+        if late { c.note("\(name) took the mute back, and was muted again: \(AppProcess.logSince(mutedInside).contains { $0.contains("again right after it was muted there") } ? "yes" : "not this time")") }
         let pressedOver = undone()
         // Left live, as found.
         if muted() == true { _ = press(); settle(c) }
         guard !pressedOver else { return c.expect(false, "the app pressed \(name) back to live over the mute made inside it") }
+        c.expect(!reopened, "the microphone was open again after the mute made inside \(name)")
+        if !showsLate && !late {
+            c.expect((silent ?? .infinity) < 0.25, "the microphone was not muted at once after the mute made inside \(name)")
+        }
         if shows == true {
             return c.expect(state.muted && device == true,
                             "\(name) stayed muted, yet the app says \(state.muted ? "muted" : "live") and \(mic) mute=\(String(describing: device))")

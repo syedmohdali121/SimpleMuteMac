@@ -24,9 +24,9 @@ TuanBT; its earlier history is in that repository.
   mute tone.
 
 - Teams could take back a mute made in it within about half a second of unmuting with the
-  shortcut, going live again by itself with the microphone open. SimpleMuteMac now mutes the
-  microphone the moment you mute there, and mutes Teams again if it goes live without a click
-  or key press from you. (#54)
+  shortcut, going live again by itself with the microphone open. SimpleMuteMac now notices
+  that mute almost at once and mutes the microphone, and for a second after it mutes Teams
+  again if it goes live. Unmuting in Teams within that second is undone too. (#54)
 
 ## [1.5.0] - 2026-12-27
 

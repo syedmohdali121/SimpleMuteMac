@@ -78,6 +78,10 @@ final class MuteControlAdapter: MeetingSyncAdapter {
     /// Scans in a row that found nothing before the app counts as out of its meeting.
     /// One miss is not a leave: a busy app can fail to answer once.
     private static let missesToLeave = 2
+    /// Between misses that count, and between scans for a control that was just there: while
+    /// it is read every 20 ms, one short failure would otherwise be two misses.
+    private static let missGap: TimeInterval = 0.4
+    private static let presentGap: TimeInterval = 0.1
     /// How long the control may be found but unreadable before it counts as gone: long
     /// enough for a busy app to recover, short enough that a control that never reads
     /// again does not keep the app in a meeting it has left. Timed, not counted: commands
@@ -99,6 +103,7 @@ final class MuteControlAdapter: MeetingSyncAdapter {
     /// Scans in a row that found no control, and what was last reported to the main
     /// thread about presence and state, so each change is reported once.
     private var misses = 0
+    private var lastMiss: TimeInterval = -.infinity
     private var reported: Bool?? = nil
     private var reportedSerial = -1
     /// Bumped by every start and stop, so a tick left over from a watch that has ended
@@ -307,7 +312,7 @@ final class MuteControlAdapter: MeetingSyncAdapter {
         let (button, label, teamsMuted) = found
         let waited = sync.followsDevice(toward: request.target)
         let moving = sync.inFlight(at: now)
-        let step = sync.read(teamsMuted, at: now, lastInput: lastInput())
+        let step = sync.read(teamsMuted, at: now)
         if sync.followsDevice(toward: request.target) && !waited {
             Log.write("\(log): \(name) follows the microphone's own \(request.target ? "mute" : "unmute") "
                       + "this call, waiting for it before pressing from now on")
@@ -364,6 +369,7 @@ final class MuteControlAdapter: MeetingSyncAdapter {
             Log.write("\(log): press on \"\(label)\" FAILED (AXError \(result.rawValue))", level: .error, console: "pressing a meeting app's mute button failed")
             cachedButton = nil
         }
+        watchClosely()
         // Whether Teams followed is read once the label has had time to flip, and the
         // button is pressed again if it did not.
         schedule(after: sync.wait(at: pressedAt), for: serial)
@@ -395,7 +401,7 @@ final class MuteControlAdapter: MeetingSyncAdapter {
         guard sync.wait(at: now) == 0 || sync.isHolding(at: now),
               let found = currentButton(scanGap: sync.scanGap(at: now)) else { return }
         let label = found.1
-        let step = sync.read(found.2, at: now, lastInput: lastInput())
+        let step = sync.read(found.2, at: now)
         if step == .takeBack { return takeBack(found.0, label) }
         if step == .mutedSince {
             Log.write("\(log): now shows \"\(label)\", muted inside \(name) right after the unmute")
@@ -407,17 +413,17 @@ final class MuteControlAdapter: MeetingSyncAdapter {
         report(muted, first ? .first : .inApp)
     }
 
-    /// The app went live by itself over a mute the user has just made in it. The microphone
-    /// is muted already and stays so; the app is pressed back.
+    /// The app went live right after the user muted it: pressed back, and never followed. The
+    /// mute is reported again, so that a microphone reopened in the meantime is muted as well.
     private func takeBack(_ button: AXUIElement, _ label: String) {
         guard let request = sync.request else { return }
-        Log.write("\(log): shows \"\(label)\" again with nothing clicked or pressed since it was muted there: "
-                  + "\(name) did that by itself. Not followed, muting it again")
+        Log.write("\(log): shows \"\(label)\" again right after it was muted there. Not followed, muting it again")
         press(button, label, serial: request.serial)
+        report(true, .afterOurUnmute)
     }
 
-    /// Reads the button often for as long as a mute made in the app is held: one the app takes
-    /// back shows for as little as 0.03 s. Under a millisecond a read, for 1.5 s an unmute.
+    /// Reads the button often for as long as a mute made in the app would be held: one the app
+    /// takes back shows for as little as 0.03 s. Under a millisecond a read, for about a second.
     private func watchClosely() {
         closeLooks += 1
         let watch = closeLooks
@@ -429,16 +435,6 @@ final class MuteControlAdapter: MeetingSyncAdapter {
             }
         }
         if sync.isHolding(at: now) { again() }
-    }
-
-    /// When the user last clicked or pressed a key, on `now`'s clock. macOS says only how long
-    /// ago, not where or what.
-    /// Asked only while it decides anything: just after an unmute.
-    private func lastInput() -> TimeInterval {
-        guard sync.isHolding(at: now) else { return -.infinity }
-        let kinds: [CGEventType] = [.leftMouseDown, .rightMouseDown, .otherMouseDown, .keyDown]
-        let ago = kinds.map { CGEventSource.secondsSinceLastEventType(.hidSystemState, eventType: $0) }.min() ?? .infinity
-        return now - ago
     }
 
     /// Hands a change made in the app to the caller, with what it was read under.
@@ -485,6 +481,8 @@ final class MuteControlAdapter: MeetingSyncAdapter {
                 return pressing()
             } else if let found = self.currentButton(scanGap: 0) {
                 let muted = found.2
+                // Live over a mute the user has just made there is about to be pressed back.
+                if !muted, self.sync.isHoldingMute(at: self.now) { return pressing() }
                 Log.write("\(log): checked, shows \"\(found.1)\"")
                 DispatchQueue.main.async { completion(muted ? .muted : .live) }
                 return
@@ -515,7 +513,7 @@ final class MuteControlAdapter: MeetingSyncAdapter {
         // A control that was there a moment ago is looked for again at once, so a meeting
         // left is noticed within a second rather than at the pace of an idle scan.
         let wasPresent = reported.map { $0 != nil } ?? false
-        guard now - lastFailedScan >= (wasPresent ? 0 : scanGap) else { return nil }
+        guard now - lastFailedScan >= (wasPresent ? Self.presentGap : scanGap) else { return nil }
         let found = scan()
         switch found.map(control.read) ?? .gone {
         case .shows(let label, let muted):
@@ -549,6 +547,7 @@ final class MuteControlAdapter: MeetingSyncAdapter {
             cachedButton = nil
             lastFailedScan = now
             misses = Self.missesToLeave - 1
+            lastMiss = -.infinity
             report(nil)
             return nil
         }
@@ -583,9 +582,12 @@ final class MuteControlAdapter: MeetingSyncAdapter {
     /// changes. A control missing from one scan is not yet a meeting left.
     private func report(_ muted: Bool?) {
         if muted == nil {
-            misses += 1
             // Quitting is a leave at once; a control not answering once is not.
-            guard misses >= Self.missesToLeave || !control.process.isRunning else { return }
+            let running = control.process.isRunning
+            guard now - lastMiss >= Self.missGap || !running else { return }
+            misses += 1
+            lastMiss = now
+            guard misses >= Self.missesToLeave || !running else { return }
         } else {
             misses = 0
         }
