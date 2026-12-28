@@ -92,15 +92,30 @@ Logic that can be tested without a device belongs in `SimpleMuteCore`, with test
 - One change per pull request, with tests for what it adds or fixes.
 - Update `CHANGELOG.md` under **Unreleased** ([Keep a Changelog](https://keepachangelog.com)).
   Write it for users: what changed for them, not how.
-- When `VERSION` changes, add that version to `Resources/WhatsNew.json`, the short notes the
-  app shows after an update: one to four points, or `"points": []` for a release with
-  nothing worth opening a window for. The unit tests fail without an entry.
 - Update the README when behaviour you can see changes.
-- Versions follow [Semantic Versioning](https://semver.org); the maintainer sets the version
-  when releasing.
+- Leave `VERSION` and `BUILD` alone: a merged pull request is not a release. It waits on
+  `main` until the next one (see [Releasing](#releasing-maintainer)).
+- `main` is always good enough to release. Anything half-finished stays in its pull request.
 - Keep comments to what the code can't say: why, and what was measured.
 
 ## Releasing (maintainer)
+
+Changes collect on `main` and go out together, so nobody gets an update for every fix:
+
+- **When:** a feature is ready, or about every two weeks if fixes are waiting.
+- **At once:** a security problem, a crash, or anything that lets people be heard while they
+  think they are muted. It goes out with whatever else is on `main`.
+
+A release starts with its own small pull request, which:
+
+1. sets `VERSION` ([Semantic Versioning](https://semver.org): fixes only raise the last number,
+   a feature the middle one) and raises `BUILD` by one, and the version in `docs/index.html`;
+2. turns **Unreleased** in `CHANGELOG.md` into that version, with the date;
+3. adds the version to `Resources/WhatsNew.json`, the short notes the app shows after an
+   update: one to four points, or `"points": []` for a release with nothing worth opening a
+   window for. The unit tests fail without an entry.
+
+Run the full `./e2e.sh` on it. Once it is merged:
 
 Tag `vX.Y.Z` on `main`; the Release workflow checks the tag against `VERSION` and
 `CHANGELOG.md` and leaves a draft. Then, on the Mac holding the update key,
