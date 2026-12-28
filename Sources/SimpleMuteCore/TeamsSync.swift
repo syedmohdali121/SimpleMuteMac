@@ -58,9 +58,9 @@ public struct TeamsSync {
         /// A press reached the button, or may have: what it shows since may be the user's
         /// doing. One made for the command before counts too, when it asked for the same.
         var mayHaveLanded = false
-        /// Teams is known to have shown the opposite, so showing the target after that is
-        /// Teams having moved, and not a label yet to catch up with the command before.
-        var sawOpposite = false
+        /// What Teams shows is where it is, not a label yet to catch up with the command
+        /// before: nothing was outstanding when this was asked, or it has moved since.
+        var labelIsCurrent = false
     }
 
     /// What became of a press.
@@ -209,13 +209,11 @@ public struct TeamsSync {
                              inBackground: Bool = false, held: Bool = false) {
         var asked = Request(target: target, serial: serial, made: now,
                             settle: inBackground ? backgroundSettleTime : settleTime, held: held)
-        // The same asked twice, as when a meeting is handed over on a key's release: the press
-        // already made for the first is this one's too, and must not be made again over a mute.
-        asked.mayHaveLanded = inFlight(at: now) == target
-            || (request?.target == target && request?.mayHaveLanded == true)
+        // The same asked again before the first was settled: the press already made for that
+        // is this one's too, and must not be made again over a mute.
+        if let request, request.target == target { asked.mayHaveLanded = request.mayHaveLanded }
         // With nothing asked and no press settling, the label is what Teams shows.
-        let settled = request == nil && (lastPress.map { now >= $0 + lastSettle } ?? true)
-        asked.sawOpposite = settled && seen == !target
+        asked.labelIsCurrent = seen != nil && request == nil && (lastPress.map { now >= $0 + lastSettle } ?? true)
         request = asked
     }
 
@@ -274,12 +272,10 @@ public struct TeamsSync {
         guard wait(at: now) == 0 else {
             guard let request, isLeftToFollow(at: now) else { return .nothing }
             if teamsMuted != request.target {
-                self.request?.sawOpposite = true
+                self.request?.labelIsCurrent = true
                 return .nothing
             }
-            // Showing the target from the start may be a label yet to catch up with the
-            // command before this one, so only a move to it counts.
-            guard request.sawOpposite else { return .nothing }
+            guard request.labelIsCurrent else { return .nothing }
             seen = teamsMuted
             self.request = nil
             return .settled(pressed: false)

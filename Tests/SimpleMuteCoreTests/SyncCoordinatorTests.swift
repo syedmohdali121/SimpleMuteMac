@@ -455,4 +455,18 @@ final class SyncCoordinatorTests: XCTestCase {
         _ = sync.command(.holdEnded(.shortcut), target: false)
         XCTAssertEqual(sync.settled(.tap(.shortcut), micMuted: false), .nothing, "a newer command")
     }
+
+    /// A meeting handed over while a key is down: letting go already tells the app that took
+    /// over where the microphone is. Told again, it could be pressed over a mute made since.
+    func testAnAppToldByTheReleaseIsNotMatchedAgain() {
+        sync.callStarted()
+        change(.teams, muted: false, first: true, mic: false)
+        change(.zoom, muted: false, first: true, mic: false)
+        _ = sync.command(.pressed(.shortcut), target: true)
+        sync.meetingEnded(.zoom)
+        _ = sync.tookOver(.teams, micMuted: true, holding: true)
+        XCTAssertEqual(sync.awaitingMatch, .teams)
+        _ = sync.command(.holdEnded(.shortcut), target: false)
+        XCTAssertNil(sync.keysReleased())
+    }
 }

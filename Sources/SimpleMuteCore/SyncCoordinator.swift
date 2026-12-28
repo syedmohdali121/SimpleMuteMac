@@ -203,6 +203,9 @@ public struct SyncCoordinator {
         serial += 1
         lastCommand = command
         mutedWhileHeld = nil
+        // The app kept in step is told this one, so it need not be matched again after: asked
+        // twice, the second could press over a mute made in it since the first.
+        if target != nil, awaitingMatch == synced { awaitingMatch = nil }
         if target == true {
             for (app, muted) in seen where muted { mutedAt[app] = serial }
         }

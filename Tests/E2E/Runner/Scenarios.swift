@@ -585,21 +585,25 @@ enum Scenarios {
         let at = Date().timeIntervalSince(unmuted)
         c.note(String(format: "muted inside \(name) %.2f s after the shortcut's unmute", at))
         guard at < (showsLate ? 1.4 : 0.5) else { throw notExercised("that was past the app's check") }
-        guard showsLate || wait(0.2, every: 0.02, { muted() == true ? true : nil }) != nil else {
+        // Any press by the app after the mute: a first one too, and one that may have timed out.
+        let undone = { AppProcess.logSince(mutedInside).contains {
+            $0.contains("\(name.lowercased()): press") && ($0.contains("pressed \"unmute") || $0.contains("press on \"unmute"))
+        } }
+        guard showsLate || wait(0.2, every: 0.02, { muted() == true ? true : nil }) != nil || undone() else {
             throw notExercised("\(name) did not take its own mute")
         }
         Thread.sleep(forTimeInterval: 2)
         settle(c)
         let state = try c.state, shows = muted(), device = mic.muted
-        // Any press by the app after the mute, a first one included.
-        let undone = AppProcess.logSince(mutedInside).contains { $0.contains("\(name.lowercased()): pressed \"unmute") }
+        let pressedOver = undone()
         // Left live, as found.
         if muted() == true { _ = press(); settle(c) }
-        guard !undone else { return c.expect(false, "the app pressed \(name) back to live over the mute made inside it") }
+        guard !pressedOver else { return c.expect(false, "the app pressed \(name) back to live over the mute made inside it") }
         if shows == true {
             return c.expect(state.muted && device == true,
                             "\(name) stayed muted, yet the app says \(state.muted ? "muted" : "live") and \(mic) mute=\(String(describing: device))")
         }
+        guard shows == false else { return c.expect(false, "\(name)'s mute could not be read afterwards") }
         guard name == "Teams" else { return c.expect(false, "\(name) went live again after the mute made inside it") }
         throw KnownIssue(reproduced: true, what: "#54: \(name) took back a mute made right after an unmute by itself, with no press of ours")
     }

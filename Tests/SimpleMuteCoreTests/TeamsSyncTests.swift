@@ -500,6 +500,32 @@ final class TeamsSyncTests: XCTestCase {
         XCTAssertEqual(sync.read(true, at: 20.3), .changed(muted: true, first: false), "the user's mute, not pressed away")
     }
 
+    /// Asked for what Teams was already seen to follow to: done, not a wait that ends in a press.
+    func testAskedAgainForWhatTeamsShowsIsSettledAtOnce() {
+        var sync = following()
+        sync.ask(false, serial: 2, at: 20)
+        XCTAssertEqual(sync.read(false, at: 20.01), .settled(pressed: false))
+        sync.ask(false, serial: 3, at: 20.02)
+        XCTAssertEqual(sync.read(false, at: 20.03), .settled(pressed: false))
+        XCTAssertEqual(sync.read(true, at: 20.3), .changed(muted: true, first: false))
+    }
+
+    /// Unmute, mute, unmute, a mute in between that Teams followed by itself: the last unmute
+    /// has not been pressed at all, so muted is not the user's doing.
+    func testAnUnmuteAfterAMuteIsNotTakenForTheOneBeforeIt() {
+        var sync = following()
+        sync.ask(false, serial: 2, at: 20)
+        XCTAssertEqual(sync.read(true, at: 20 + settle), .press, "does not follow unmutes")
+        sync.pressed(at: 20.5)
+        _ = sync.read(false, at: 20.5 + settle)
+
+        sync.ask(false, serial: 3, at: 40, inBackground: true)
+        _ = sync.read(false, at: 40)
+        sync.ask(true, serial: 4, at: 40.6, inBackground: true)
+        sync.ask(false, serial: 5, at: 41.4, inBackground: true)
+        XCTAssertEqual(sync.read(true, at: 43), .press)
+    }
+
     /// Unmute right after a mute Teams has not shown yet: still showing live is the old
     /// label, not Teams having followed the unmute.
     func testAnOldLabelIsNotTakenForTeamsHavingFollowed() {
