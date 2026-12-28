@@ -1,8 +1,9 @@
 import Foundation
 
-/// Which scenarios a change can affect, for `./e2e.sh --changed`. The first rule whose path
-/// is a prefix of the file decides. A file no rule knows runs everything, so a gap here costs
-/// time and never coverage: only add a rule for a file whose reach is certain.
+/// Which scenarios a change can affect, for `./e2e.sh --changed`. A rule is a folder (ending
+/// in "/") or one exact file, and the first that matches decides. A file no rule knows runs
+/// everything, so a gap here costs time and never coverage: only add a rule for a file whose
+/// reach is certain.
 enum Affected {
     static let web = ["meet", "scaler", "bosscoder"]
     static let teams = ["teams", "teams-race"]
@@ -10,19 +11,21 @@ enum Affected {
 
     static let rules: [(path: String, scenarios: [String])] = [
         // Never in the app under test, or covered by unit tests alone: it opens no window.
+        // VERSION and BUILD move in most pull requests, without changing what the app does.
         ("docs/", []), ("assets/", []), (".github/", []), (".gitignore", []), ("LICENSE", []),
         ("VERSION", []), ("BUILD", []), ("ReleaseUtils/", []), ("package-dmg.sh", []),
-        ("Resources/WhatsNew.json", []), ("Resources/AppIcon", []), ("Resources/Sounds/", []),
+        ("Resources/WhatsNew.json", []), ("Resources/AppIcon.icns", []), ("Resources/AppIcon.svg", []), ("Resources/Sounds/", []),
         ("Tests/SimpleMuteCoreTests/", []), ("browser-extension/tests/", []),
         ("Sources/SimpleMuteCore/WhatsNew.swift", []), ("Sources/SimpleMuteCore/SettingsPane.swift", []),
-        ("Sources/SimpleMuteMac/SettingsUI/", []), ("Sources/SimpleMuteMac/AppInfo.swift", []),
+        ("Sources/SimpleMuteMac/SettingsUI/", []),
         // WhatsApp has no scenario: it needs a real call.
         ("Sources/SimpleMuteCore/WhatsAppMenu.swift", []), ("Sources/SimpleMuteMac/Sync/WhatsAppControl.swift", []),
 
         ("Sources/SimpleMuteCore/UpdateCheck.swift", ["update"]), ("Sources/SimpleMuteMac/Updater.swift", ["update"]),
-        ("Tests/E2E/Runner/Update.swift", ["update"]),
+        ("Sources/SimpleMuteMac/AppInfo.swift", ["update"]), ("Tests/E2E/Runner/Update.swift", ["update"]),
 
-        ("Sources/SimpleMuteCore/Log", ["logs"]), ("Sources/SimpleMuteMac/Log.swift", ["logs"]),
+        ("Sources/SimpleMuteCore/LogRedactor.swift", ["logs"]), ("Sources/SimpleMuteCore/LogRetention.swift", ["logs"]),
+        ("Sources/SimpleMuteCore/LogWindow.swift", ["logs"]), ("Sources/SimpleMuteMac/Log.swift", ["logs"]),
         ("Sources/SimpleMuteMac/Diagnostics.swift", ["logs"]), ("Tests/E2E/Runner/Logs.swift", ["logs"]),
 
         ("Sources/SimpleMuteCore/SingleKey.swift", ["single-key", "trigger-broken"]),
@@ -33,8 +36,10 @@ enum Affected {
         ("Sources/SimpleMuteCore/TriggerHealth.swift", ["trigger-broken"]),
 
         ("browser-extension/", web), ("Sources/SimpleMuteBridge/", web),
-        ("Sources/SimpleMuteCore/Bridge", web), ("Sources/SimpleMuteCore/BrowserSessions.swift", web),
-        ("Sources/SimpleMuteCore/NativeFraming.swift", web), ("Sources/SimpleMuteMac/Sync/Browser", web),
+        ("Sources/SimpleMuteCore/BridgeEndpoint.swift", web), ("Sources/SimpleMuteCore/BridgeProtocol.swift", web),
+        ("Sources/SimpleMuteCore/BrowserSessions.swift", web),
+        ("Sources/SimpleMuteCore/NativeFraming.swift", web), ("Sources/SimpleMuteMac/Sync/BrowserBridge.swift", web),
+        ("Sources/SimpleMuteMac/Sync/BrowserSyncAdapter.swift", web),
         ("Sources/SimpleMuteMac/Sync/NativeHostInstaller.swift", web),
         ("Tests/E2E/meet/meet.e2e.js", ["meet"]), ("Tests/E2E/meet/fixture/meet.html", ["meet"]),
         ("Tests/E2E/meet/scaler.e2e.js", ["scaler"]), ("Tests/E2E/meet/fixture/scaler.html", ["scaler"]),
@@ -46,15 +51,12 @@ enum Affected {
         ("Sources/SimpleMuteCore/TeamsSync.swift", pressed),
         ("Sources/SimpleMuteMac/Sync/MuteControlAdapter.swift", pressed),
         ("Sources/SimpleMuteMac/Sync/AXApp.swift", pressed), ("Tests/E2E/Runner/AXApp.swift", pressed),
-        ("Sources/SimpleMuteCore/SyncCoordinator.swift", web + pressed),
-        ("Sources/SimpleMuteMac/Sync/SyncController.swift", web + pressed),
-        ("Sources/SimpleMuteMac/Sync/MeetingSyncAdapter.swift", web + pressed),
     ]
 
     /// The scenarios for one file; nil for every one of them.
     static func scenarios(for file: String) -> [String]? {
         if file.hasSuffix(".md") { return [] }
-        return rules.first { file.hasPrefix($0.path) }?.scenarios
+        return rules.first { $0.path.hasSuffix("/") ? file.hasPrefix($0.path) : file == $0.path }?.scenarios
     }
 
     /// Reads file names from standard input, says why on standard error, and prints the

@@ -37,6 +37,7 @@ if let i = args.firstIndex(of: "--app"), i + 1 < args.count { AppProcess.bundle 
 let unknown = names.filter { n in !Scenarios.all.contains { $0.name == n } }
 guard unknown.isEmpty else { print("unknown scenario(s): \(unknown.joined(separator: ", ")); see --list"); exit(2) }
 var chosen = names.isEmpty ? Scenarios.all : Scenarios.all.filter { names.contains($0.name) }
+let selected = chosen.map(\.name)
 // Both need a Teams meeting: the race runs in the one `teams` starts.
 let shareTeams = chosen.contains { $0.name == "teams" } && chosen.contains { $0.name == "teams-race" }
 if shareTeams { chosen.removeAll { $0.name == "teams-race" } }
@@ -45,15 +46,35 @@ setvbuf(stdout, nil, _IOLBF, 0)
 var report = ["SimpleMuteMac e2e \(ISO8601DateFormatter().string(from: Date()))\(quick ? " (quick)" : "")"]
 func say(_ line: String) { print(line); report.append(line) }
 
+/// Keeps dist/e2e/failed.txt, for `./e2e.sh --failed`: what failed or was never reached goes
+/// on it, and comes off only by passing. A skip leaves it as it was.
+func saveFailed(adding: Set<String>, passed: Set<String>) {
+    let file = URL(fileURLWithPath: "dist/e2e/failed.txt")
+    let earlier = Set(((try? String(contentsOf: file, encoding: .utf8)) ?? "").split(separator: "\n").map(String.init))
+    let names = Scenarios.all.map(\.name).filter(earlier.subtracting(passed).union(adding).contains)
+    try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+    try? names.map { $0 + "\n" }.joined().write(to: file, atomically: true, encoding: .utf8)
+}
+
 do {
     if AppProcess.running() == nil { _ = try AppProcess.launch() }
 } catch {
+    saveFailed(adding: Set(selected), passed: [])
     print("✖ \(error)"); exit(2)
 }
 let originalInput = InputDevice.defaultInput
-var passed = 0, failed = 0, skipped = 0, knownIssues = 0, ran = 0
-/// Failed or never reached, for `./e2e.sh --failed`.
-var toRerun = Set<String>(), done = Set<String>()
+var passed = 0, failed = 0, skipped = 0, knownIssues = 0
+/// Reached, whatever came of it; and of those, what `./e2e.sh --failed` is to run or forget.
+var reached = Set<String>(), toRerun = Set<String>(), toForget = Set<String>()
+func count(_ name: String, _ status: String) {
+    reached.insert(name)
+    switch status {
+    case "✖": failed += 1; toRerun.insert(name)
+    case "–": skipped += 1
+    case "!": knownIssues += 1; toForget.insert(name)
+    default: passed += 1; toForget.insert(name)
+    }
+}
 /// Inputs some process is recording from now; nil when they cannot be read.
 func busyInputs() -> Set<String>? { InputDevice.recording() }
 
@@ -111,39 +132,44 @@ for scenario in chosen {
     // A failure, even one recorded before a skip, outranks everything; then a skip, then a
     // known issue that still reproduces.
     let status: String
-    if !context.failures.isEmpty { status = "✖"; failed += 1 }
-    else if skippedBecause != nil { status = "–"; skipped += 1 }
-    else if known?.reproduced == true { status = "!"; knownIssues += 1 }
-    else { status = "✔"; passed += 1 }
-    ran += 1
+    if !context.failures.isEmpty { status = "✖" }
+    else if skippedBecause != nil { status = "–" }
+    else if known?.reproduced == true { status = "!" }
+    else { status = "✔" }
+    count(scenario.name, status)
     if !context.latencies.isEmpty {
         context.note("sound stopped " + context.latencies.map { String(format: "%.0f", $0 * 1000) }.joined(separator: ", ") + " ms after each mute")
     }
     say(String(format: "%@ %@ (%.1f s) — %@", status, scenario.name, Date().timeIntervalSince(started), scenario.summary))
     for note in context.notes { say("    · \(note)") }
     for failure in context.failures { say("    ✖ \(failure)") }
-    done.insert(scenario.name)
-    if status == "✖" { toRerun.insert(scenario.name) }
+    var raceStatus: String?
     if context.sharesMeeting {
         let race = Scenarios.all.first { $0.name == "teams-race" }!
         let part = context.part
-        let mark: String, note: String?
-        if let error = part?.error { mark = "✖"; note = error; failed += 1 }
+        let mark: String
+        var notes = part?.notes ?? []
+        if part?.failures.isEmpty == false { mark = "✖" }
         else if let issue = part?.issue {
             mark = issue.reproduced ? "!" : "✔"
-            note = (issue.reproduced ? "known issue, still there: " : "no longer reproduces: ") + issue.what
-            if issue.reproduced { knownIssues += 1 } else { passed += 1 }
-        } else { mark = "–"; note = "skipped: " + (part?.skip?.reason ?? "teams did not get that far in the meeting they share"); skipped += 1 }
+            notes.append((issue.reproduced ? "known issue, still there: " : "no longer reproduces: ") + issue.what)
+        } else {
+            mark = "–"
+            notes.append("skipped: " + (part?.skip?.reason ?? "teams did not get that far in the meeting they share"))
+            // Teams failed first, so this is still owed.
+            if part == nil, status == "✖" { toRerun.insert(race.name) }
+        }
+        raceStatus = mark
+        count(race.name, mark)
         say(String(format: "%@ %@ (%.1f s, in the same meeting) — %@", mark, race.name, part?.seconds ?? 0, race.summary))
-        if let note { say("    · \(note)") }
-        done.insert(race.name)
-        if mark == "✖" { toRerun.insert(race.name) }
+        for note in notes { say("    · \(note)") }
+        for failure in part?.failures ?? [] { say("    ✖ \(failure)") }
     }
-    if status == "✖" {
+    if status == "✖" || raceStatus == "✖" {
         for line in AppProcess.logSince(mark).suffix(25) { report.append("      | \(line)") }
     }
     if let stoppedBy {
-        let rest = chosen.drop { $0.name != scenario.name }.dropFirst().map(\.name)
+        let rest = selected.filter { !reached.contains($0) }
         toRerun.formUnion(rest)
         if !rest.isEmpty { say("stopped: \(stoppedBy); not run: \(rest.joined(separator: ", "))") }
         break
@@ -151,17 +177,13 @@ for scenario in chosen {
 }
 if let originalInput, InputDevice.defaultInput?.uid != originalInput.uid { _ = InputDevice.setDefaultInput(originalInput) }
 say("\(passed) passed, \(failed) failed, \(skipped) skipped"
-    + (ran < chosen.count ? ", \(chosen.count - ran) not run" : "")
+    + (reached.count < selected.count ? ", \(selected.count - reached.count) not run" : "")
     + (knownIssues > 0 ? ", \(knownIssues) known issue(s)" : ""))
 
 if !keepApp, let state = AppProcess.running() { _ = AppProcess.signal(state.pid, SIGTERM) }
 let out = URL(fileURLWithPath: "dist/e2e/report.txt")
 try? FileManager.default.createDirectory(at: out.deletingLastPathComponent(), withIntermediateDirectories: true)
 try? (report.joined(separator: "\n") + "\n").write(to: out, atomically: true, encoding: .utf8)
-// What an earlier run left failing stays listed until it has been run again.
-let failedList = URL(fileURLWithPath: "dist/e2e/failed.txt")
-let earlier = Set(((try? String(contentsOf: failedList, encoding: .utf8)) ?? "").split(separator: "\n").map(String.init))
-let stillFailing = Scenarios.all.map(\.name).filter(earlier.subtracting(done).union(toRerun).contains)
-try? stillFailing.map { $0 + "\n" }.joined().write(to: failedList, atomically: true, encoding: .utf8)
+saveFailed(adding: toRerun, passed: toForget)
 print("report: \(out.path)")
 exit(failed == 0 ? 0 : 1)

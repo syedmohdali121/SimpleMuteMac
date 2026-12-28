@@ -20,10 +20,18 @@ args=()
 for arg in "$@"; do
     case "$arg" in
         --force) force=1 ;;
-        --changed|--failed) only="$arg" ;;
+        --changed|--failed)
+            [[ -z "$only" || "$only" == "$arg" ]] || { echo "Use --changed or --failed, not both."; exit 2; }
+            only="$arg" ;;
         *) args+=("$arg") ;;
     esac
 done
+
+if [[ -n "$only" ]]; then
+    for arg in ${args[@]+"${args[@]}"}; do
+        [[ "$arg" == --* ]] || { echo "$only picks the scenarios itself: leave out \"$arg\", or run it on its own."; exit 2; }
+    done
+fi
 
 swift build -q -c release --product SimpleMuteE2E || exit 2
 RUNNER="$(swift build -c release --show-bin-path)/SimpleMuteE2E"

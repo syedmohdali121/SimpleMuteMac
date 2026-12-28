@@ -31,14 +31,23 @@ final class Context {
     /// Another scenario that was chosen too and needs the same meeting: run in it, rather
     /// than starting a second one.
     var sharesMeeting = false
-    struct Part { let name: String; let seconds: TimeInterval; let issue: KnownIssue?; let skip: Skip?; let error: String? }
+    struct Part {
+        let seconds: TimeInterval
+        let failures: [String], notes: [String]
+        let issue: KnownIssue?, skip: Skip?
+    }
     private(set) var part: Part?
 
-    func part(_ name: String, _ run: () throws -> Void) {
-        let started = Date()
-        var issue: KnownIssue?, skip: Skip?, error: String?
-        do { try run() } catch let known as KnownIssue { issue = known } catch let why as Skip { skip = why } catch let other { error = "\(other)" }
-        part = Part(name: name, seconds: Date().timeIntervalSince(started), issue: issue, skip: skip, error: error)
+    /// What `run` records is its own, not this scenario's.
+    func part(_ run: () throws -> Void) {
+        let started = Date(), failuresBefore = failures.count, notesBefore = notes.count
+        var issue: KnownIssue?, skip: Skip?
+        do { try run() } catch let known as KnownIssue { issue = known } catch let why as Skip { skip = why }
+        catch { expect(false, "\(error)") }
+        part = Part(seconds: Date().timeIntervalSince(started), failures: Array(failures[failuresBefore...]),
+                    notes: Array(notes[notesBefore...]), issue: issue, skip: skip)
+        failures.removeSubrange(failuresBefore...)
+        notes.removeSubrange(notesBefore...)
     }
 
     var state: Hook.State { get throws { try Hook.state() } }
@@ -536,7 +545,7 @@ enum Scenarios {
             try inMeeting(c, "Teams", muted: muted, press: press)
             guard c.sharesMeeting, c.failures.isEmpty else { return }
             settle(c)
-            c.part("teams-race") { try race(c, muted: muted, press: press) }
+            c.part { try race(c, muted: muted, press: press) }
         }
     }
 
