@@ -14,6 +14,7 @@ final class TeamsControl: MuteControl {
     let logName = "teams"
     let settle = TeamsSync.settle
     let backgroundSettle = TeamsSync.backgroundSettle
+    let followsDevice = true
 
     let process = AXApp(bundleIDs: ["com.microsoft.teams2", "com.microsoft.teams"]) { element in
         // Chromium-backed views only build a full AX tree once a client asks, and

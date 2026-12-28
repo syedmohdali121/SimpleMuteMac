@@ -22,6 +22,7 @@ final class ZoomControl: MuteControl {
     /// Half a second past the measured one, front or back.
     let settle: TimeInterval = 1.5
     let backgroundSettle: TimeInterval = 1.5
+    let followsDevice = false
 
     let process = AXApp(bundleIDs: ["us.zoom.xos"]) { element in
         AXUIElementSetMessagingTimeout(element, 0.25)

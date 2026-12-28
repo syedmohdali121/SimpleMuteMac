@@ -47,7 +47,8 @@ final class SyncController {
     var holding: () -> Bool = { false }
 
     /// Move the microphone to follow a meeting app. The app is already there.
-    var onFollow: ((_ muted: Bool, _ reason: String) -> Void)?
+    /// `answersUser`: it takes back an unmute the user just made, so it is never silent.
+    var onFollow: ((_ muted: Bool, _ reason: String, _ answersUser: Bool) -> Void)?
     /// The apps and the microphone all say live: open the device the call is using.
     var onOpenSilenced: (() -> Void)?
     /// The mute was kept against something opening the microphone: say so.
@@ -62,8 +63,8 @@ final class SyncController {
         self.enabled = enabled
         for adapter in adapters {
             let app = adapter.app
-            adapter.onChange = { [weak self] muted, serial, call, first in
-                self?.changed(app, muted: muted, serial: serial, call: call, first: first)
+            adapter.onChange = { [weak self] muted, serial, call, kind in
+                self?.changed(app, muted: muted, serial: serial, call: call, kind: kind)
             }
             adapter.onGaveUp = { [weak self] target in self?.onGaveUp?(app, target) }
             adapter.onSeen = { [weak self] muted, call, serial in
@@ -143,13 +144,15 @@ final class SyncController {
         let synced = coordinator.synced
         for adapter in active {
             let told = synced.map { $0 == adapter.app } ?? adapter.isRunning
-            if told { adapter.setMuted(muted, serial: serial) } else { adapter.adopt(serial: serial) }
+            if told { adapter.setMuted(muted, serial: serial, held: command.keyIsDown) } else { adapter.adopt(serial: serial) }
         }
     }
 
-    /// A press turned out to be a tap: recorded, nothing new is sent.
+    /// A press turned out to be a tap: recorded, nothing new is sent. A mute made in the app
+    /// while the key was down is followed.
     func settled(_ command: UserCommand) {
-        coordinator.settled(command)
+        for adapter in active { adapter.keyReleased(serial: coordinator.serial) }
+        carryOut(coordinator.settled(command, micMuted: micMuted()), answersUser: true)
     }
 
     /// The keys are up, a tap or a hold settled: an app kept in step again meanwhile is
@@ -237,14 +240,14 @@ final class SyncController {
 
     // MARK: - Decisions
 
-    private func changed(_ app: MeetingApp, muted: Bool, serial: Int, call: Int, first: Bool) {
+    private func changed(_ app: MeetingApp, muted: Bool, serial: Int, call: Int, kind: MeetingChange) {
         guard enabled.contains(app) else { return }
         let before = coordinator.inMeeting
-        let decision = coordinator.changed(app, muted: muted, first: first, serial: serial, call: call,
+        let decision = coordinator.changed(app, muted: muted, first: kind == .first, serial: serial, call: call,
                                            micMuted: micMuted(), holding: holding())
         if before != coordinator.inMeeting { onStatusChange?() }
         handOver(from: before)
-        carryOut(decision)
+        carryOut(decision, answersUser: kind == .afterOurUnmute)
     }
 
     /// The app kept in step changed hands. One that another app joined after is no longer
@@ -274,18 +277,18 @@ final class SyncController {
         Log.write("sync: matching \(app.displayName) to the microphone (\(muted ? "muted" : "live"))")
         let serial = coordinator.command(.meetingSync(app))
         for adapter in active {
-            if adapter.app == app { adapter.setMuted(muted, serial: serial) } else { adapter.adopt(serial: serial) }
+            if adapter.app == app { adapter.setMuted(muted, serial: serial, held: false) } else { adapter.adopt(serial: serial) }
         }
     }
 
-    private func carryOut(_ decision: SyncCoordinator.Decision) {
+    private func carryOut(_ decision: SyncCoordinator.Decision, answersUser: Bool = false) {
         switch decision {
         case .nothing:
             break
         case .ignore(let reason):
             Timing.note(reason)
         case .follow(let muted, let reason, let from):
-            onFollow?(muted, reason)
+            onFollow?(muted, reason, answersUser)
             inStep(muted, with: from)
         case .inStep(let muted, let reason, let from):
             Timing.note("\(reason), the microphone is already there")
@@ -294,7 +297,7 @@ final class SyncController {
             Timing.note(reason)
             // Under the current number: telling one app is no reason to make the others'
             // readings stale, a first reading of their own included.
-            adapters[app]?.setMuted(muted, serial: coordinator.serial)
+            adapters[app]?.setMuted(muted, serial: coordinator.serial, held: false)
         case .openSilenced:
             onOpenSilenced?()
         case .noticeMuteKept:
@@ -304,7 +307,7 @@ final class SyncController {
             coordinator.refused(apps)
             onNoticeMuteKept?()
             for app in apps where enabled.contains(app) {
-                adapters[app]?.setMuted(true, serial: coordinator.serial)
+                adapters[app]?.setMuted(true, serial: coordinator.serial, held: false)
             }
         }
         onStatusChange?()

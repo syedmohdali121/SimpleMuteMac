@@ -71,6 +71,14 @@ public enum UserCommand: Equatable, Sendable {
         }
     }
 
+    /// Made by a key that is still down.
+    public var keyIsDown: Bool {
+        switch self {
+        case .pressed, .holdBegan: return true
+        case .tap, .holdEnded, .meetingSync: return false
+        }
+    }
+
     public var label: String {
         switch self {
         case .tap(let source): return "tap from \(source.rawValue)"
@@ -155,6 +163,9 @@ public struct SyncCoordinator {
     public private(set) var lastCommand: UserCommand?
     /// An app kept in step again while a key was down, to be matched once it is up.
     public private(set) var awaitingMatch: MeetingApp?
+    /// An app muted inside while a key was down, not followed then. If the key turns out to
+    /// have been a tap, it is.
+    private var mutedWhileHeld: MeetingApp?
 
     public init() {}
 
@@ -182,6 +193,7 @@ public struct SyncCoordinator {
         seen = [:]
         mutedAt = [:]
         awaitingMatch = nil
+        mutedWhileHeld = nil
     }
 
     /// Numbers a command, which makes any reading taken before it stale. `target` is
@@ -190,6 +202,10 @@ public struct SyncCoordinator {
     public mutating func command(_ command: UserCommand, target: Bool? = nil) -> Int {
         serial += 1
         lastCommand = command
+        mutedWhileHeld = nil
+        // The app kept in step is told this one, so it need not be matched again after: asked
+        // twice, the second could press over a mute made in it since the first.
+        if target != nil, awaitingMatch == synced { awaitingMatch = nil }
         if target == true {
             for (app, muted) in seen where muted { mutedAt[app] = serial }
         }
@@ -197,9 +213,15 @@ public struct SyncCoordinator {
     }
 
     /// A press turned out to be a tap, which stands as it was applied: recorded for what
-    /// it was, without telling the meeting apps anything new.
-    public mutating func settled(_ command: UserCommand) {
+    /// it was, without telling the meeting apps anything new. A mute made in the app kept
+    /// in step while the key was down is followed now.
+    @discardableResult
+    public mutating func settled(_ command: UserCommand, micMuted: Bool = true) -> Decision {
         lastCommand = command
+        guard let app = mutedWhileHeld else { return .nothing }
+        mutedWhileHeld = nil
+        guard inCall, !micMuted, synced == app, seen[app] == true else { return .nothing }
+        return .follow(muted: true, reason: "\(app.displayName) was muted while the key was down", from: app)
     }
 
     /// An adapter read its app during call `call`, under command `serial`: `muted` is
@@ -280,7 +302,10 @@ public struct SyncCoordinator {
             return .ignore("\(name) changed, but \(synced.displayName) joined a meeting more recently "
                            + "and is the one kept in step")
         }
-        guard !holding else { return .ignore("\(name) changed while a key is held, not followed") }
+        guard !holding else {
+            mutedWhileHeld = muted ? app : nil
+            return .ignore("\(name) changed while a key is held, not followed")
+        }
         let state = muted ? "muted" : "live"
         let reason = first ? "call started with \(name) \(state)" : "\(name) went \(state) inside \(name)"
 

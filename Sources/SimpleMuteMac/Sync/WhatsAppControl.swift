@@ -19,6 +19,7 @@ final class WhatsAppControl: MuteControl {
     /// Half a second past the slowest checkmark seen (876 ms), front or back.
     let settle: TimeInterval = 1.5
     let backgroundSettle: TimeInterval = 1.5
+    let followsDevice = false
 
     let process = AXApp(bundleIDs: ["net.whatsapp.WhatsApp"]) { element in
         AXUIElementSetMessagingTimeout(element, 0.25)

@@ -12,7 +12,10 @@ import Foundation
 /// reading comes through here to be told apart:
 ///
 ///   - one that differs from what the user last asked for is a press that has not
-///     landed yet, and the button is pressed again, `maxPresses` times at most;
+///     landed yet, and the button is pressed again, `maxPresses` times at most. Not so
+///     when that would make the user heard: muted after one press towards live may just
+///     as well be a mute the user made in Teams meanwhile, and pressing again put both
+///     Teams and the microphone back to live over it. That is believed, and followed;
 ///   - one that differs from the reading before it, with nothing asked, is Teams moving
 ///     on its own, and the app follows it;
 ///   - the first reading of a call is Teams deciding how the call starts, and the app
@@ -48,7 +51,25 @@ public struct TeamsSync {
         /// How long Teams is given to follow the microphone by itself, when it does that.
         /// Behind another app it shows that as late as it shows a press.
         public let settle: TimeInterval
+        /// The key that asked is still down, talking: letting go mutes again, so this is
+        /// pressed again like a mute would be.
+        public internal(set) var held: Bool
         public internal(set) var presses = 0
+        /// A press reached the button, or may have: what it shows since may be the user's
+        /// doing. One made for the command before counts too, when it asked for the same.
+        var mayHaveLanded = false
+        /// What Teams shows is where it is, not a label yet to catch up with the command
+        /// before: nothing was outstanding when this was asked, or it has moved since.
+        var labelIsCurrent = false
+    }
+
+    /// What became of a press.
+    public enum Outcome: Sendable {
+        case landed
+        /// Nothing was pressed.
+        case failed
+        /// The app did not answer in time, which says nothing about whether it was pressed.
+        case unknown
     }
 
     public enum Step: Equatable {
@@ -58,12 +79,15 @@ public struct TeamsSync {
         case press
         /// Teams shows what was asked. `pressed` is false when it already did.
         case settled(pressed: Bool)
-        /// Pressed `maxPresses` times and Teams still disagrees — an organiser's hard
-        /// mute does exactly that. The request is dropped, and the user has to be told,
-        /// because the microphone and Teams now say different things.
+        /// Pressed `maxPresses` times and Teams still disagrees. The request is dropped,
+        /// and the user has to be told, because the microphone and Teams now say
+        /// different things.
         case gaveUp(target: Bool)
         /// Teams moved without being asked, or this is the first look at it this call.
         case changed(muted: Bool, first: Bool)
+        /// Pressed towards live, and muted when checked: muted by the user since, or the
+        /// press was lost. Taken for the first. The request is dropped.
+        case mutedSince
     }
 
     /// The label flips about 100 ms after a press. Read sooner, it still reports the
@@ -109,8 +133,16 @@ public struct TeamsSync {
     /// What the last press, if it reached the button, is moving Teams to.
     private var lastTarget: Bool?
 
+    /// Whether this app can match the device's mute by itself before our press arrives, which
+    /// then undoes it. Only seen in Teams. Zoom goes live after the device is unmuted, but
+    /// not ahead of a press, and WhatsApp does not react; taken for this, they would be
+    /// waited for in vain before each press.
+    private let canFollowDevice: Bool
+
     public init(settle: TimeInterval = TeamsSync.settle,
-                backgroundSettle: TimeInterval = TeamsSync.backgroundSettle) {
+                backgroundSettle: TimeInterval = TeamsSync.backgroundSettle,
+                canFollowDevice: Bool = true) {
+        self.canFollowDevice = canFollowDevice
         settleTime = settle
         backgroundSettleTime = backgroundSettle
         lastSettle = settle
@@ -171,11 +203,23 @@ public struct TeamsSync {
 
     /// The user asked for `target` — the shortcut, the menu, either edge of a hold.
     /// Replaces whatever was asked before, landed or not. `inBackground` is whether
-    /// Teams is behind another app as it is asked.
+    /// Teams is behind another app as it is asked, and `held` whether the key that asked
+    /// is one that talks while it is down.
     public mutating func ask(_ target: Bool, serial: Int, at now: TimeInterval,
-                             inBackground: Bool = false) {
-        request = Request(target: target, serial: serial, made: now,
-                          settle: inBackground ? backgroundSettleTime : settleTime)
+                             inBackground: Bool = false, held: Bool = false) {
+        var asked = Request(target: target, serial: serial, made: now,
+                            settle: inBackground ? backgroundSettleTime : settleTime, held: held)
+        // The same asked again before the first was settled: the press already made for that
+        // is this one's too, and must not be made again over a mute.
+        if let request, request.target == target { asked.mayHaveLanded = request.mayHaveLanded }
+        // With nothing asked and no press settling, the label is what Teams shows.
+        asked.labelIsCurrent = seen != nil && request == nil && (lastPress.map { now >= $0 + lastSettle } ?? true)
+        request = asked
+    }
+
+    /// The key that asked came up again as a tap: the request stands, as any other would.
+    public mutating func keyReleased(serial: Int) {
+        if request?.serial == serial { request?.held = false }
     }
 
     /// What our last press is moving Teams to, while its label has not had time to show
@@ -215,9 +259,27 @@ public struct TeamsSync {
         return max(0, until - now)
     }
 
+    /// Nothing pressed yet, and Teams is being given time to follow the microphone by itself.
+    /// The button can be read meanwhile, and is worth reading: Teams seen to have followed is
+    /// done, and a mute the user makes in it right after is then seen for what it is.
+    public func isLeftToFollow(at now: TimeInterval) -> Bool {
+        guard let request, request.presses == 0, followsDevice(toward: request.target) else { return false }
+        return lastPress.map { now >= $0 + lastSettle } ?? true
+    }
+
     /// One reading of the button, true when it says Teams is muted.
     public mutating func read(_ teamsMuted: Bool, at now: TimeInterval) -> Step {
-        guard wait(at: now) == 0 else { return .nothing }
+        guard wait(at: now) == 0 else {
+            guard let request, isLeftToFollow(at: now) else { return .nothing }
+            if teamsMuted != request.target {
+                self.request?.labelIsCurrent = true
+                return .nothing
+            }
+            guard request.labelIsCurrent else { return .nothing }
+            seen = teamsMuted
+            self.request = nil
+            return .settled(pressed: false)
+        }
         if let request {
             if reversesPress(at: now) { return .press }
             if teamsMuted == request.target {
@@ -225,17 +287,28 @@ public struct TeamsSync {
                 self.request = nil
                 return .settled(pressed: request.presses > 0)
             }
+            // A first press read back undone: Teams had already followed the device, and
+            // the press took it back. Taken to hold the other way too, until that way
+            // shows otherwise. Towards live it may be the user's mute instead, and is learned
+            // all the same: with such a microphone every unmute would be undone otherwise,
+            // and one wrongly learned costs a single wait.
+            if canFollowDevice, request.presses == 1, lastTarget == request.target {
+                follows[request.target] = true
+                if follows[!request.target] == nil { follows[!request.target] = true }
+            }
+            // Pressed towards live, and muted: either the press was lost or the user has
+            // muted Teams since, and nothing here tells them apart. Pressing again would
+            // undo the second, with the microphone open; taking the first for it only costs
+            // another press of the shortcut.
+            if !request.target, request.mayHaveLanded, !request.held {
+                seen = teamsMuted
+                self.request = nil
+                return .mutedSince
+            }
             guard request.presses < Self.maxPresses else {
                 seen = teamsMuted
                 self.request = nil
                 return .gaveUp(target: request.target)
-            }
-            // A first press read back undone: Teams had already followed the device, and
-            // the press took it back. Taken to hold the other way too, until that way
-            // shows otherwise.
-            if request.presses == 1 {
-                follows[request.target] = true
-                if follows[!request.target] == nil { follows[!request.target] = true }
             }
             // Waited for and still not there: in this direction it did not follow this
             // time, so the next request this way is pressed straight away again. The
@@ -251,15 +324,16 @@ public struct TeamsSync {
     }
 
     /// The button was pressed. A press that failed counts the same, so a button that
-    /// keeps refusing is not retried forever — but it moved nothing, so `landed` false
-    /// leaves no state to build on. `inBackground` is whether Teams was behind another
-    /// app at the press, and so how long the press is given to show.
+    /// keeps refusing is not retried forever — but it moved nothing, so unless it landed
+    /// for certain it leaves no state to build on. `inBackground` is whether Teams was
+    /// behind another app at the press, and so how long the press is given to show.
     public mutating func pressed(at now: TimeInterval, inBackground: Bool = false,
-                                 landed: Bool = true) {
+                                 outcome: Outcome = .landed) {
         lastPress = now
         lastSettle = inBackground ? backgroundSettleTime : settleTime
-        lastTarget = landed ? request?.target : nil
+        lastTarget = outcome == .landed ? request?.target : nil
         request?.presses += 1
+        if outcome != .failed { request?.mayHaveLanded = true }
     }
 
     /// How old the last scan that found nothing must be before another is worth it.

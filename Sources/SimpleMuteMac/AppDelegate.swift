@@ -157,7 +157,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         audio.onMuteChange = { [weak self] in self?.render() }
         sync.micMuted = { [weak self] in self?.audio.isMuted ?? false }
         sync.holding = { [weak self] in self?.hold.isHolding ?? false }
-        sync.onFollow = { [weak self] muted, reason in self?.follow(muted, reason) }
+        sync.onFollow = { [weak self] muted, reason, answersUser in self?.follow(muted, reason, answersUser: answersUser) }
         sync.onOpenSilenced = { [weak self] in self?.openSilenced() }
         sync.onNoticeMuteKept = { [weak self] in self?.noticeMuteKept() }
         sync.onGaveUp = { [weak self] app, target in self?.meetingAppWouldNotFollow(app, target) }
@@ -625,16 +625,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Whether to follow at all — not a stale reading, not after the call, not under a
     /// held key, not an unmute while another meeting app is in a meeting — is the
     /// `SyncCoordinator`'s to decide; this only carries it out.
-    private func follow(_ teamsMuted: Bool, _ reason: String) {
+    private func follow(_ teamsMuted: Bool, _ reason: String, answersUser: Bool) {
         Timing.note("\(reason), following it")
         // The first seconds of a call are Teams deciding how it starts, followed quietly
         // as they always were. After that it is someone acting inside Teams, and the
-        // microphone moving sounds the way the shortcut would make it sound.
-        let audible = ProcessInfo.processInfo.systemUptime - callBegan > 3
+        // microphone moving sounds the way the shortcut would make it sound. Nor quietly
+        // when it takes back an unmute they just heard: they would talk to nobody.
+        let audible = answersUser || ProcessInfo.processInfo.systemUptime - callBegan > 3
         if audible && !teamsMuted { feedback.play(.unmute) }
         // Teams is already where it says it is, so it is not told anything back.
-        audio.setMuted(teamsMuted)
-        if audible && teamsMuted { feedback.play(.mute) }
+        let applied = audio.setMuted(teamsMuted)
+        if teamsMuted && !applied { feedback.play(.error) } else if audible && teamsMuted { feedback.play(.mute) }
         render()
         audio.logSnapshot("after following the meeting app", after: 0.5)
     }
