@@ -51,6 +51,8 @@ enum Affected {
         ("Sources/SimpleMuteCore/TeamsSync.swift", pressed),
         ("Sources/SimpleMuteMac/Sync/MuteControlAdapter.swift", pressed),
         ("Sources/SimpleMuteMac/Sync/AXApp.swift", pressed), ("Tests/E2E/Runner/AXApp.swift", pressed),
+        ("Tests/E2E/StandIn/", pressed), ("Tests/E2E/Runner/StandIn.swift", pressed),
+        ("Sources/SimpleMuteMac/E2E/StandIns.swift", pressed),
     ]
 
     /// The scenarios for one file; nil for every one of them.
@@ -62,7 +64,7 @@ enum Affected {
     /// Reads file names from standard input, says why on standard error, and prints the
     /// scenarios to run: `all`, their names, or nothing.
     static func report() {
-        var chosen = Set<String>(), everything = false, app = false
+        var chosen = Set<String>(), everything = false, app = false, finders = false
         while let file = readLine() {
             if file.isEmpty { continue }
             let found = scenarios(for: file)
@@ -70,7 +72,10 @@ enum Affected {
             FileHandle.standardError.write(Data("  \(file): \(what)\n".utf8))
             if let found { chosen.formUnion(found) } else { everything = true }
             if file.hasPrefix("Sources/") { app = true }
+            if file.hasSuffix("/ZoomControl.swift") || file.hasSuffix("/TeamsControl.swift") { finders = true }
         }
+        // The stand-ins have the control these look for, whatever the real apps have by now.
+        if finders { FileHandle.standardError.write(Data("  How the real app's control is found changed: that takes --real as well.\n".utf8)) }
         // Any change to the app at least has to start and mute.
         if app { chosen.insert("toggle") }
         print(everything ? "all" : Scenarios.all.map(\.name).filter(chosen.contains).joined(separator: " "))

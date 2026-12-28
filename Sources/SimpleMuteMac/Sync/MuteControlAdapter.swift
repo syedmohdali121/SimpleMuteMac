@@ -152,7 +152,9 @@ final class MuteControlAdapter: MeetingSyncAdapter {
         checkingAsked = now
         queue.async { [weak self] in
             guard let self else { return }
-            let checking = self.sync.request != nil || self.sync.wait(at: self.now) > 0
+            // A request with no control to press waits for a meeting, and is not being checked.
+            let present = self.reported.map { $0 != nil } ?? false
+            let checking = (self.sync.request != nil && present) || self.sync.wait(at: self.now) > 0
                 || self.sync.isHolding(at: self.now)
             DispatchQueue.main.async {
                 self.lastChecking = checking

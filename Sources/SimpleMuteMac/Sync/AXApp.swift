@@ -70,13 +70,19 @@ final class AXApp {
 
     /// Whether the app is the one in front.
     var isFrontmost: Bool {
-        bundleIDs.contains(NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "")
+        #if E2E
+        if let standIn = StandIns.replacing(bundleIDs) { return standIn.isFront }
+        #endif
+        return bundleIDs.contains(NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "")
     }
 
     /// The first bundle identifier with a running process, in preference order. Each
     /// lookup is read once: a lazy chain looked the winner up twice, and an app quitting
     /// in between left the second lookup empty and the subscript out of range.
     private var running: NSRunningApplication? {
+        #if E2E
+        let bundleIDs = StandIns.replacing(self.bundleIDs)?.ids ?? self.bundleIDs
+        #endif
         for id in bundleIDs {
             if let app = NSRunningApplication.runningApplications(withBundleIdentifier: id).first {
                 return app

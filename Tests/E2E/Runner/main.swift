@@ -1,10 +1,11 @@
 import Foundation
 
-// SimpleMuteE2E [--quick] [--keep-app] [--list] [scenario ...]
+// SimpleMuteE2E [--quick] [--real] [--keep-app] [--list] [scenario ...]
 // Drives a running (or freshly launched) --e2e build of SimpleMuteMac and checks what it
 // does from outside: the device's mute, the audio that arrives, the app's own state.
 let args = Array(CommandLine.arguments.dropFirst())
 let quick = args.contains("--quick")
+let real = args.contains("--real")
 let keepApp = args.contains("--keep-app")
 // Scenario names: every word that is not an option, nor the path given to --app.
 let names = args.enumerated().filter { index, arg in
@@ -43,13 +44,14 @@ let shareTeams = chosen.contains { $0.name == "teams" } && chosen.contains { $0.
 if shareTeams { chosen.removeAll { $0.name == "teams-race" } }
 
 setvbuf(stdout, nil, _IOLBF, 0)
-var report = ["SimpleMuteMac e2e \(ISO8601DateFormatter().string(from: Date()))\(quick ? " (quick)" : "")"]
+var report = ["SimpleMuteMac e2e \(ISO8601DateFormatter().string(from: Date()))\(quick ? " (quick)" : "")\(real ? " (real Teams and Zoom)" : "")"]
 func say(_ line: String) { print(line); report.append(line) }
 
-/// Keeps dist/e2e/failed.txt, for `./e2e.sh --failed`: what failed or was never reached goes
+/// Keeps dist/e2e/failed.txt (failed-real.txt with --real, which a pass against a stand-in must
+/// not clear), for `./e2e.sh --failed`: what failed or was never reached goes
 /// on it, and comes off only by passing. A skip leaves it as it was.
 func saveFailed(adding: Set<String>, passed: Set<String>) {
-    let file = URL(fileURLWithPath: "dist/e2e/failed.txt")
+    let file = URL(fileURLWithPath: real ? "dist/e2e/failed-real.txt" : "dist/e2e/failed.txt")
     let earlier = Set(((try? String(contentsOf: file, encoding: .utf8)) ?? "").split(separator: "\n").map(String.init))
     let names = Scenarios.all.map(\.name).filter(earlier.subtracting(passed).union(adding).contains)
     try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
@@ -91,8 +93,8 @@ func leftInUse(since before: Set<String>) -> Set<String>? {
 }
 
 var stoppedBy: String?
-for scenario in chosen {
-    let context = Context(quick: quick)
+for (index, scenario) in chosen.enumerated() {
+    let context = Context(quick: quick, real: real)
     context.sharesMeeting = shareTeams && scenario.name == "teams"
     context.reset()
     // What was already in use is not this scenario's doing.
@@ -114,6 +116,7 @@ for scenario in chosen {
         context.expect(false, "\(error)")
     }
     context.reset()
+    if !chosen[(index + 1)...].contains(where: { Affected.pressed.contains($0.name) }) { AXApp.quitAll(context) }
     // A scenario that leaves a microphone open (a meeting app still in its meeting) fails
     // here, and the run stops: every scenario after it would fail for the same reason.
     if let before = busyBefore {
