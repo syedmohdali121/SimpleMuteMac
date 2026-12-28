@@ -3,13 +3,14 @@ import Combine
 import SwiftUI
 import SimpleMuteCore
 
-/// Owns the Settings and welcome windows, and the app's Dock presence while either is
-/// open. One of them at a time: opening one closes the other, so two shortcut
-/// recorders can never run together.
+/// Owns the Settings, welcome and What's New windows, and the app's Dock presence while any
+/// is open. Settings and the welcome one at a time: opening one closes the other, so two
+/// shortcut recorders can never run together. What's New has none, so it can sit over Settings.
 final class WindowCoordinator: NSObject, NSWindowDelegate {
     let model: SettingsModel
     private var settingsWindow: NSWindow?
     private var welcomeWindow: NSWindow?
+    private var whatsNewWindow: NSWindow?
     private var paneObserver: AnyCancellable?
 
     init(actions: SettingsModel.Actions) {
@@ -18,6 +19,7 @@ final class WindowCoordinator: NSObject, NSWindowDelegate {
     }
 
     var isWelcomeOpen: Bool { welcomeWindow != nil }
+    var isWhatsNewOpen: Bool { whatsNewWindow != nil }
 
     private static let settingsWidth: CGFloat = 700
 
@@ -84,9 +86,38 @@ final class WindowCoordinator: NSObject, NSWindowDelegate {
         present(window, replacing: settingsWindow)
     }
 
+    // MARK: - What's New
+
+    /// `from` is the version updated from, when it opens by itself after an update.
+    func showWhatsNew(_ points: [WhatsNew.Point], version: String, from: String? = nil) {
+        if bringWhatsNewForward() { return }
+        let view = WhatsNewView(points: points, version: version, from: from,
+                                seeAll: { [weak self] in self?.model.open(AppInfo.changelog) },
+                                done: { [weak self] in self?.whatsNewWindow?.performClose(nil) })
+        // As tall as its cards need, up to a point; past that they scroll.
+        let width: CGFloat = 520
+        let ideal = NSHostingController(rootView: view.frame(width: width).fixedSize(horizontal: false, vertical: true))
+            .view.fittingSize.height
+        let window = makeWindow(title: "What’s New in SimpleMuteMac",
+                                size: NSSize(width: width, height: min(max(ideal, 260), 620)),
+                                style: [.fullSizeContentView],
+                                autosave: nil,
+                                content: view)
+        whatsNewWindow = window
+        present(window, replacing: nil)
+    }
+
+    /// False when it is not open.
+    @discardableResult
+    func bringWhatsNewForward() -> Bool {
+        guard let window = whatsNewWindow else { return false }
+        bringForward(window)
+        return true
+    }
+
     // MARK: - Windows
 
-    var hasOpenWindow: Bool { settingsWindow != nil || welcomeWindow != nil }
+    var hasOpenWindow: Bool { settingsWindow != nil || welcomeWindow != nil || whatsNewWindow != nil }
 
     /// Built with its final style and limits before a saved frame is applied: AppKit
     /// only restores the size of a window that is already resizable.
@@ -196,7 +227,7 @@ final class WindowCoordinator: NSObject, NSWindowDelegate {
     }
 
     private func isCurrent(_ window: NSWindow) -> Bool {
-        (window === settingsWindow || window === welcomeWindow) && window.isVisible
+        (window === settingsWindow || window === welcomeWindow || window === whatsNewWindow) && window.isVisible
     }
 
     private func bringForward(_ window: NSWindow) {
@@ -220,14 +251,16 @@ final class WindowCoordinator: NSObject, NSWindowDelegate {
         // Dropping the hosting view ends any recording through the field's onDisappear;
         // the single key is resumed here too, in case that never comes.
         window.contentViewController = nil
-        model.setRecording(false)
+        // What's New closing over Settings leaves a recording there alone.
+        if window !== whatsNewWindow { model.setRecording(false) }
         window.delegate = nil
         if window === settingsWindow {
             settingsWindow = nil
             paneObserver = nil
         }
         if window === welcomeWindow { welcomeWindow = nil }
-        if settingsWindow == nil && welcomeWindow == nil {
+        if window === whatsNewWindow { whatsNewWindow = nil }
+        if !hasOpenWindow {
             NSApp.setActivationPolicy(.accessory)
         }
     }

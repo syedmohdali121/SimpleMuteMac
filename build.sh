@@ -33,6 +33,9 @@ sed -e "s/__VERSION__/$VERSION/g" -e "s/__BUILD__/$BUILD/g" \
 # Feedback tones. Regenerate with ./ReleaseUtils/make-sounds.py if they change.
 cp -R Resources/Sounds "$APP/Contents/Resources/Sounds"
 
+# The short notes shown after an update.
+cp Resources/WhatsNew.json "$APP/Contents/Resources/WhatsNew.json"
+
 # The browser extension, which the app copies to a fixed folder for "Load unpacked".
 rsync -a --delete --exclude tests --exclude README.md browser-extension/ "$APP/Contents/Resources/BrowserExtension/"
 # Stamped with this build, so the app can tell a browser still running an older copy.

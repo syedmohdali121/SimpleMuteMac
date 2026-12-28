@@ -279,6 +279,10 @@ Relaunch**, in the menu or in Settings › About, and never while a microphone i
 a mute is on: installing quits SimpleMuteMac for a moment, which would hand the call your
 microphone back, or lift the mute.
 
+After an update with something worth showing, **What's New** opens once with the main
+changes in short. Open it again under **Settings › About › What's new**; **See All
+Changes…** there opens the [changelog](CHANGELOG.md).
+
 Before installing, SimpleMuteMac checks that the release's update description is signed
 with its own update key, that the download matches it byte for byte, and that what it
 unpacks is exactly the SimpleMuteMac that was signed for (its version and its code

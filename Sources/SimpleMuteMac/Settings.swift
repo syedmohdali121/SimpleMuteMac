@@ -81,6 +81,12 @@ enum Settings {
         set { UserDefaults.standard.set(newValue, forKey: welcomeSeenKey) }
     }
 
+    /// The last version whose What's New notes were shown, or had none to show.
+    static var whatsNewSeen: String? {
+        get { UserDefaults.standard.string(forKey: "whatsNewSeen") }
+        set { UserDefaults.standard.set(newValue, forKey: "whatsNewSeen") }
+    }
+
     /// The Settings pane last looked at, as a raw `SettingsPane` value.
     static var lastSettingsPane: String? {
         get { UserDefaults.standard.string(forKey: lastPaneKey) }

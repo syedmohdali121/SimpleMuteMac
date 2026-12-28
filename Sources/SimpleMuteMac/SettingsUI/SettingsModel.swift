@@ -31,6 +31,7 @@ final class SettingsModel: ObservableObject {
         /// Puts the browser extension where "Load unpacked" can find it, and shows it.
         var installExtension: () -> Void
         var showWelcome: () -> Void
+        var showWhatsNew: (WhatsNew.Release) -> Void
         var openSettings: () -> Void
         var checkForUpdates: () -> Void
         var installUpdate: () -> Void
@@ -292,6 +293,12 @@ final class SettingsModel: ObservableObject {
     }
 
     func showWelcome() { actions.showWelcome() }
+
+    /// The notes Settings › About offers: this version's, or after a small fix the newest
+    /// earlier ones.
+    let whatsNew = AppInfo.whatsNew?.latest(upTo: AppInfo.version)
+
+    func showWhatsNew(_ release: WhatsNew.Release) { actions.showWhatsNew(release) }
 
     func checkForUpdates() { actions.checkForUpdates() }
 

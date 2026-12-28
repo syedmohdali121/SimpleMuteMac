@@ -11,6 +11,18 @@ TuanBT; its earlier history is in that repository.
 
 ## [Unreleased]
 
+## [1.5.0] - 2026-12-27
+
+### Added
+- **What's New**: after an update with something worth showing, a small window opens with
+  the main changes in short, including those of versions you skipped. **See All Changes…**
+  opens this changelog. It opens once, never at a silent launch at login, and also after
+  updating with Homebrew or from a download.
+
+### Changed
+- Settings › About › What's new: **Show…** opens that window; it was a link to this
+  changelog.
+
 ## [1.4.0] - 2026-12-18
 
 ### Added
