@@ -127,6 +127,28 @@ final class MuteControlAdapter: MeetingSyncAdapter {
                               qos: .userInitiated)
     }
 
+    #if E2E
+    /// A press is on its way, or not yet confirmed by what the app shows, as of the last
+    /// time this was asked: the answer is worked out behind the reads and presses on the
+    /// queue, and waiting for it would hold up the main thread the harness is timing. One
+    /// overdue counts as checking, so a slow app never looks done. Main thread only.
+    var isChecking: Bool {
+        if let asked = checkingAsked { return lastChecking || now - asked > 0.5 }
+        checkingAsked = now
+        queue.async { [weak self] in
+            guard let self else { return }
+            let checking = self.sync.request != nil || self.sync.wait(at: self.now) > 0
+            DispatchQueue.main.async {
+                self.lastChecking = checking
+                self.checkingAsked = nil
+            }
+        }
+        return lastChecking
+    }
+    private var lastChecking = true
+    private var checkingAsked: TimeInterval?
+    #endif
+
     private var now: TimeInterval { ProcessInfo.processInfo.systemUptime }
 
     /// Moves the app to where the user just sent the microphone. Fire and forget: returns

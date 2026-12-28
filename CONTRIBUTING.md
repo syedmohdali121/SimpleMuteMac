@@ -38,16 +38,16 @@ run.
 **End-to-end tests.** `./e2e.sh` runs the app for real on your Mac: real key presses,
 audio actually recorded from the microphone, solo Zoom and Teams meetings when those are
 installed and signed in, and web meetings (Google Meet and another site) in Playwright's Chromium. It won't start while a
-microphone is in use. It quits any running SimpleMuteMac, and afterwards reopens
-`dist/SimpleMuteMac.app` if there is one, so run `./build.sh` first (or reopen your copy
-yourself). Permissions:
+microphone is in use. It quits a running SimpleMuteMac, and opens the same copy again
+afterwards. Permissions:
 - your terminal needs **Microphone** and **Accessibility**;
 - the test build (`dist/e2e/SimpleMuteMac.app`) is a separate app to macOS. It needs its
   own **Accessibility** for the Zoom and Teams scenarios, and **Input Monitoring** for the
   single key; without them those scenarios are skipped or fail.
 
 See [Tests/E2E/README.md](Tests/E2E/README.md). `./e2e.sh --list` shows the scenarios, and
-`./e2e.sh <scenario>` runs only those: run the ones your change touches.
+`./e2e.sh <scenario>` runs only those. Before a pull request, run `./e2e.sh --changed`, which
+picks the ones your change can affect; the full suite runs before a release.
 
 **Permissions while developing.** Each ad-hoc build is a new app to macOS, so Accessibility
 and Input Monitoring have to be granted again after every rebuild. Create a local signing

@@ -83,6 +83,13 @@ final class SyncController {
 
     var inCall: Bool { coordinator.inCall }
 
+    #if E2E
+    /// Still pressing, or waiting on what a meeting app shows, for the harness to wait out.
+    var isChecking: Bool {
+        !pending.isEmpty || adapters.values.contains { ($0 as? MuteControlAdapter)?.isChecking == true }
+    }
+    #endif
+
     var status: [AppStatus] {
         let mic = micMuted()
         return MeetingApp.allCases.compactMap { app in

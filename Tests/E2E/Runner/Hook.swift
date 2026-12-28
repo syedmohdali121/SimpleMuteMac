@@ -11,6 +11,8 @@ enum Hook {
         var inputActive: Bool { raw["inputActive"] as? Bool ?? false }
         var summary: String { raw["summary"] as? String ?? "" }
         var platform: String { raw["platform"] as? String ?? "" }
+        /// Still pressing a meeting app's button, or waiting to see what it shows.
+        var checking: Bool { raw["checking"] as? Bool ?? false }
         var synced: Bool { raw["synced"] as? Bool ?? false }
         var unconfirmed: [String] { raw["unconfirmed"] as? [String] ?? [] }
         var visible: Bool { raw["visible"] as? Bool ?? false }
