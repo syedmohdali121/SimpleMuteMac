@@ -22,5 +22,6 @@ APP=dist/SimpleMuteMac.app
 test -x "$APP/Contents/MacOS/SimpleMuteMac"
 test -x "$APP/Contents/MacOS/SimpleMuteBridge"
 test -f "$APP/Contents/Resources/BrowserExtension/manifest.json"
+test "$(/usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$APP/Contents/Info.plist")" = io.github.syedmohdali121.simplemutemac
 codesign --verify "$APP"
 echo "✔ $(git rev-parse --short HEAD): unit tests, extension tests and the app bundle, from a fresh clone"

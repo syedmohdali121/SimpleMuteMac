@@ -56,6 +56,9 @@ jobs:
   # to come, and GitHub cancels a job that got none in 15. Everything but the app itself and
   # the few tests that need CryptoKit.
   test:
+    # A skipped check counts as passed, and marking a draft ready keeps its commit: under the
+    # required name, the draft's skip would allow a merge until the real run is created.
+    name: ${{ github.event_name == 'pull_request' && github.event.pull_request.draft && 'test (draft)' || 'test' }}
     needs: changes
     if: ${{ !cancelled() && (github.event_name != 'pull_request' || !github.event.pull_request.draft) && (needs.changes.result != 'success' || needs.changes.outputs.code != 'false') }}
     runs-on: ubuntu-latest
@@ -98,7 +101,7 @@ jobs:
           test -x dist/SimpleMuteMac.app/Contents/MacOS/SimpleMuteMac
           test -x dist/SimpleMuteMac.app/Contents/MacOS/SimpleMuteBridge
           test -f dist/SimpleMuteMac.app/Contents/Resources/BrowserExtension/manifest.json
-          /usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" dist/SimpleMuteMac.app/Contents/Info.plist
+          test "$(/usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" dist/SimpleMuteMac.app/Contents/Info.plist)" = io.github.syedmohdali121.simplemutemac
           codesign --verify --verbose dist/SimpleMuteMac.app
 
       - name: Upload build artifact
