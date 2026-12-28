@@ -18,9 +18,9 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # Decides whether there is anything to test. A pull request that changes only documentation
-  # skips both jobs below; a skipped job still satisfies the required "test" check. Pushes to
-  # main, manual runs, and any doubt (this job failing, the diff not reading) run them. A
+  # Decides whether there is anything to test. For a pull request that changes only
+  # documentation, `test` passes without testing and `build` is skipped. Pushes to main,
+  # manual runs, and any doubt (this job failing, the diff not reading) run them in full. A
   # draft pull request runs nothing; the jobs check that themselves, since they would
   # otherwise run when this one is skipped.
   changes:
@@ -57,22 +57,31 @@ jobs:
   # the few tests that need CryptoKit.
   test:
     # A skipped check counts as passed, and marking a draft ready keeps its commit: under the
-    # required name, the draft's skip would allow a merge until the real run is created.
-    name: ${{ github.event_name == 'pull_request' && github.event.pull_request.draft && 'test (draft)' || 'test' }}
+    # required name, a draft's skip would allow a merge until the real run is created. GitHub
+    # leaves a skipped job's name unevaluated, so written this way it is not "test" then. For
+    # the same reason documentation skips the steps here and not the job, which has to report.
+    name: ${{ github.event_name && 'test' }}
     needs: changes
-    if: ${{ !cancelled() && (github.event_name != 'pull_request' || !github.event.pull_request.draft) && (needs.changes.result != 'success' || needs.changes.outputs.code != 'false') }}
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || !github.event.pull_request.draft) }}
+    env:
+      # Anything but a clear "documentation only" tests.
+      CODE: ${{ needs.changes.result != 'success' || needs.changes.outputs.code != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v5
+        if: env.CODE == 'true'
 
       - name: Show toolchain
+        if: env.CODE == 'true'
         run: swift --version
 
       - name: Test
+        if: env.CODE == 'true'
         run: swift test
 
       - name: Test browser extension
+        if: env.CODE == 'true'
         run: node --test browser-extension/tests/*.test.js
 
   # The app, and every test, on a Mac. Not required, so a pull request does not wait for a
