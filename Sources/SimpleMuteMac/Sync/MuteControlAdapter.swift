@@ -127,6 +127,8 @@ final class MuteControlAdapter: MeetingSyncAdapter {
     /// Between `startWatching` and `stopWatching`, on the main thread.
     private var watchingOnMain = false
     private var session = 0
+    /// From when live is an answer about a silent microphone. Main thread only.
+    private var confirmedFrom: TimeInterval = 0
     /// The caller's call this watch belongs to, sent back with every reading.
     private var call = 0
 
@@ -163,6 +165,10 @@ final class MuteControlAdapter: MeetingSyncAdapter {
         }
         return lastChecking
     }
+    /// Leaves the app unread until it is next told something or takes over: what happens in
+    /// between is then sure to come before what it shows.
+    func holdReads() { queue.sync { readsHeld = true } }
+    private var readsHeld = false
     private var lastChecking = true
     private var checkingAsked: TimeInterval?
     #endif
@@ -179,6 +185,9 @@ final class MuteControlAdapter: MeetingSyncAdapter {
         queue.async { [weak self] in
             guard let self else { return }
             self.serial = serial
+            #if E2E
+            self.readsHeld = false
+            #endif
             self.sync.ask(muted, serial: serial, at: self.now, inBackground: self.inBackground, held: held)
             self.reportedMissing = false
             self.deliver()
@@ -239,6 +248,18 @@ final class MuteControlAdapter: MeetingSyncAdapter {
         }
     }
 
+    func takeOver(serial: Int) {
+        queue.async { [weak self] in
+            guard let self else { return }
+            self.serial = max(self.serial, serial)
+            #if E2E
+            self.readsHeld = false
+            #endif
+            self.sync.takeOver(at: self.now, inBackground: self.inBackground)
+            self.watchClosely()
+        }
+    }
+
     /// Nothing has had a microphone open for a while: the call is over, or the app is no
     /// longer synced. A request made outside a call, such as Force Unmute All, has no
     /// watch to end, but is dropped all the same, so a retry never presses the app.
@@ -269,19 +290,23 @@ final class MuteControlAdapter: MeetingSyncAdapter {
     /// is about to show, whatever it shows this instant, and it may well be what moved the
     /// device. A press still waiting for a control to appear is delivered if the control
     /// is there now, and answers `.pressing` too.
-    func check(after delays: [TimeInterval], _ completion: @escaping (MeetingReading) -> Void) {
+    func check(after delays: [TimeInterval], confirmLive: Bool, _ completion: @escaping (MeetingReading) -> Void) {
         guard AX.isTrusted else {
             DispatchQueue.main.async { completion(.unknown) }
             return
         }
         let asked = mainSession
+        // Timed from here, not from when the queue gets to it: the caller's deadline is. Asked
+        // again meanwhile, with the app now in front, the label is as late as it was.
+        if confirmLive { confirmedFrom = max(confirmedFrom, now + (inBackground ? control.backgroundSettle : control.settle)) }
+        let liveFrom = confirmLive ? confirmedFrom : 0
         let current: (MeetingReading) -> Void = { [weak self] reading in
             guard let self, asked == self.mainSession else { return }
             completion(reading)
         }
         queue.async { [weak self] in
             guard let self else { return }
-            self.attemptCheck(delays[...], watch: self.watch, current)
+            self.attemptCheck(delays[...], watch: self.watch, liveFrom: liveFrom, current)
         }
     }
 
@@ -394,6 +419,9 @@ final class MuteControlAdapter: MeetingSyncAdapter {
         defer {
             queue.asyncAfter(deadline: .now() + Self.watchInterval) { [weak self] in self?.tick(watch) }
         }
+        #if E2E
+        guard !readsHeld else { return }
+        #endif
         // A press waiting to be delivered has the button until it lands or gives up.
         look()
     }
@@ -455,7 +483,9 @@ final class MuteControlAdapter: MeetingSyncAdapter {
     /// `watch` is the watch the check was asked during. Once a call starts or ends, a
     /// retry still pending stops before it reads Teams: a reading it took would count
     /// as the next call's first, which the watch would then never report.
-    private func attemptCheck(_ delays: ArraySlice<TimeInterval>, watch: Int,
+    ///
+    /// Live read before `liveFrom` may be a label yet to change, and is read again then.
+    private func attemptCheck(_ delays: ArraySlice<TimeInterval>, watch: Int, liveFrom: TimeInterval,
                               _ completion: @escaping (MeetingReading) -> Void) {
         guard let delay = delays.first else {
             Log.write("\(log): checked, no mute button to read")
@@ -477,6 +507,7 @@ final class MuteControlAdapter: MeetingSyncAdapter {
                     // expired or was already shown, and the read stands as the answer.
                     if self.sync.request != nil || self.sync.wait(at: self.now) > 0 { return pressing() }
                     let muted = found.2
+                    if !muted, self.now < liveFrom { return self.readAgain(at: liveFrom, watch: watch, completion) }
                     Log.write("\(log): checked, shows \"\(found.1)\"")
                     DispatchQueue.main.async { completion(muted ? .muted : .live) }
                     return
@@ -487,12 +518,17 @@ final class MuteControlAdapter: MeetingSyncAdapter {
                 let muted = found.2
                 // Live over a mute the user has just made there is about to be pressed back.
                 if !muted, self.sync.isHoldingMute(at: self.now) { return pressing() }
+                if !muted, self.now < liveFrom { return self.readAgain(at: liveFrom, watch: watch, completion) }
                 Log.write("\(log): checked, shows \"\(found.1)\"")
                 DispatchQueue.main.async { completion(muted ? .muted : .live) }
                 return
             }
-            self.attemptCheck(delays.dropFirst(), watch: watch, completion)
+            self.attemptCheck(delays.dropFirst(), watch: watch, liveFrom: liveFrom, completion)
         }
+    }
+
+    private func readAgain(at time: TimeInterval, watch: Int, _ completion: @escaping (MeetingReading) -> Void) {
+        attemptCheck([max(0, time - now), 0.5, 0.5], watch: watch, liveFrom: time, completion)
     }
 
     /// The button and what it says: from the cached element while it still answers,

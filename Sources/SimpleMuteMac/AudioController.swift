@@ -518,6 +518,9 @@ final class AudioController: AudioBackend {
     /// here would put a round trip per device back onto the keypress.
     func isCapturing(_ id: UInt32) -> Bool { capturingDevices.contains(id) }
 
+    /// A device in use is muted, whoever muted it.
+    var isCaptureSilent: Bool { capturingDevices.contains { mute(of: $0) == true } }
+
     /// The devices nobody is listening through are silenced just after the keypress
     /// returns instead of during it. Writing to a Bluetooth or virtual device costs
     /// many times what the built-in microphone does, and none of it affects whether

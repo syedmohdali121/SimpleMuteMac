@@ -157,6 +157,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         audio.onMuteChange = { [weak self] in self?.render() }
         sync.micMuted = { [weak self] in self?.audio.isMuted ?? false }
         sync.holding = { [weak self] in self?.hold.isHolding ?? false }
+        sync.silenced = { [weak self] in self.map { !$0.audio.isMuted && $0.audio.isCaptureSilent } ?? false }
         sync.onFollow = { [weak self] muted, reason, answersUser in self?.follow(muted, reason, answersUser: answersUser) }
         sync.onOpenSilenced = { [weak self] in self?.openSilenced() }
         sync.onNoticeMuteKept = { [weak self] in self?.noticeMuteKept() }
@@ -680,7 +681,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// which writes that into the device as well, or left muted by something else on
     /// the device a call has just moved to. Teams says which.
     private func silencedWhileLive() {
-        sync.ask(.silencedWhileLive, after: [0.6, 1])
+        sync.askAboutSilence()
     }
 
     private func openSilenced() {
@@ -1614,6 +1615,8 @@ extension AppDelegate {
             updater.install(simulating: simulation) { [weak self] problem in self?.lastInstallProblem = problem ?? "" }
         case "delayFollow":
             sync.e2eFollowDelay = command["seconds"] as? Double
+        case "holdReads":
+            sync.holdReads(of: command["app"] as? String ?? "")
         case "standInFront":
             StandIns.front = command["name"] as? String
         case "setHoldToTalk":

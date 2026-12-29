@@ -212,6 +212,9 @@ final class BrowserSyncAdapter: MeetingSyncAdapter {
         waiting = nil
     }
 
+    /// The page says when its mute changes, so there is nothing to look at again.
+    func takeOver(serial: Int) { adopt(serial: serial) }
+
     func release(serial: Int) {
         self.serial = max(self.serial, serial)
         waiting = nil
@@ -221,7 +224,7 @@ final class BrowserSyncAdapter: MeetingSyncAdapter {
     /// Asks the tab kept in step at each delay in turn, counted from now rather than from
     /// the last answer, so waiting on a slow tab never pushes an attempt past the question's
     /// own deadline. The first real answer wins; `.unknown` only once every attempt is spent.
-    func check(after delays: [TimeInterval], _ completion: @escaping (MeetingReading) -> Void) {
+    func check(after delays: [TimeInterval], confirmLive: Bool, _ completion: @escaping (MeetingReading) -> Void) {
         guard !delays.isEmpty else { return completion(.unknown) }
         let start = DispatchTime.now()
         let asked = call

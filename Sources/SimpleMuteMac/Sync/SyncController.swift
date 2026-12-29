@@ -45,6 +45,8 @@ final class SyncController {
     /// The microphone's mute and whether a key is being held, read at each decision.
     var micMuted: () -> Bool = { false }
     var holding: () -> Bool = { false }
+    /// A microphone in use is muted by something else, while this app says live.
+    var silenced: () -> Bool = { false }
 
     /// Move the microphone to follow a meeting app. The app is already there.
     /// `answersUser`: it takes back an unmute the user just made, so it is never silent.
@@ -75,6 +77,7 @@ final class SyncController {
                     Log.write("sync: in a meeting now: \(Self.names(self.coordinator.inMeeting))")
                 }
                 self.handOver(from: before)
+                self.askAgain(ifChangedFrom: before)
                 self.onStatusChange?()
                 // Who is in a meeting decides which answers a question still waits for.
                 self.decideReady()
@@ -88,6 +91,9 @@ final class SyncController {
     /// Holds back the microphone's next mute after an unmute the app took back: Teams then
     /// takes the mute back nearly every time, which it otherwise does not.
     var e2eFollowDelay: TimeInterval?
+    func holdReads(of name: String) {
+        for adapter in active where adapter.app.displayName == name { (adapter as? MuteControlAdapter)?.holdReads() }
+    }
     /// Still pressing, or waiting on what a meeting app shows, for the harness to wait out.
     var isChecking: Bool {
         !pending.isEmpty || adapters.values.contains { ($0 as? MuteControlAdapter)?.isChecking == true }
@@ -124,6 +130,7 @@ final class SyncController {
             let before = coordinator.inMeeting
             coordinator.meetingEnded(app)
             handOver(from: before)
+            askAgain(ifChangedFrom: before)
             // A question still waiting on it no longer does, and its answer is not counted.
             for question in pending {
                 question.asked.remove(app)
@@ -190,6 +197,20 @@ final class SyncController {
 
     // MARK: - Questions
 
+    /// A microphone in use went quiet while the app says live. Asked one at a time: an answer
+    /// about an earlier silence would open the microphone over the mute behind a newer one.
+    func askAboutSilence() {
+        pending.removeAll { $0.question == .silencedWhileLive }
+        ask(.silencedWhileLive, after: [0.6, 1])
+    }
+
+    /// Who is in a meeting changed: an answer on its way is about the meetings before.
+    private func askAgain(ifChangedFrom before: [MeetingApp]) {
+        guard before != coordinator.inMeeting, pending.contains(where: { $0.question == .silencedWhileLive }) else { return }
+        pending.removeAll { $0.question == .silencedWhileLive }
+        if silenced() { askAboutSilence() }
+    }
+
     /// Asks the synced apps about a microphone whose mute changed underneath this app,
     /// trying after each delay in turn, and decides once: as soon as every app in a
     /// meeting has answered, or every app asked has, or at the deadline with whatever
@@ -211,15 +232,15 @@ final class SyncController {
                 item.readings[app] = .unknown
                 continue
             }
-            adapter.check(after: delays) { [weak self, weak item] reading in
+            adapter.check(after: delays, confirmLive: question == .silencedWhileLive) { [weak self, weak item] reading in
                 guard let self, let item, item.asked.contains(app) else { return }
                 item.readings[app] = reading
                 self.decideReady()
             }
         }
         decideReady()
-        // Past the last retry, with room for the read itself.
-        let deadline = delays.reduce(0, +) + 1
+        // Past the last retry, with room for the read itself, and for live to be believed.
+        let deadline = delays.reduce(0, +) + (question == .silencedWhileLive ? 2 : 1)
         DispatchQueue.main.asyncAfter(deadline: .now() + deadline) { [weak self, weak item] in
             guard let self, let item else { return }
             self.decide(item)
@@ -250,12 +271,15 @@ final class SyncController {
                                            micMuted: micMuted(), holding: holding())
         if before != coordinator.inMeeting { onStatusChange?() }
         handOver(from: before)
+        askAgain(ifChangedFrom: before)
         carryOut(decision, answersUser: kind == .afterOurUnmute)
     }
 
     /// The app kept in step changed hands. One that another app joined after is no longer
     /// pressed for anything; one that is kept in step again, because the app after it left,
-    /// is asked to match the microphone, which waits out any press of ours still landing.
+    /// is asked to match a muted microphone, which waits out any press of ours still landing. It
+    /// is never pressed to match a live one: a mute just made in it may not have been read yet,
+    /// and is followed once it is (issue #56).
     private func handOver(from before: [MeetingApp]) {
         let was = before.last, now = coordinator.synced
         guard was != now else { return }
@@ -267,8 +291,17 @@ final class SyncController {
         if let now, before.contains(now) {
             Log.write("sync: \(now.displayName) is kept in step again")
             let keyDown = holding()
-            carryOut(coordinator.tookOver(now, micMuted: micMuted(), holding: keyDown))
-            if !keyDown { match(now) }
+            let decision = coordinator.tookOver(now, micMuted: micMuted(), holding: keyDown)
+            carryOut(decision)
+            guard !keyDown else { return }
+            // A mute of its own the microphone has only now followed is held like one not read
+            // yet: the unmute before it may still reach Teams, which would go live over it.
+            var followed = false
+            if case .follow = decision { followed = true }
+            if micMuted(), !followed { return match(now) }
+            for adapter in active {
+                if adapter.app == now { adapter.takeOver(serial: coordinator.serial) } else { adapter.adopt(serial: coordinator.serial) }
+            }
         }
     }
 
@@ -310,6 +343,8 @@ final class SyncController {
             adapters[app]?.setMuted(muted, serial: coordinator.serial, held: false)
         case .openSilenced:
             onOpenSilenced?()
+        case .confirmSilenced:
+            if silenced() { askAboutSilence() }
         case .noticeMuteKept:
             onNoticeMuteKept?()
         case .unmuteRefused(let reason, let apps):

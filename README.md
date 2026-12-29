@@ -488,7 +488,8 @@ one](https://github.com/syedmohdali121/SimpleMuteMac/issues/new?template=feature
 The shortcut still mutes the microphone for all of them. Only the app SimpleMuteMac
 noticed joining most recently has its own Mute button kept in step; the others keep their
 own setting, so they may show live over a muted microphone. When that meeting ends, the
-app noticed next most recently is kept in step again. An app not in a meeting is looked
+app noticed next most recently is kept in step again: it is muted if the microphone is, and
+if it shows muted the microphone is muted too, but it is never unmuted to match. An app not in a meeting is looked
 for again at most every 1.5 s for the first 10 s of the microphone being in use, every 5 s
 until a minute, then every 15 s, so a call joined during a long one can take 15 s or more
 to be noticed; with two calls already running when SimpleMuteMac starts, the order it

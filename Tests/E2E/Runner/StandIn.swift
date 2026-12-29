@@ -41,12 +41,12 @@ final class StandIn {
 
     /// What its control says; nil when it is in no meeting.
     var muted: Bool? { send(["do": "state"])["shows"] as? Bool }
-    /// Its own mute, pressed by the user.
-    func press() -> Bool { send(["do": "press"])["shows"] != nil }
+    /// Its own mute, pressed by the user. `muting`: it mutes the device itself as well.
+    func press(muting device: Bool = false) -> Bool { send(["do": "press", "device": device])["shows"] != nil }
 
     /// Behind another app the label is up to 1.2 s late, and the app allows for that.
     func setBehind(_ behind: Bool) throws {
-        if name == "Teams" { _ = send(["do": "label", "after": behind ? 1.0 : 0.05]) }
+        if name == "Teams" { _ = send(["do": "label", "after": behind ? 1.2 : 0.05]) }
         _ = try Hook.send(["do": "standInFront"].merging(behind ? [:] : ["name": kind]) { $1 })
     }
 

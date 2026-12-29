@@ -46,6 +46,13 @@ protocol MeetingSyncAdapter: AnyObject {
     func adopt(serial: Int)
     /// The app is no longer kept in step: nothing more is pressed for what it was asked.
     func release(serial: Int)
+    /// The app is kept in step again, over a live microphone. Nothing is pressed; what it
+    /// shows is looked at afresh.
+    func takeOver(serial: Int)
     /// One look at the app, tried after each delay in turn.
-    func check(after delays: [TimeInterval], _ completion: @escaping (MeetingReading) -> Void)
+    ///
+    /// `confirmLive`: muted is answered at once, live only once a mute made in the app just
+    /// before would have had its time to show. Teams behind another app shows one up to 1.2 s
+    /// late, and Zoom about 1 s late anywhere.
+    func check(after delays: [TimeInterval], confirmLive: Bool, _ completion: @escaping (MeetingReading) -> Void)
 }

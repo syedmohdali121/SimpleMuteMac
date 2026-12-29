@@ -147,6 +147,8 @@ enum Scenarios {
         Scenario(name: "teams", summary: "a solo Teams meeting: the shortcut and Teams' own mute, both ways", run: teams),
         Scenario(name: "teams-race", summary: "a mute inside Teams right after a shortcut unmute stands", run: teamsRace),
         Scenario(name: "two-meetings", summary: "Teams, then Zoom on top: the last joined follows, and Teams takes over when it is left", run: twoMeetings),
+        Scenario(name: "handover-mute", summary: "a mute made in one meeting app just as the other's meeting ends stands (stand-ins only)", run: handoverMute),
+        Scenario(name: "late-label", summary: "Teams mutes the microphone itself, and shows it late: not reopened (stand-ins only)", run: lateLabel),
         Scenario(name: "outside-unmute", summary: "something else unmutes the device while muted: put back", run: outsideUnmute),
         Scenario(name: "input-switch", summary: "the default input changes mid-call while muted", run: inputSwitch),
         Scenario(name: "sleep-wake", summary: "sleep and wake notifications while muted", run: sleepWake),
@@ -787,6 +789,89 @@ enum Scenarios {
             c.expect(waitFor(5) { teamsMuted() == false }, "Teams, kept in step again, did not follow the shortcut's unmute")
             settle(c)
             c.expect(teamsMuted() == false && (try? c.state.muted) == false, "the unmute did not stand in Teams")
+        }
+    }
+
+    /// Issue #56: muted in the app about to be kept in step again, not yet read when it is. The
+    /// app used to press it back to live, to match the microphone. The app under test is kept from
+    /// reading the mute until the other meeting is gone: read before, it was always followed.
+    static func handoverMute(_ c: Context) throws {
+        guard !c.real else { throw Skip(reason: "the moment cannot be hit with the real apps") }
+        for (older, newer) in [("Zoom", "Teams"), ("Teams", "Zoom")] {
+            try inStandIn(c, older) { muted, press in
+                guard let mic = InputDevice.defaultInput else { throw Skip(reason: "no default input") }
+                let joined = try StandIn(newer)
+                defer { joined.leave() }
+                try joined.join()
+                guard waitFor(12, { (try? c.state.platform.contains(newer)) == true }) else { throw E2EError("\(newer) is in a meeting, yet the app does not see it") }
+                settle(c)
+                let mark = AppProcess.logMark()
+                _ = try Hook.send(["do": "holdReads", "app": older])
+                c.expect(press(), "could not press \(older)'s own mute")
+                c.expect(waitFor(2) { muted() == true }, "\(older) did not show its own mute")
+                joined.leave()
+                c.expect(waitFor(5) { AppProcess.logSince(mark).contains { $0.contains("\(older) is kept in step again") } },
+                         "\(older) did not take over once \(newer) was left")
+                Thread.sleep(forTimeInterval: 2.5)
+                let log = AppProcess.logSince(mark)
+                c.expect(!log.contains { $0.contains("is kept in step again and shows muted") },
+                         "\(older)'s mute was read before \(newer) had left: not tested")
+                let undone = log.contains { $0.contains("\(older.lowercased()): pressed \"unmute") }
+                c.expect(!undone && muted() == true, "\(older) was taken back to live over the mute made in it")
+                c.expect(try mic.muted == true && c.state.muted, "the mute made in \(older) did not mute \(mic)")
+            }
+            c.reset()
+        }
+        // Read before the other had left, and followed at the hand-over: Teams going live by
+        // itself right after (issue #54) is no unmute of the user's.
+        try inStandIn(c, "Teams") { muted, press in
+            guard let mic = InputDevice.defaultInput else { throw Skip(reason: "no default input") }
+            let joined = try StandIn("Zoom")
+            defer { joined.leave() }
+            try joined.join()
+            guard waitFor(12, { (try? c.state.platform.contains("Zoom")) == true }) else { throw E2EError("Zoom is in a meeting, yet the app does not see it") }
+            settle(c)
+            let mark = AppProcess.logMark()
+            c.expect(press(), "could not press Teams' own mute")
+            c.expect(waitFor(3) { AppProcess.logSince(mark).contains { $0.contains("Teams changed, but Zoom") } }, "the app did not read Teams' mute")
+            joined.leave()
+            c.expect(waitFor(5) { mic.muted == true }, "Teams took over muted, and \(mic) was not muted")
+            c.expect(AppProcess.logSince(mark).contains { $0.contains("Teams is kept in step again and shows muted") }, "Teams' mute was not followed at the hand-over: not tested")
+            Thread.sleep(forTimeInterval: 0.3)
+            let watch = Watch(mic)
+            c.expect(press(), "could not take back Teams' mute")
+            Thread.sleep(forTimeInterval: 2.5)
+            watch.stop()
+            c.expect(!watch.reopened, "\(mic) was opened as Teams went live by itself after the hand-over")
+            c.expect(try muted() == true && mic.muted == true && c.state.muted, "Teams going live by itself after the hand-over was not muted again")
+        }
+    }
+
+    /// Issue #55: Teams behind another app mutes the microphone at once and shows it 1.2 s late.
+    /// The app read "live" meanwhile, and opened the microphone over the mute. One silenced by
+    /// something else, with Teams live, is still opened.
+    static func lateLabel(_ c: Context) throws {
+        guard !c.real else { throw Skip(reason: "Teams cannot be made to do this on demand") }
+        try inStandIn(c, "Teams") { muted, _ in
+            guard let mic = InputDevice.defaultInput, let teams = StandIn.inMeeting("Teams") else { throw Skip(reason: "no default input") }
+            settle(c)
+            try teams.setBehind(true)
+            let mark = AppProcess.logMark()
+            c.expect(teams.press(muting: true), "could not press Teams' own mute")
+            c.expect(waitFor(1) { mic.muted == true }, "the stand-in did not mute \(mic)")
+            Thread.sleep(forTimeInterval: 4)
+            // From the log, which misses no opening however short.
+            c.expect(!AppProcess.logSince(mark).contains { $0.contains("engine: opened") || $0.contains("mute property: \(mic.name) -> false") }, "\(mic) was opened again over the mute made in Teams")
+            c.expect(try muted() == true && mic.muted == true && c.state.muted, "the mute made in Teams did not stand")
+            c.expect(teams.press(), "could not press Teams' own unmute")
+            c.expect(waitFor(5) { muted() == false && mic.muted == false && (try? c.state.muted) == false }, "an unmute inside Teams did not take")
+            settle(c)
+            // Followed, the stand-in would mute itself, and there would be nothing to open.
+            teams.stopFollowing()
+            let silenced = Date()
+            c.expect(mic.setMuted(true), "could not mute \(mic) from outside")
+            c.expect(waitFor(4) { mic.muted == false }, "\(mic), silenced by something else while Teams was live, was not opened again")
+            c.note(String(format: "silenced from outside, opened again %.1f s later", Date().timeIntervalSince(silenced)))
         }
     }
 

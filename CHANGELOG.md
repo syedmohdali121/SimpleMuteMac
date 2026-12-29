@@ -11,6 +11,15 @@ TuanBT; its earlier history is in that repository.
 
 ## [Unreleased]
 
+### Fixed
+- In meetings in two apps at once: a mute made in one just as the other's meeting ended could
+  be undone, leaving you live there with the microphone open. The app that takes over is no
+  longer unmuted to match the microphone; if it shows muted, the microphone is muted. (#56)
+- A microphone muted from outside SimpleMuteMac, by a headset button for example, could be
+  opened again over a mute that Teams (behind another app) or Zoom was only about to show. They
+  are now given two and one and a half seconds to show it before the microphone is opened, so
+  one that really was live is heard again up to that much later. (#55)
+
 ## [1.5.1] - 2026-12-29
 
 ### Fixed

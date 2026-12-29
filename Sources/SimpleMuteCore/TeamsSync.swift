@@ -243,6 +243,22 @@ public struct TeamsSync {
         holdNothing()
     }
 
+    /// Kept in step again, last seen live, over a live microphone. Nothing is asked of it, so
+    /// nothing is pressed towards live; a mute it shows from here on is new, even one read before
+    /// and dropped. In Teams it is held as one made right after an unmute is: the microphone may
+    /// have been unmuted a moment ago, which Teams follows late.
+    public mutating func takeOver(at now: TimeInterval, inBackground: Bool = false) {
+        request = nil
+        keyDown = false
+        holdNothing()
+        seen = false
+        // A mute our own press still brings about is not the user's. An unmute has landed: the
+        // app was last seen live.
+        holdFrom = lastTarget == true ? max(now, lastPress.map { $0 + lastSettle } ?? now) : now
+        lookOut(from: now, settle: inBackground ? backgroundSettleTime : settleTime)
+        wentLive = holdUntil != nil
+    }
+
     /// The user asked for `target` — the shortcut, the menu, either edge of a hold.
     /// Replaces whatever was asked before, landed or not. `inBackground` is whether
     /// Teams is behind another app as it is asked, and `held` whether the key that asked

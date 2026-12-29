@@ -94,7 +94,8 @@ final class SyncCoordinatorTests: XCTestCase {
 
         sync = SyncCoordinator()
         sync.callStarted()
-        XCTAssertEqual(change(.teams, muted: false, first: true, mic: false), .openSilenced)
+        XCTAssertEqual(change(.teams, muted: false, first: true, mic: false), .confirmSilenced,
+                       "its label may be yet to show a mute (issue #55)")
     }
 
     func testReadingTakenBeforeTheLatestCommandIsDroppedButStillCounts() {
