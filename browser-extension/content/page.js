@@ -13,7 +13,7 @@
   // trusted; another extension's or the page's own scripts cannot fake one. It remembers
   // what the site showed at that moment, and only authorises the change away from that, by
   // the next change, within a moment.
-  const GESTURE_MS = site.gestureMs ?? 1000;
+  const GESTURE_MS = site.showsWithinMs ?? 1000;
   let gesture = null; // { at, from }
   const muted = () => site.readMuted(micButton());
   // The button itself, seen, and under the pointer or (Enter or Space, which give a click
@@ -86,7 +86,8 @@
   // while muted: the app keeps the call going for those.
   const send = (message) => port?.postMessage(
     message.type === "state" ? { ...message, site: site.name, releasesMic: site.releasesMic } : message);
-  const controller = createController({ page, send, setTimer: setTimeout, clearTimer: clearTimeout });
+  const controller = createController({
+    page, send, setTimer: setTimeout, clearTimer: clearTimeout, verifyMs: site.showsWithinMs });
 
   function connect() {
     // The extension was reloaded or removed: this copy of the script is orphaned. Chromium
@@ -121,7 +122,16 @@
       controller.evaluate();
     }, 50);
   };
-  const observer = new MutationObserver(schedule);
+  // A button current in a hidden tab is looked at as it changes: timers there run up to a
+  // second late, and two changes seen as one would leave a click of the user's unused.
+  let shown = muted();
+  const observer = new MutationObserver(() => {
+    if (site.currentWhileHidden && muted() !== shown) {
+      shown = muted();
+      controller.evaluate();
+    }
+    schedule();
+  });
   observer.observe(document.documentElement, {
     subtree: true, childList: true, attributes: true, attributeFilter: site.observe,
   });

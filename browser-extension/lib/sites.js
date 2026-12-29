@@ -16,8 +16,8 @@
 //   currentWhileHidden: measured to show every change while the tab is hidden, so a hidden
 //     tab is treated as a visible one. Never on a guess: a click that is not shown is made
 //     again, and would undo the first,
-//   gestureMs: how long after the user's own click or key the button may take to show it,
-//     where that is over the usual second,
+//   showsWithinMs: how long the button may take to show a click, where that can be over a
+//     second: the user's is theirs for that long, and ours is not made again before,
 //   observe: attributes whose change is worth looking at the page again for,
 //   micButton(doc): the microphone button, or null when there is none or it is ambiguous,
 //   readMuted(button): true, false, or null when it does not say,
@@ -104,7 +104,7 @@
     releasesMic: true,
     readsWhileHidden: true,
     currentWhileHidden: true,
-    gestureMs: 3000,
+    showsWithinMs: 3000,
     observe: ["data-testid"],
     micButton: (doc) => {
       const buttons = [...doc.querySelectorAll('button[data-testid="audio_btn"]')];

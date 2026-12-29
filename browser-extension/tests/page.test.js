@@ -8,17 +8,20 @@ const fs = require("node:fs"), path = require("node:path"), vm = require("node:v
 const scripts = ["lib/mute-logic.js", "lib/sites.js", "content/page.js"]
   .map((file) => fs.readFileSync(path.join(__dirname, "..", file), "utf8"));
 
-// A Bosscoder session whose button shows a click `confirmMs` after it, the opposite of what
-// it was when clicked.
-function session({ muted, confirmMs }) {
+// A Bosscoder session whose button shows a click `confirmMs` after it: the opposite of what it
+// was when clicked, or (`flips`) of what it is by then, which is not known of the real one.
+// `lateTimers`: they run on whole seconds, as in a background tab.
+function session({ muted, confirmMs, flips = false, lateTimers = false }) {
   let now = 0, timers = [], nextTimer = 1, request = 0, serial = 0, toPage = null, observed = null;
   const setTimer = (fn, ms, every) => { timers.push({ id: nextTimer, at: now + ms, fn, every }); return nextTimer++; };
   const listeners = {};
   const s = { muted, micMuted: muted, clicks: 0, visibility: "visible" };
   const toggle = () => {
     const next = !s.muted;
-    setTimer(() => { s.muted = next; observed(); }, confirmMs);
+    setTimer(() => s.change(flips ? !s.muted : next), confirmMs);
   };
+  s.change = (muted) => { s.muted = muted; observed(); };
+  s.later = (muted, ms) => setTimer(() => s.change(muted), ms);
   const mic = {
     getAttribute: () => null,
     querySelector: () => ({ getAttribute: () => (s.muted ? "audio_off_btn" : "audio_on_btn") }),
@@ -44,7 +47,7 @@ function session({ muted, confirmMs }) {
     location: { hostname: "video.bosscoderacademy.com", pathname: "/meeting/1/teacher" },
     window: { addEventListener: (type, fn) => { listeners[type] = fn; } },
     performance: { now: () => now }, Date: { now: () => now },
-    setTimeout: (fn, ms) => setTimer(fn, ms), clearTimeout: (id) => { timers = timers.filter((t) => t.id !== id); },
+    setTimeout: (fn, ms) => setTimer(fn, lateTimers ? Math.ceil((now + ms) / 1000) * 1000 - now : ms), clearTimeout: (id) => { timers = timers.filter((t) => t.id !== id); },
     setInterval: (fn, ms) => setTimer(fn, ms, ms), clearInterval() {},
     MutationObserver: class { constructor(fn) { observed = fn; } observe() {} disconnect() {} },
     chrome: { runtime: { id: "x", connect: () => ({
@@ -100,7 +103,7 @@ for (const confirmMs of [60, 300, 1200, 2500]) {
       s.tab("visible");
       s.run(10000);
       assert.deepEqual(both(s), all(!muted));
-      if (confirmMs < 1500) assert.equal(s.clicks, 1, "never clicked again before its time is up");
+      assert.equal(s.clicks, 1, "never clicked again before its time is up");
     }
   });
 
@@ -120,6 +123,48 @@ for (const confirmMs of [60, 300, 1200, 2500]) {
     }
   });
 }
+
+test("a button that flips with each click is clicked once, however slow", () => {
+  for (const visibility of ["visible", "hidden"]) {
+    for (const muted of [true, false]) {
+      const s = session({ muted, confirmMs: 2500, flips: true });
+      s.tab(visibility);
+      s.run(1000);
+      s.shortcut();
+      s.run(60000);
+      assert.deepEqual({ ...both(s), clicks: s.clicks }, { ...all(!muted), clicks: 1 });
+    }
+  }
+});
+
+test("timers a second late in a background tab: a slow unmute of the user's still counts", () => {
+  const s = session({ muted: true, confirmMs: 2500, lateTimers: true });
+  s.run(550); // so that the next whole second is over 3 s after the key
+  s.muteKey();
+  s.run(20);
+  s.tab("hidden");
+  s.run(8000);
+  assert.deepEqual(both(s), all(false));
+});
+
+test("a host's mute right after a click of ours lands is not clicked away", () => {
+  const s = session({ muted: true, confirmMs: 60 });
+  s.tab("hidden");
+  s.run(1000);
+  s.shortcut();
+  s.later(true, 80);
+  s.run(10000);
+  assert.deepEqual({ ...both(s), clicks: s.clicks }, { ...all(true), clicks: 1 });
+});
+
+test("a click of the user's undone at once does not speak for a later unmute", () => {
+  const s = session({ muted: true, confirmMs: 60 });
+  s.muteKey();
+  s.later(true, 80);
+  s.later(false, 1700);
+  s.run(10000);
+  assert.deepEqual(both(s), all(true));
+});
 
 test("a host's mute in a hidden tab mutes the microphone at once", () => {
   const s = session({ muted: false, confirmMs: 60 });

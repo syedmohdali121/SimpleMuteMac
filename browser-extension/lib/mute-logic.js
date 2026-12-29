@@ -41,8 +41,8 @@
   //         painted the user's click yet;
   //         dropGesture(): forgets one still waiting, when a newer request arrives }
   // send(message): to the service worker. setTimer / clearTimer: setTimeout / clearTimeout.
-  // now(): milliseconds.
-  function createController({ page, send, setTimer, clearTimer, now = Date.now }) {
+  // now(): milliseconds. verifyMs: how long a click is given to show before it is made again.
+  function createController({ page, send, setTimer, clearTimer, now = Date.now, verifyMs = VERIFY_MS }) {
     let inCall = false;
     let joined = null;
     let assumed = null;
@@ -161,7 +161,7 @@
       command.timer = setTimer(() => {
         if (command) command.timer = null;
         resolve(true);
-      }, VERIFY_MS);
+      }, verifyMs);
     }
 
     function click() {
