@@ -19,7 +19,8 @@ struct Behaviour {
     var followsMute: TimeInterval?
     var followsUnmute: TimeInterval?
     /// Unmuting inside the app unmutes the device as well (Teams). Teams writes its mutes into
-    /// it too, sometimes: left out, so that a silent microphone is always SimpleMuteMac's doing.
+    /// it too, sometimes: only when the runner asks, so that a silent microphone is otherwise
+    /// always SimpleMuteMac's doing.
     var opensDevice: Bool
 
     static let teams = Behaviour(label: 0.05, followsMute: 0.17, followsUnmute: 0.5, opensDevice: true)
@@ -41,8 +42,8 @@ enum Device {
         AudioObjectGetPropertyData(input, &address, 0, nil, &size, &value)
         return value == 1
     }
-    static func open() {
-        var address = address(kAudioDevicePropertyMute, kAudioObjectPropertyScopeInput), value = UInt32(0)
+    static func set(muted: Bool) {
+        var address = address(kAudioDevicePropertyMute, kAudioObjectPropertyScopeInput), value = UInt32(muted ? 1 : 0)
         AudioObjectSetPropertyData(input, &address, 0, nil, 4, &value)
     }
     static func onMuteChange(_ handler: @escaping () -> Void) {
@@ -102,7 +103,9 @@ final class StandIn: NSObject, NSApplicationDelegate {
         switch command["do"] as? String {
         case "join": join()
         case "leave": leave()
-        case "press": change(!muted)
+        case "press":
+            change(!muted)
+            if muted, command["device"] as? Bool == true { Device.set(muted: true) }
         case "stopFollowing": (behaviour.followsMute, behaviour.followsUnmute) = (nil, nil)
         case "label": behaviour.label = command["after"] as? Double ?? behaviour.label
         default: break
@@ -145,7 +148,7 @@ final class StandIn: NSObject, NSApplicationDelegate {
         if !muted { wentLive = ProcessInfo.processInfo.systemUptime }
         changes += 1
         let change = changes
-        if !muted && behaviour.opensDevice && Device.muted { Device.open() }
+        if !muted && behaviour.opensDevice && Device.muted { Device.set(muted: false) }
         DispatchQueue.main.asyncAfter(deadline: .now() + behaviour.label) { [weak self] in
             guard let self, self.shown != nil, change > self.lastShown else { return }
             self.lastShown = change

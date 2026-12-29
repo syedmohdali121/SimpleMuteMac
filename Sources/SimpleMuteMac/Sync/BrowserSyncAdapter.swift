@@ -221,7 +221,7 @@ final class BrowserSyncAdapter: MeetingSyncAdapter {
     /// Asks the tab kept in step at each delay in turn, counted from now rather than from
     /// the last answer, so waiting on a slow tab never pushes an attempt past the question's
     /// own deadline. The first real answer wins; `.unknown` only once every attempt is spent.
-    func check(after delays: [TimeInterval], _ completion: @escaping (MeetingReading) -> Void) {
+    func check(after delays: [TimeInterval], confirmLive: Bool, _ completion: @escaping (MeetingReading) -> Void) {
         guard !delays.isEmpty else { return completion(.unknown) }
         let start = DispatchTime.now()
         let asked = call

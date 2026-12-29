@@ -11,6 +11,14 @@ TuanBT; its earlier history is in that repository.
 
 ## [Unreleased]
 
+### Fixed
+- In meetings in two apps at once: a mute made in one just as the other's meeting ended could
+  be undone, leaving you live there with the microphone open. The app that takes over is no
+  longer unmuted to match the microphone; if it shows muted, the microphone is muted. (#56)
+- With Teams behind another app, a microphone Teams had muted itself could be opened again for
+  about a second, before Teams showed the mute. Teams showing live is now only believed after
+  two seconds there. (#55)
+
 ## [1.5.1] - 2026-12-29
 
 ### Fixed

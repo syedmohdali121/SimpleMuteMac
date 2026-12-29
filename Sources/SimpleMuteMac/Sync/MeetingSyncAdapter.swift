@@ -47,5 +47,8 @@ protocol MeetingSyncAdapter: AnyObject {
     /// The app is no longer kept in step: nothing more is pressed for what it was asked.
     func release(serial: Int)
     /// One look at the app, tried after each delay in turn.
-    func check(after delays: [TimeInterval], _ completion: @escaping (MeetingReading) -> Void)
+    ///
+    /// `confirmLive`: muted is answered at once, live only once a mute made in the app just
+    /// before would have had its time to show. The app behind another shows one up to 1.2 s late.
+    func check(after delays: [TimeInterval], confirmLive: Bool, _ completion: @escaping (MeetingReading) -> Void)
 }

@@ -211,7 +211,7 @@ final class SyncController {
                 item.readings[app] = .unknown
                 continue
             }
-            adapter.check(after: delays) { [weak self, weak item] reading in
+            adapter.check(after: delays, confirmLive: question == .silencedWhileLive) { [weak self, weak item] reading in
                 guard let self, let item, item.asked.contains(app) else { return }
                 item.readings[app] = reading
                 self.decideReady()
@@ -255,7 +255,9 @@ final class SyncController {
 
     /// The app kept in step changed hands. One that another app joined after is no longer
     /// pressed for anything; one that is kept in step again, because the app after it left,
-    /// is asked to match the microphone, which waits out any press of ours still landing.
+    /// is asked to match a muted microphone, which waits out any press of ours still landing. It
+    /// is never pressed to match a live one: a mute just made in it may not have been read yet,
+    /// and is followed as any other once it is (issue #56).
     private func handOver(from before: [MeetingApp]) {
         let was = before.last, now = coordinator.synced
         guard was != now else { return }
@@ -268,7 +270,7 @@ final class SyncController {
             Log.write("sync: \(now.displayName) is kept in step again")
             let keyDown = holding()
             carryOut(coordinator.tookOver(now, micMuted: micMuted(), holding: keyDown))
-            if !keyDown { match(now) }
+            if !keyDown, micMuted() { match(now) }
         }
     }
 
