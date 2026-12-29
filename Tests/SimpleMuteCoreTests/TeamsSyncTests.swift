@@ -779,6 +779,22 @@ final class TeamsSyncTests: XCTestCase {
         XCTAssertEqual(sync.read(true, at: 11.3), .mutedSince, "made since, and held")
     }
 
+    /// Unmuted by us at 9 behind another app and seen live since: that press is not waited for,
+    /// or a mute Teams then takes back would never be noticed.
+    func testTakingOverHoldsAMuteWhileAnEarlierUnmuteSettles() {
+        var sync = TeamsSync()
+        sync.begin(at: 0)
+        _ = sync.read(true, at: 0.4)
+        sync.ask(false, serial: 1, at: 9, inBackground: true)
+        XCTAssertEqual(sync.read(true, at: 9), .press)
+        sync.pressed(at: 9, inBackground: true)
+        XCTAssertEqual(sync.read(false, at: 9.6), .nothing)
+        sync.cancel()
+        sync.takeOver(at: 10)
+        XCTAssertEqual(sync.read(true, at: 10.2), .mutedSince)
+        XCTAssertEqual(sync.read(false, at: 10.5), .takeBack)
+    }
+
     /// A mute read, but dropped as older than a command, is still what the app remembers.
     func testTakingOverReportsAMuteReadBefore() {
         var sync = tookOver(lastRead: true)

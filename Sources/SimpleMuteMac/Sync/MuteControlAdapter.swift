@@ -167,7 +167,7 @@ final class MuteControlAdapter: MeetingSyncAdapter {
     }
     /// Leaves the app unread until it is next told something or takes over: what happens in
     /// between is then sure to come before what it shows.
-    func holdReads() { queue.async { [weak self] in self?.readsHeld = true } }
+    func holdReads() { queue.sync { readsHeld = true } }
     private var readsHeld = false
     private var lastChecking = true
     private var checkingAsked: TimeInterval?

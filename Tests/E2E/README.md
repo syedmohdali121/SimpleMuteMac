@@ -62,6 +62,8 @@ showed itself: reported, not counted as a failure (none at the moment).
   - It only knows what was measured. A new version of Teams or Zoom that moves the control or
     behaves differently shows only with `--real`.
   - Typing or clicking can end a shortcut the test is holding; it is then held again.
+  - `handover-mute` and `late-label` need moments the real apps cannot be made to hit, so they
+    run with the stand-ins only, and are skipped with `--real`.
 - **With `--real`**, Zoom and Teams start a solo meeting through Accessibility, camera off, then
   end it. Each is opened once, and quit after the last scenario that needs it if the test
   started it. They are skipped, not failed, when the app is not installed or not signed in.

@@ -252,8 +252,9 @@ public struct TeamsSync {
         keyDown = false
         holdNothing()
         seen = false
-        // What a press of ours still brings about is no mute of the user's.
-        holdFrom = max(now, lastPress.map { $0 + lastSettle } ?? now)
+        // A mute our own press still brings about is not the user's. An unmute has landed: the
+        // app was last seen live.
+        holdFrom = lastTarget == true ? max(now, lastPress.map { $0 + lastSettle } ?? now) : now
         lookOut(from: now, settle: inBackground ? backgroundSettleTime : settleTime)
         wentLive = holdUntil != nil
     }
