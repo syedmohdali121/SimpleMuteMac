@@ -13,6 +13,11 @@
 //   readsWhileHidden: the button stays current while the tab is hidden, so a command
 //     there reads it rather than going by what was last seen (Meet repaints only once
 //     the tab is visible again),
+//   currentWhileHidden: measured to show every change while the tab is hidden, so a hidden
+//     tab is treated as a visible one. Never on a guess: a click that is not shown is made
+//     again, and would undo the first,
+//   gestureMs: how long after the user's own click or key the button may take to show it,
+//     where that is over the usual second,
 //   observe: attributes whose change is worth looking at the page again for,
 //   micButton(doc): the microphone button, or null when there is none or it is ambiguous,
 //   readMuted(button): true, false, or null when it does not say,
@@ -85,7 +90,8 @@
   // (mentor view, /meeting/<id>/teacher; the student view and the preview screen are not
   // measured). The button has no aria state and hashed classes;
   // its icon's data-testid names the state, and is swapped as it changes. A click takes
-  // effect once the SDK confirms, within a second. The button stays current in a hidden tab.
+  // effect once the SDK confirms: 60 ms as measured, longer when it has to open the microphone
+  // first, such as a Bluetooth headset's. The button stays current in a hidden tab.
   // Muting mid-session keeps the microphone open, but a session joined muted does not open
   // it until the first unmute: to macOS that looks like no call at all, so it counts as a
   // site that releases the microphone, and the app holds the call while the tab is in the
@@ -97,6 +103,8 @@
     hosts: ["video.bosscoderacademy.com"],
     releasesMic: true,
     readsWhileHidden: true,
+    currentWhileHidden: true,
+    gestureMs: 3000,
     observe: ["data-testid"],
     micButton: (doc) => {
       const buttons = [...doc.querySelectorAll('button[data-testid="audio_btn"]')];

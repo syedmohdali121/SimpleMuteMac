@@ -13,7 +13,7 @@
   // trusted; another extension's or the page's own scripts cannot fake one. It remembers
   // what the site showed at that moment, and only authorises the change away from that, by
   // the next change, within a moment.
-  const GESTURE_MS = 1000;
+  const GESTURE_MS = site.gestureMs ?? 1000;
   let gesture = null; // { at, from }
   const muted = () => site.readMuted(micButton());
   // The button itself, seen, and under the pointer or (Enter or Space, which give a click
@@ -53,7 +53,7 @@
       }
       return site.inCall(document, location, micButton());
     },
-    visible: () => document.visibilityState === "visible",
+    visible: () => site.currentWhileHidden === true || document.visibilityState === "visible",
     readMuted: muted,
     readHidden: () => (site.readsWhileHidden ? muted() : null),
     takeGesture: (toMuted) => {

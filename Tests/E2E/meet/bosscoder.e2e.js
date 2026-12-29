@@ -63,6 +63,17 @@ withBrowser(async (context) => {
   await page.click('button[data-testid="audio_btn"]');
   await until("a click mutes it again", async () => (await state()).muted);
 
+  // An unmute that takes its time, as when a headset has to be opened, is still the user's.
+  await page.evaluate(() => { window.confirmMs = 1600; });
+  await page.click('button[data-testid="audio_btn"]');
+  await until("a click Bosscoder takes 1.6 s to show unmutes the microphone", async () => !(await state()).muted);
+  await sleep(1500);
+  if (!(await micMuted(page)) && !(await state()).muted) ok("and is not muted back"); else fail("a slow unmute was muted back");
+  await page.evaluate(() => { window.confirmMs = 300; });
+  await page.click('button[data-testid="audio_btn"]');
+  await until("a click mutes it once more", async () => (await state()).muted);
+  await sleep(3000); // past the time a click is given to show
+
   // A script on the page unmutes Bosscoder: no person did, so it is muted back.
   await page.evaluate(() => document.getElementById("mic").click());
   await sleep(800);

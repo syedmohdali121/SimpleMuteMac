@@ -90,7 +90,8 @@ rules apply to every site.
   that tab's latest command, answered or not, and the tab stops correcting toward it.
 - **Hidden tab:** Meet takes a click but shows nothing until the tab is visible again. So
   the script goes by what it last read plus its own clicks, and once the tab is visible it
-  reads the real state again.
+  reads the real state again. A site measured to keep its button current in a hidden tab
+  (`currentWhileHidden`: Bosscoder) is read there as if it were visible.
 
 ## Develop
 

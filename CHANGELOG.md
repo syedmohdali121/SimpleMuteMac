@@ -19,6 +19,10 @@ TuanBT; its earlier history is in that repository.
   opened again over a mute that Teams (behind another app) or Zoom was only about to show. They
   are now given two and one and a half seconds to show it before the microphone is opened, so
   one that really was live is heard again up to that much later. (#55)
+- Bosscoder Academy, through the browser extension: an unmute the site takes over a second to
+  show, as it may with a Bluetooth headset, was muted back. With its tab in the background, two
+  quick presses of the shortcut could leave the site the opposite of the microphone, and a mute
+  by the host only reached SimpleMuteMac once the tab was shown. (#43)
 
 ## [1.5.1] - 2026-12-29
 
