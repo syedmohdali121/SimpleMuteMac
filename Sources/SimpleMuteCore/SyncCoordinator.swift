@@ -125,6 +125,9 @@ public struct SyncCoordinator {
         /// The apps and the microphone all say live, so the device the call is using
         /// must be open.
         case openSilenced
+        /// The same by an app's first reading, which may be a label yet to show a mute: the
+        /// apps are asked about the device first, if it is silent.
+        case confirmSilenced
         /// The mute was kept against something opening the microphone; say so.
         case noticeMuteKept
         /// An unmute in `apps` was not followed: the mute stands, the user is told, and
@@ -320,7 +323,8 @@ public struct SyncCoordinator {
             // if its live is about the device: WhatsApp joining live says nothing about a
             // headset that muted the microphone. Unmuting inside it is asking to be heard.
             guard !first || app.vouchesForDevice else { return .nothing }
-            return othersLive(than: app) ? .openSilenced : .nothing
+            guard othersLive(than: app) else { return .nothing }
+            return first ? .confirmSilenced : .openSilenced
         }
         if muted { return .follow(muted: true, reason: reason, from: app) }
         if first {

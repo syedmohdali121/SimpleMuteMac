@@ -239,6 +239,15 @@ final class MuteControlAdapter: MeetingSyncAdapter {
         }
     }
 
+    func takeOver(serial: Int) {
+        queue.async { [weak self] in
+            guard let self else { return }
+            self.serial = max(self.serial, serial)
+            self.sync.takeOver(at: self.now, inBackground: self.inBackground)
+            self.watchClosely()
+        }
+    }
+
     /// Nothing has had a microphone open for a while: the call is over, or the app is no
     /// longer synced. A request made outside a call, such as Force Unmute All, has no
     /// watch to end, but is dropped all the same, so a retry never presses the app.
@@ -275,14 +284,15 @@ final class MuteControlAdapter: MeetingSyncAdapter {
             return
         }
         let asked = mainSession
+        // Timed from here, not from when the queue gets to it: the caller's deadline is.
+        let liveFrom = confirmLive ? now + (inBackground ? control.backgroundSettle : control.settle) : 0
         let current: (MeetingReading) -> Void = { [weak self] reading in
             guard let self, asked == self.mainSession else { return }
             completion(reading)
         }
         queue.async { [weak self] in
             guard let self else { return }
-            let trusted = confirmLive && self.inBackground ? self.now + self.control.backgroundSettle : 0
-            self.attemptCheck(delays[...], watch: self.watch, liveFrom: trusted, current)
+            self.attemptCheck(delays[...], watch: self.watch, liveFrom: liveFrom, current)
         }
     }
 

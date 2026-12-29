@@ -742,6 +742,43 @@ final class TeamsSyncTests: XCTestCase {
         XCTAssertEqual(sync.read(false, at: over), .changed(muted: false, first: false))
     }
 
+    /// Kept in step again over a live microphone (issue #56). Unmuted at 10 with the shortcut,
+    /// told to the app that then left.
+    private func tookOver(_ sync: TeamsSync = TeamsSync(), lastRead muted: Bool = false) -> TeamsSync {
+        var sync = sync
+        sync.begin(at: 0)
+        _ = sync.read(muted, at: 9.8)
+        sync.cancelUnpressed()
+        sync.takeOver(at: 10.2)
+        return sync
+    }
+
+    func testTakingOverNeverPressesTowardsLiveAndHoldsAMuteMadeSince() {
+        var sync = tookOver()
+        XCTAssertEqual(sync.read(false, at: 10.22), .nothing)
+        XCTAssertEqual(sync.read(true, at: 10.3), .mutedSince)
+        XCTAssertEqual(sync.read(false, at: 10.54), .takeBack, "Teams following the unmute late, over the mute")
+        var before = tookOver()
+        XCTAssertEqual(before.read(true, at: 10.22), .mutedSince, "made before it took over, and not read until now")
+    }
+
+    /// A mute read, but dropped as older than a command, is still what the app remembers.
+    func testTakingOverReportsAMuteReadBefore() {
+        var sync = tookOver(lastRead: true)
+        XCTAssertEqual(sync.read(true, at: 10.22), .mutedSince)
+        var zoom = tookOver(TeamsSync(settle: 1.5, backgroundSettle: 1.5, canFollowDevice: false), lastRead: true)
+        XCTAssertEqual(zoom.read(true, at: 10.5), .changed(muted: true, first: false))
+    }
+
+    func testAfterTakingOverAnUnmuteIsFollowedOnceTheHoldIsOver() {
+        var sync = tookOver()
+        XCTAssertEqual(sync.read(true, at: 10.3), .mutedSince)
+        XCTAssertEqual(sync.read(false, at: 10.3 + TeamsSync.holdTime), .changed(muted: false, first: false))
+        var idle = tookOver()
+        XCTAssertEqual(idle.read(false, at: 30), .nothing)
+        XCTAssertEqual(idle.read(true, at: 31), .changed(muted: true, first: false))
+    }
+
     /// The shortcut again is the user's word, whatever was held.
     func testANewCommandEndsTheHold() {
         var sync = mutedInside()

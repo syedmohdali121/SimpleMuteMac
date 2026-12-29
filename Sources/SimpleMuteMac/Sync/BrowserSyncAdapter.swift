@@ -212,6 +212,9 @@ final class BrowserSyncAdapter: MeetingSyncAdapter {
         waiting = nil
     }
 
+    /// The page says when its mute changes, so there is nothing to look at again.
+    func takeOver(serial: Int) { adopt(serial: serial) }
+
     func release(serial: Int) {
         self.serial = max(self.serial, serial)
         waiting = nil
