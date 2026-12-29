@@ -291,9 +291,14 @@ final class SyncController {
         if let now, before.contains(now) {
             Log.write("sync: \(now.displayName) is kept in step again")
             let keyDown = holding()
-            carryOut(coordinator.tookOver(now, micMuted: micMuted(), holding: keyDown))
+            let decision = coordinator.tookOver(now, micMuted: micMuted(), holding: keyDown)
+            carryOut(decision)
             guard !keyDown else { return }
-            if micMuted() { return match(now) }
+            // A mute of its own the microphone has only now followed is held like one not read
+            // yet: the unmute before it may still reach Teams, which would go live over it.
+            var followed = false
+            if case .follow = decision { followed = true }
+            if micMuted(), !followed { return match(now) }
             for adapter in active {
                 if adapter.app == now { adapter.takeOver(serial: coordinator.serial) } else { adapter.adopt(serial: coordinator.serial) }
             }

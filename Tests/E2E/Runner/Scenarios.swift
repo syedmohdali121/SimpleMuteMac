@@ -822,6 +822,29 @@ enum Scenarios {
             }
             c.reset()
         }
+        // Read before the other had left, and followed at the hand-over: Teams going live by
+        // itself right after (issue #54) is no unmute of the user's.
+        try inStandIn(c, "Teams") { muted, press in
+            guard let mic = InputDevice.defaultInput else { throw Skip(reason: "no default input") }
+            let joined = try StandIn("Zoom")
+            defer { joined.leave() }
+            try joined.join()
+            guard waitFor(12, { (try? c.state.platform.contains("Zoom")) == true }) else { throw E2EError("Zoom is in a meeting, yet the app does not see it") }
+            settle(c)
+            let mark = AppProcess.logMark()
+            c.expect(press(), "could not press Teams' own mute")
+            c.expect(waitFor(3) { AppProcess.logSince(mark).contains { $0.contains("Teams changed, but Zoom") } }, "the app did not read Teams' mute")
+            joined.leave()
+            c.expect(waitFor(5) { mic.muted == true }, "Teams took over muted, and \(mic) was not muted")
+            c.expect(AppProcess.logSince(mark).contains { $0.contains("Teams is kept in step again and shows muted") }, "Teams' mute was not followed at the hand-over: not tested")
+            Thread.sleep(forTimeInterval: 0.3)
+            let watch = Watch(mic)
+            c.expect(press(), "could not take back Teams' mute")
+            Thread.sleep(forTimeInterval: 2.5)
+            watch.stop()
+            c.expect(!watch.reopened, "\(mic) was opened as Teams went live by itself after the hand-over")
+            c.expect(try muted() == true && mic.muted == true && c.state.muted, "Teams going live by itself after the hand-over was not muted again")
+        }
     }
 
     /// Issue #55: Teams behind another app mutes the microphone at once and shows it 1.2 s late.
