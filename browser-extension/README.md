@@ -36,7 +36,8 @@ Meeting tab (content/page.js) ⇄ service worker (background.js)
   as the user's only after a real gesture on the microphone made while Meet showed muted:
   a trusted click (`event.isTrusted`, which scripts cannot set) on Meet's visible
   microphone button, the element actually under the pointer (or, for Enter or Space, the
-  focused element), or a trusted ⌘D. It must come within 1 s, and the next change Meet
+  focused element), or a trusted ⌘D. It must come within 1 s (3 s on Bosscoder, whose
+  button can be slow to show a click), and the next change Meet
   shows, however it is classified, uses it up. Otherwise a change to live
   is reported as an observation, which the app answers by muting Meet back to a muted
   microphone. A change to muted is always followed. A late click of the extension's own
@@ -90,7 +91,8 @@ rules apply to every site.
   that tab's latest command, answered or not, and the tab stops correcting toward it.
 - **Hidden tab:** Meet takes a click but shows nothing until the tab is visible again. So
   the script goes by what it last read plus its own clicks, and once the tab is visible it
-  reads the real state again.
+  reads the real state again. A site measured to keep its button current in a hidden tab
+  (`currentWhileHidden`: Bosscoder) is read there as if it were visible.
 
 ## Develop
 

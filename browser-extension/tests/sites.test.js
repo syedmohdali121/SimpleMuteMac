@@ -116,6 +116,8 @@ test("Bosscoder Academy: the icon says the state, a session needs its leave butt
   assert.equal(site.readMuted(null), null);
   assert.equal(site.releasesMic, true, "joined muted, it opens no microphone until unmuted");
   assert.equal(site.readsWhileHidden, true);
+  assert.deepEqual(globalThis.SimpleMuteSites.SITES.filter((s) => s.currentWhileHidden).map((s) => s.id), ["bosscoder"],
+    "only a site measured to keep its button current in a hidden tab");
 });
 
 test("Bosscoder Academy: not in a session without the leave button, the path or the mic", () => {
