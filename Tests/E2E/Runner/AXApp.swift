@@ -85,8 +85,14 @@ struct AXApp {
     /// and will not quit while it is open).
     func closeDialogs() {
         for window in windows.map(Element.init) where window.subrole == "AXDialog" {
-            window.children.first { $0.subrole == "AXCloseButton" }?.press()
+            window.closeButton?.press()
         }
+    }
+
+    /// For the report: each window's title and kind, and which is active.
+    func describeWindows() -> String {
+        windows.map(Element.init).map { "\"\($0.title)\" \($0.subrole)\($0.isMain ? ", main" : "")\($0.closeButton == nil ? ", no close button" : "")" }
+            .joined(separator: "; ")
     }
 
     /// Quits the app if it was started here, and says whether it is gone: asked twice, then
@@ -192,6 +198,9 @@ struct AXApp {
         /// Title or description: apps put the visible name in either.
         var name: String { title.isEmpty ? label : title }
         var enabled: Bool { (AXApp.value(element, kAXEnabledAttribute) as? Bool) ?? true }
+        var isMain: Bool { (AXApp.value(element, kAXMainAttribute) as? Bool) ?? false }
+        /// A window's.
+        var closeButton: Element? { children.first { $0.subrole == "AXCloseButton" } }
         @discardableResult func press() -> Bool { AXUIElementPerformAction(element, kAXPressAction as CFString) == .success }
     }
 
