@@ -85,8 +85,14 @@ struct AXApp {
     /// and will not quit while it is open).
     func closeDialogs() {
         for window in windows.map(Element.init) where window.subrole == "AXDialog" {
-            window.children.first { $0.subrole == "AXCloseButton" }?.press()
+            window.closeButton?.press()
         }
+    }
+
+    /// For the report: each window's title and kind, and which is active.
+    func describeWindows() -> String {
+        windows.map(Element.init).map { "\"\($0.title)\" \($0.subrole)\($0.isMain ? ", main" : "")\($0.closeButton == nil ? ", no close button" : "")" }
+            .joined(separator: "; ")
     }
 
     /// Quits the app if it was started here, and says whether it is gone: asked twice, then
@@ -139,15 +145,16 @@ struct AXApp {
     }
 
     /// The end of a scenario in a meeting: left, with the app kept open for the next one. A
-    /// meeting that will not end is ended with the app, if the test started it; one you had running
-    /// is never killed, and fails the scenario instead. False when the meeting could not be
+    /// meeting that will not end fails the scenario, and is ended with the app if the test started
+    /// it; one you had running is never killed. False when the meeting could not be
     /// left, so may still be open on the service's side.
     @discardableResult
     func endMeeting(_ c: Context, _ name: String, platform: String, inMeeting: @escaping () -> Bool, _ action: () -> Void) -> Bool {
         var left = true
         if inMeeting(), !leave(c, name, platform: platform, inMeeting: inMeeting, action) {
             left = false
-            c.expect(launchedHere, "\(name)'s meeting could not be ended, and \(name) was already running: end it by hand")
+            c.expect(false, "\(name)'s meeting could not be ended, " + (launchedHere
+                ? "and may still be open on \(name)'s side" : "and \(name) was already running: end it by hand"))
             quit(c, name)
         }
         return left
@@ -192,6 +199,9 @@ struct AXApp {
         /// Title or description: apps put the visible name in either.
         var name: String { title.isEmpty ? label : title }
         var enabled: Bool { (AXApp.value(element, kAXEnabledAttribute) as? Bool) ?? true }
+        var isMain: Bool { (AXApp.value(element, kAXMainAttribute) as? Bool) ?? false }
+        /// A window's.
+        var closeButton: Element? { children.first { $0.subrole == "AXCloseButton" } }
         @discardableResult func press() -> Bool { AXUIElementPerformAction(element, kAXPressAction as CFString) == .success }
     }
 

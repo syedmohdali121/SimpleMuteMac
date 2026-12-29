@@ -68,7 +68,7 @@ showed itself: reported, not counted as a failure (none at the moment).
   They come to the front, so leave the Mac alone meanwhile. What fails is remembered
   apart, for `./e2e.sh --failed --real`.
   - Ending the meeting is checked: it is retried until the app and SimpleMuteMac both say
-    it is over.
+    it is over, and the scenario fails if it never is.
   - An app the test started that will not quit is killed. A copy you had running is never
     killed; the scenario fails and asks you to end the meeting yourself.
   - `teams` and `teams-race` run in one Teams meeting when both are chosen.

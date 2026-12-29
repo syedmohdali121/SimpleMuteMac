@@ -462,6 +462,9 @@ enum Scenarios {
         else { throw Skip(reason: "Zoom is not ready to start a meeting (signed out?)") }
         guard muted() == nil, item("Join audio") == nil, item("Join Audio") == nil
         else { throw Skip(reason: "Zoom is already in a meeting, which may be yours") }
+        // Zoom may ask how the last meeting was well after it ended. In a Zoom of yours, a
+        // dialog may be yours too.
+        if zoom.launchedHere { zoom.closeDialogs() }
         start.press()
         c.note("Zoom: Start meeting")
         // A meeting still open on Zoom's side is in the way. Never ended from here: which
@@ -482,15 +485,19 @@ enum Scenarios {
             c.note("Zoom: preview Start")
         }
         defer {
-            // Window › Close on the meeting asks whether to end it for everyone: yes.
+            // Closing the meeting's window asks whether to end it for everyone: yes. By the
+            // window's own button: Window › Close is greyed out while a small untitled panel of
+            // Zoom's is the active window, which comes and goes.
             // In it as long as any sign says so: without computer audio the mute item is
             // "Join audio", and SimpleMuteMac does not see it.
             let inMeeting = { muted() != nil || item("Join audio") != nil || item("Join Audio") != nil
                 || (try? Hook.state().platform.contains("Zoom")) != false }
             zoom.endMeeting(c, "Zoom", platform: "Zoom", inMeeting: inMeeting) {
                 zoom.activate()
-                item("Close")?.press()
-                zoom.await(5, { $0.identifier == "zm.meeting.leavemeeting.endMeetingButton" })?.press()
+                zoom.windows.map(AXApp.Element.init).first { $0.title == "Zoom Meeting" && $0.subrole == "AXStandardWindow" }?
+                    .closeButton?.press()
+                if let end = zoom.await(5, { $0.identifier == "zm.meeting.leavemeeting.endMeetingButton" }) { end.press() }
+                else { c.note("Zoom did not ask to end the meeting; its windows: \(zoom.describeWindows())") }
             }
             zoom.closeDialogs()
         }
