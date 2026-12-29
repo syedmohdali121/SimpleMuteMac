@@ -252,7 +252,8 @@ public struct TeamsSync {
         keyDown = false
         holdNothing()
         seen = false
-        holdFrom = now
+        // What a press of ours still brings about is no mute of the user's.
+        holdFrom = max(now, lastPress.map { $0 + lastSettle } ?? now)
         lookOut(from: now, settle: inBackground ? backgroundSettleTime : settleTime)
         wentLive = holdUntil != nil
     }

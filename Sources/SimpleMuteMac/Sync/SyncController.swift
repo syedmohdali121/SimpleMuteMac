@@ -91,6 +91,9 @@ final class SyncController {
     /// Holds back the microphone's next mute after an unmute the app took back: Teams then
     /// takes the mute back nearly every time, which it otherwise does not.
     var e2eFollowDelay: TimeInterval?
+    func holdReads(of name: String) {
+        for adapter in active where adapter.app.displayName == name { (adapter as? MuteControlAdapter)?.holdReads() }
+    }
     /// Still pressing, or waiting on what a meeting app shows, for the harness to wait out.
     var isChecking: Bool {
         !pending.isEmpty || adapters.values.contains { ($0 as? MuteControlAdapter)?.isChecking == true }

@@ -1615,6 +1615,8 @@ extension AppDelegate {
             updater.install(simulating: simulation) { [weak self] problem in self?.lastInstallProblem = problem ?? "" }
         case "delayFollow":
             sync.e2eFollowDelay = command["seconds"] as? Double
+        case "holdReads":
+            sync.holdReads(of: command["app"] as? String ?? "")
         case "standInFront":
             StandIns.front = command["name"] as? String
         case "setHoldToTalk":

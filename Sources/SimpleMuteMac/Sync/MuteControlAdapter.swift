@@ -127,6 +127,8 @@ final class MuteControlAdapter: MeetingSyncAdapter {
     /// Between `startWatching` and `stopWatching`, on the main thread.
     private var watchingOnMain = false
     private var session = 0
+    /// From when live is an answer about a silent microphone. Main thread only.
+    private var confirmedFrom: TimeInterval = 0
     /// The caller's call this watch belongs to, sent back with every reading.
     private var call = 0
 
@@ -163,6 +165,10 @@ final class MuteControlAdapter: MeetingSyncAdapter {
         }
         return lastChecking
     }
+    /// Leaves the app unread until it is next told something or takes over: what happens in
+    /// between is then sure to come before what it shows.
+    func holdReads() { queue.async { [weak self] in self?.readsHeld = true } }
+    private var readsHeld = false
     private var lastChecking = true
     private var checkingAsked: TimeInterval?
     #endif
@@ -179,6 +185,9 @@ final class MuteControlAdapter: MeetingSyncAdapter {
         queue.async { [weak self] in
             guard let self else { return }
             self.serial = serial
+            #if E2E
+            self.readsHeld = false
+            #endif
             self.sync.ask(muted, serial: serial, at: self.now, inBackground: self.inBackground, held: held)
             self.reportedMissing = false
             self.deliver()
@@ -243,6 +252,9 @@ final class MuteControlAdapter: MeetingSyncAdapter {
         queue.async { [weak self] in
             guard let self else { return }
             self.serial = max(self.serial, serial)
+            #if E2E
+            self.readsHeld = false
+            #endif
             self.sync.takeOver(at: self.now, inBackground: self.inBackground)
             self.watchClosely()
         }
@@ -284,8 +296,10 @@ final class MuteControlAdapter: MeetingSyncAdapter {
             return
         }
         let asked = mainSession
-        // Timed from here, not from when the queue gets to it: the caller's deadline is.
-        let liveFrom = confirmLive ? now + (inBackground ? control.backgroundSettle : control.settle) : 0
+        // Timed from here, not from when the queue gets to it: the caller's deadline is. Asked
+        // again meanwhile, with the app now in front, the label is as late as it was.
+        if confirmLive { confirmedFrom = max(confirmedFrom, now + (inBackground ? control.backgroundSettle : control.settle)) }
+        let liveFrom = confirmLive ? confirmedFrom : 0
         let current: (MeetingReading) -> Void = { [weak self] reading in
             guard let self, asked == self.mainSession else { return }
             completion(reading)
@@ -405,6 +419,9 @@ final class MuteControlAdapter: MeetingSyncAdapter {
         defer {
             queue.asyncAfter(deadline: .now() + Self.watchInterval) { [weak self] in self?.tick(watch) }
         }
+        #if E2E
+        guard !readsHeld else { return }
+        #endif
         // A press waiting to be delivered has the button until it lands or gives up.
         look()
     }
@@ -511,7 +528,7 @@ final class MuteControlAdapter: MeetingSyncAdapter {
     }
 
     private func readAgain(at time: TimeInterval, watch: Int, _ completion: @escaping (MeetingReading) -> Void) {
-        attemptCheck([max(0, time - now)], watch: watch, liveFrom: time, completion)
+        attemptCheck([max(0, time - now), 0.5, 0.5], watch: watch, liveFrom: time, completion)
     }
 
     /// The button and what it says: from the cached element while it still answers,

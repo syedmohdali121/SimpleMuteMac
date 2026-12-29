@@ -762,6 +762,23 @@ final class TeamsSyncTests: XCTestCase {
         XCTAssertEqual(before.read(true, at: 10.22), .mutedSince, "made before it took over, and not read until now")
     }
 
+    /// Muted by us at 9 behind another app, then unmuted through the app that left: the label
+    /// of that press comes first, and is neither a mute of the user's nor held against live.
+    func testTakingOverWaitsForAPressStillToShow() {
+        var sync = TeamsSync()
+        sync.begin(at: 0)
+        _ = sync.read(false, at: 0.4)
+        sync.ask(true, serial: 1, at: 9, inBackground: true)
+        XCTAssertEqual(sync.read(false, at: 9), .press)
+        sync.pressed(at: 9, inBackground: true)
+        sync.cancel()
+        sync.takeOver(at: 9.8, inBackground: true)
+        XCTAssertEqual(sync.read(true, at: 10.1), .nothing)
+        XCTAssertEqual(sync.read(false, at: 10.6), .nothing)
+        XCTAssertEqual(sync.read(false, at: 9 + TeamsSync.backgroundSettle), .nothing)
+        XCTAssertEqual(sync.read(true, at: 11.3), .mutedSince, "made since, and held")
+    }
+
     /// A mute read, but dropped as older than a command, is still what the app remembers.
     func testTakingOverReportsAMuteReadBefore() {
         var sync = tookOver(lastRead: true)
